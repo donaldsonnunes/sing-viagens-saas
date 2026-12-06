@@ -28,12 +28,16 @@ import {
 interface FlightSearchExperienceProps {
   initialOrigin?: string;
   initialDestination?: string;
+  initialDepartureDate?: string;
+  initialReturnDate?: string;
   compactHeroMode?: boolean;
 }
 
 export function FlightSearchExperience({
   initialOrigin = "",
   initialDestination = "",
+  initialDepartureDate = "",
+  initialReturnDate = "",
   compactHeroMode = false,
 }: FlightSearchExperienceProps) {
   const router = useRouter();
@@ -46,8 +50,8 @@ export function FlightSearchExperience({
   const [showOriginDropdown, setShowOriginDropdown] = useState(false);
   const [showDestinationDropdown, setShowDestinationDropdown] = useState(false);
 
-  const [departureDate, setDepartureDate] = useState("");
-  const [returnDate, setReturnDate] = useState("");
+  const [departureDate, setDepartureDate] = useState(initialDepartureDate);
+  const [returnDate, setReturnDate] = useState(initialReturnDate);
 
   const [adults, setAdults] = useState(1);
   const [childrenAges, setChildrenAges] = useState<number[]>([]);
@@ -69,7 +73,12 @@ export function FlightSearchExperience({
   const [searchStrategy, setSearchStrategy] = useState<
     "SMART_ECONOMY" | "CASH_FIRST" | "ALL_ELIGIBLE"
   >("SMART_ECONOMY");
+  const [providerMode, setProviderMode] = useState<
+    "HYBRID" | "APIVIAGENS" | "ECONOMILHA"
+  >("HYBRID");
   const [telemetry, setTelemetry] = useState<any>(null);
+  const [priceHistory, setPriceHistory] = useState<any>(null);
+  const [gatewaySummary, setGatewaySummary] = useState<any>(null);
   const [preSearchCalendar, setPreSearchCalendar] = useState<any[]>([]);
   const [useLiveApi, setUseLiveApi] = useState(true);
 
@@ -112,7 +121,8 @@ export function FlightSearchExperience({
   const executeFlightSearch = async (
     saveHistory = true,
     overrideDepartureDate?: string,
-    overrideStrategy?: "SMART_ECONOMY" | "CASH_FIRST" | "ALL_ELIGIBLE"
+    overrideStrategy?: "SMART_ECONOMY" | "CASH_FIRST" | "ALL_ELIGIBLE",
+    overrideProviderMode?: "HYBRID" | "APIVIAGENS" | "ECONOMILHA"
   ) => {
     const targetDepDate = overrideDepartureDate || departureDate;
     if (!originIata || !destinationIata || !targetDepDate) {
@@ -146,6 +156,7 @@ export function FlightSearchExperience({
           adults,
           childrenAges,
           cabinClass,
+          providerMode: overrideProviderMode || providerMode,
           strategy: overrideStrategy || searchStrategy,
           allowLiveCreditSpend: saveHistory && useLiveApi,
           saveToHistory: saveHistory,
@@ -159,6 +170,12 @@ export function FlightSearchExperience({
       }
       if (data.telemetry) {
         setTelemetry(data.telemetry);
+      }
+      if (data.priceHistory) {
+        setPriceHistory(data.priceHistory);
+      }
+      if (data.gatewaySummary) {
+        setGatewaySummary(data.gatewaySummary);
       }
       if (Array.isArray(data.preSearchCalendar)) {
         setPreSearchCalendar(data.preSearchCalendar);
@@ -932,33 +949,110 @@ export function FlightSearchExperience({
                 })()}
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-bold text-zinc-500 uppercase mr-1">
-                  Modo:
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-zinc-500 uppercase mr-0.5">
+                    Fonte:
+                  </span>
+                  {(
+                    [
+                      { id: "HYBRID", label: "Híbrido (APIVIAGENS + EconoMilha)" },
+                      { id: "APIVIAGENS", label: "APIVIAGENS" },
+                      { id: "ECONOMILHA", label: "EconoMilha" },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setProviderMode(p.id);
+                        executeFlightSearch(true, undefined, undefined, p.id);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                        providerMode === p.id
+                          ? "bg-[#172C3B] text-[#E8E2D9] ring-1 ring-[#BD9472]/60"
+                          : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-zinc-500 uppercase mr-0.5">
+                    Modo:
+                  </span>
+                  {(
+                    [
+                      { id: "CASH_FIRST", label: "1 Créd. (Tarifado)" },
+                      { id: "SMART_ECONOMY", label: "Smart (Top 3)" },
+                      { id: "ALL_ELIGIBLE", label: "Completo" },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setSearchStrategy(m.id);
+                        executeFlightSearch(true, undefined, m.id);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                        searchStrategy === m.id
+                          ? "bg-[#09090B] text-[#BD9472]"
+                          : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Banner de Inteligência de Histórico de Preços (EconoMilha API) */}
+          {priceHistory && (
+            <div className="rounded-xl bg-gradient-to-r from-[#09090B] via-[#172C3B] to-[#0E1B24] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 border border-[#BD9472]/30">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#BD9472]/20 text-[#BD9472] text-[10px] font-bold uppercase tracking-wider">
+                  <TrendingDown className="w-3 h-3" />
+                  EconoMilha Histórico
                 </span>
-                {(
-                  [
-                    { id: "CASH_FIRST", label: "1 Créd. (Tarifado)" },
-                    { id: "SMART_ECONOMY", label: "Smart (Top 3)" },
-                    { id: "ALL_ELIGIBLE", label: "Completo" },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      setSearchStrategy(m.id);
-                      executeFlightSearch(true, undefined, m.id);
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                      searchStrategy === m.id
-                        ? "bg-[#09090B] text-[#BD9472]"
-                        : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
+                <span className="text-xs font-semibold text-white">
+                  {priceHistory.recommendationBadge}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono">
+                <span className="text-zinc-300">
+                  Menor histórico:{" "}
+                  <strong className="text-emerald-400">
+                    {formatBRL(priceHistory.lowestBrl)}
+                  </strong>
+                </span>
+                <span className="text-zinc-300">
+                  Média do trecho:{" "}
+                  <strong className="text-[#E8E2D9]">
+                    {formatBRL(priceHistory.averageBrl)}
+                  </strong>
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-md font-bold ${
+                    priceHistory.trend === "down"
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : priceHistory.trend === "up"
+                      ? "bg-amber-500/20 text-amber-300"
+                      : "bg-white/10 text-zinc-200"
+                  }`}
+                >
+                  {priceHistory.trendLabel}
+                </span>
+                {gatewaySummary && (
+                  <span className="text-[10px] text-zinc-400">
+                    APIVIAGENS: {gatewaySummary.apiViagensOffersCount} • EconoMilha:{" "}
+                    {gatewaySummary.economilhaOffersCount}
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -1129,14 +1223,32 @@ export function FlightSearchExperience({
                     <div className="grid grid-cols-1 lg:grid-cols-12">
                       {/* Coluna Esquerda (7 cols): Voo + Ícones de Bagagem + Preço de Venda Sing */}
                       <div className="lg:col-span-7 p-6 flex flex-col justify-between gap-5">
-                        <div className="flex items-center justify-between gap-4">
-                          <div className="flex items-center gap-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="font-display text-xs font-bold px-3 py-1 rounded-lg bg-zinc-100 text-[#09090B]">
                               {offer.operatingAirlineName}
                             </span>
                             <span className="font-mono text-xs text-zinc-500">
                               Voo {displayedFlightNo}
                             </span>
+                            {offer.sourceGateway && (
+                              <span
+                                className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                  offer.sourceGateway === "ECONOMILHA"
+                                    ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                    : "bg-zinc-100 text-zinc-600 border border-zinc-200"
+                                }`}
+                              >
+                                {offer.sourceGateway === "ECONOMILHA"
+                                  ? "EconoMilha"
+                                  : "APIVIAGENS"}
+                              </span>
+                            )}
+                            {offer.priceHistorySignal === "BELOW_AVERAGE" && (
+                              <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                ↓ Abaixo da média
+                              </span>
+                            )}
                           </div>
                           {offer.bestSavingsVsOperatingAirline > 0 && (
                             <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/60">
@@ -1505,8 +1617,15 @@ export function FlightSearchExperience({
                       {selectedReturnOffer ? (
                         <>
                           <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-mono font-bold text-[#BD9472] uppercase">
-                              2. Voo de Volta • {returnDate}
+                            <span className="font-mono font-bold text-[#BD9472] uppercase flex items-center gap-1.5">
+                              <span>2. Voo de Volta • {returnDate}</span>
+                              {selectedOutboundOffer &&
+                                selectedOutboundOffer.operatingAirlineCode !==
+                                  selectedReturnOffer.operatingAirlineCode && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px]">
+                                    Mix Cias
+                                  </span>
+                                )}
                             </span>
                             <button
                               type="button"

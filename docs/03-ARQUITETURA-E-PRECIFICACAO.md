@@ -11,14 +11,16 @@
 - **Estilização**: **Tailwind CSS** configurado com os tokens oficiais da Sing (`#172C3B`, `#BD9472`, `#E8E2D9`).
 - **Camada de Dados & Persistência (Supabase PostgreSQL `sa-east-1` São Paulo)**:
   - Projeto oficial criado no Supabase (`sing-viagens-saas`, ref: `lbbjgxvbjbsoaglsccun`, região `sa-east-1` São Paulo).
-  - Tabelas ativas no schema `public` (`supabase/migrations/20261114225600_init_sing_viagens_schema.sql`):
+  - Tabelas ativas no schema `public` (`supabase/migrations/20261114225600_init_sing_viagens_schema.sql` até `20261206120000_v3_security_rls_and_coupons.sql`):
     - `pricing_rules`: Regras do Admin (valor do milheiro por Cia Aérea + percentual de lucro sobre a diferença/spread).
-    - `users`: Contas de clientes e administradores.
+    - `users`: Contas de clientes e administradores (com hash `scrypt` e sessões `HttpOnly` em `src/lib/authSession.ts`).
     - `search_history`: Histórico de pesquisas de passagens aéreas em tempo real.
     - `orders`: Pedidos e emissões geradas no checkout (`PNR`).
-    - `external_api_logs`: Auditoria e gravação de payloads, status HTTP e latência (`ms`) para avaliação e testes de APIs externas de voos e milhas.
-    - `flight_leg_inventory` & `monthly_fare_calendar` (`supabase/migrations/20261115012000_flight_inventory_intersection_index.sql`): Inventário atômico de trechos direcionais (com índice GIN de conexões) e matriz mensal de 30/31 dias para busca rápida por interseção e redução de custos na APIVIAGENS (ver detalhes completos em `docs/06-OTIMIZACAO-APIVIAGENS-E-INDEXACAO-MENSAL.md`).
-  - Camada de repositório híbrida (`src/lib/db.ts` e `src/lib/apiViagensService.ts`) integrada via REST ao Supabase com fallback local resiliente.
+    - `external_api_logs`: Auditoria e gravação de payloads, status HTTP e latência (`ms`) para APIVIAGENS e EconoMilha API v1.
+    - `flight_leg_inventory` & `monthly_fare_calendar`: Inventário atômico de trechos direcionais (índice GIN de conexões) e matriz mensal de 30/31 dias.
+    - `coupons`, `group_quotes` & `provider_negative_cache`: Cupons validados server-side, cotações de grupos/excursões (Fase 2) e cache negativo distribuído.
+  - Gateway Multi-Provedor (`src/lib/flightGateway.ts`) orquestrando **APIVIAGENS** (`src/lib/apiViagensService.ts`) e **EconoMilha API v1** (`src/lib/economilhaService.ts`, busca + histórico de preços via header `x-api-key`).
+  - Camada de repositório híbrida (`src/lib/db.ts`) usando `SUPABASE_SERVICE_ROLE_KEY` server-side (com fallback resiliente).
 
 ---
 

@@ -1,5 +1,5 @@
-import { AIRPORTS, Airport } from "@/data/airports";
-import { PricingRuleConfig, AirlineKey } from "@/lib/db";
+import { AIRPORTS, type Airport } from "@/data/airports";
+import type { PricingRuleConfig, AirlineKey } from "@/lib/db";
 
 export interface FlightSearchParams {
   origin: string; // Código de 3 letras do aeroporto
@@ -44,6 +44,11 @@ export interface FlightBaggagePolicy {
 
 export interface FlightOfferResult {
   id: string;
+  offerId?: string;
+  offerExpiresAt?: string;
+  sourceGateway?: "APIVIAGENS" | "ECONOMILHA" | "SING_HYBRID";
+  loyaltyProgram?: string;
+  priceHistorySignal?: "BELOW_AVERAGE" | "AT_AVERAGE" | "ABOVE_AVERAGE";
   operatingAirlineCode: AirlineKey;
   operatingAirlineName: string;
   flightNumber: string;

@@ -21,6 +21,7 @@ import {
   MessageCircle,
   Plus,
 } from "lucide-react";
+import { AdminV3ModulesPanel } from "@/components/AdminV3ModulesPanel";
 
 export default function AdminPricingPage() {
   const [config, setConfig] = useState({
@@ -1427,6 +1428,9 @@ export default function AdminPricingPage() {
             </div>
           </div>
         </div>
+
+        {/* Módulos v3.0: EconoMilha API, Cupons e Cotações de Grupos */}
+        <AdminV3ModulesPanel />
       </div>
     </div>
   );

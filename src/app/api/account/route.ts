@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import {
+  calculateCouponDiscount,
   deleteFrequentPassengerFromSupabase,
+  fetchCouponsFromSupabase,
   fetchDatabaseFromSupabase,
   fetchFrequentPassengersFromSupabase,
   FrequentPassengerItem,
+  incrementCouponUsageInSupabase,
   insertOrderToSupabase,
   insertUserToSupabase,
   isSuperAdminEmail,
@@ -20,22 +23,38 @@ import {
 } from "@/lib/documentValidation";
 import { bookAirfareOnApiViagens } from "@/lib/apiViagensService";
 import { createPaymentIntent } from "@/lib/paymentGateway";
+import {
+  attachSessionCookie,
+  clearSessionCookie,
+  getSessionFromRequest,
+  hashPassword,
+  requireAuth,
+  verifyPassword,
+} from "@/lib/authSession";
+import { findVerifiedOfferForCheckout } from "@/lib/flightGateway";
+import { sendOrderConfirmationNotifications } from "@/lib/alertNotifier";
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const email = (searchParams.get("email") || "").trim().toLowerCase();
-
-  if (!email) {
+  const session = getSessionFromRequest(request);
+  if (!session) {
     return NextResponse.json(
       {
         user: null,
         searchHistory: [],
         orders: [],
         frequentPassengers: [],
+        error: "Sessão não autenticada.",
       },
       { status: 401 }
     );
   }
+
+  const { searchParams } = new URL(request.url);
+  const requestedEmail = (searchParams.get("email") || "").trim().toLowerCase();
+  const email =
+    session.role === "ADMIN" && requestedEmail
+      ? requestedEmail
+      : session.email.toLowerCase();
 
   const [db, frequentPassengers] = await Promise.all([
     fetchDatabaseFromSupabase(),
@@ -94,14 +113,23 @@ export async function POST(request: Request) {
     const body = await request.json();
     const db = await fetchDatabaseFromSupabase();
 
-    // 1. Login por E-mail e Senha
+    // 0. Encerramento de Sessão (Limpa Cookie HttpOnly)
+    if (body.action === "LOGOUT") {
+      return clearSessionCookie(NextResponse.json({ success: true }));
+    }
+
+    // 1. Login por E-mail e Senha (com verificação scrypt + migração transparente de senhas legadas)
     if (body.action === "LOGIN") {
       const normalizedEmail = (body.email || "").trim().toLowerCase();
+      const candidatePassword = String(body.password || "");
       const user = db.users.find(
-        (u) =>
-          u.email.toLowerCase() === normalizedEmail && u.passwordHash === body.password
+        (u) => u.email.toLowerCase() === normalizedEmail
       );
-      if (!user) {
+      const pwCheck = user
+        ? verifyPassword(candidatePassword, user.passwordHash)
+        : { valid: false, needsRehash: false };
+
+      if (!user || !pwCheck.valid) {
         return NextResponse.json(
           {
             error:
@@ -111,12 +139,20 @@ export async function POST(request: Request) {
         );
       }
 
+      if (pwCheck.needsRehash) {
+        user.passwordHash = hashPassword(candidatePassword);
+        await insertUserToSupabase(user);
+        writeDb(db);
+      }
+
       if (user.emailVerified === false && !isSuperAdminEmail(user.email)) {
         return NextResponse.json(
           {
             requiresEmailConfirmation: true,
             email: user.email,
-            verificationCodeHint: user.verificationCode || "",
+            ...(process.env.NODE_ENV !== "production"
+              ? { verificationCodeHint: user.verificationCode || "" }
+              : {}),
             error:
               "Seu e-mail ainda não foi confirmado. Verifique o link enviado para o seu e-mail ou digite abaixo o código de confirmação de 6 dígitos.",
           },
@@ -125,7 +161,7 @@ export async function POST(request: Request) {
       }
 
       const role = isSuperAdminEmail(user.email) ? "ADMIN" : user.role;
-      return NextResponse.json({
+      const res = NextResponse.json({
         user: {
           id: user.id,
           name: user.name,
@@ -142,6 +178,12 @@ export async function POST(request: Request) {
           authProvider: user.authProvider || "EMAIL",
           avatarUrl: user.avatarUrl,
         },
+      });
+      return attachSessionCookie(res, {
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        role,
       });
     }
 
@@ -200,58 +242,13 @@ export async function POST(request: Request) {
       const role = isSuperAdminEmail(normalizedEmail) ? "ADMIN" : "CUSTOMER";
 
       if (existing) {
-        // Se for o Administrador Master (donaldson.nunes@gmail.com), atualiza a senha/dados e replica no passageiro
-        if (isSuperAdminEmail(normalizedEmail)) {
-          existing.name = fullName || existing.name || "Donaldson Nunes";
-          existing.firstName = firstName;
-          existing.lastName = lastName;
-          existing.birthDate = birthDate;
-          existing.cpf = cpf;
-          existing.passport = passport;
-          existing.passportExpiry = passport ? passportExpiry : "";
-          existing.passwordHash = body.password || existing.passwordHash;
-          existing.phone = phone || existing.phone;
-          existing.role = "ADMIN";
-          existing.emailVerified = true;
-          await insertUserToSupabase(existing);
-          await upsertFrequentPassengerToSupabase({
-            id: "PAX-DON-1",
-            userEmail: normalizedEmail,
-            firstName,
-            lastName,
-            birthDate,
-            cpf,
-            email: normalizedEmail,
-            phone,
-            passport,
-            passportExpiry: passport ? passportExpiry : "",
-            createdAt: new Date().toISOString(),
-          });
-          writeDb(db);
-          return NextResponse.json({
-            user: {
-              id: existing.id,
-              name: existing.name,
-              firstName,
-              lastName,
-              birthDate,
-              cpf,
-              passport,
-              passportExpiry: passport ? passportExpiry : "",
-              email: existing.email,
-              phone: existing.phone,
-              role: "ADMIN",
-              emailVerified: true,
-              authProvider: existing.authProvider || "EMAIL",
-            },
-          });
-        }
-
-        if (existing.emailVerified === false) {
+        if (existing.emailVerified === false && !isSuperAdminEmail(normalizedEmail)) {
           return NextResponse.json({
             requiresEmailConfirmation: true,
             email: existing.email,
-            verificationCodeHint: existing.verificationCode || "",
+            ...(process.env.NODE_ENV !== "production"
+              ? { verificationCodeHint: existing.verificationCode || "" }
+              : {}),
             message:
               "Este e-mail já iniciou o cadastro e aguarda confirmação. Verifique seu e-mail ou digite o código de 6 dígitos.",
           });
@@ -314,7 +311,7 @@ export async function POST(request: Request) {
         passport,
         passportExpiry: passport ? passportExpiry : "",
         email: normalizedEmail,
-        passwordHash: body.password || "123456",
+        passwordHash: hashPassword(String(body.password || "123456")),
         phone: phone || "",
         role: role as "CUSTOMER" | "ADMIN",
         authProvider: "EMAIL" as const,
@@ -345,7 +342,9 @@ export async function POST(request: Request) {
         requiresEmailConfirmation: true,
         email: normalizedEmail,
         emailDispatched,
-        verificationCodeHint: verificationCode,
+        ...(process.env.NODE_ENV !== "production" && !emailDispatched
+          ? { verificationCodeHint: verificationCode }
+          : {}),
         message: `Enviamos um e-mail de confirmação para ${normalizedEmail}. Clique no link enviado ao seu e-mail ou informe o código de confirmação de 6 dígitos para validar e ativar sua conta.`,
       });
     }
@@ -387,7 +386,7 @@ export async function POST(request: Request) {
         ? "ADMIN"
         : targetUser.role;
 
-      return NextResponse.json({
+      const res = NextResponse.json({
         verified: true,
         user: {
           id: targetUser.id,
@@ -404,6 +403,12 @@ export async function POST(request: Request) {
           emailVerified: true,
           authProvider: targetUser.authProvider || "EMAIL",
         },
+      });
+      return attachSessionCookie(res, {
+        userId: targetUser.id,
+        email: targetUser.email,
+        name: targetUser.name,
+        role,
       });
     }
 
@@ -454,7 +459,9 @@ export async function POST(request: Request) {
 
       return NextResponse.json({
         success: true,
-        verificationCodeHint: newCode,
+        ...(process.env.NODE_ENV !== "production"
+          ? { verificationCodeHint: newCode }
+          : {}),
         message: `Reenviamos a solicitação de confirmação para ${normalizedEmail}.`,
       });
     }
@@ -585,7 +592,7 @@ export async function POST(request: Request) {
 
       writeDb(db);
 
-      return NextResponse.json({
+      const socialRes = NextResponse.json({
         user: {
           id: userRecord.id,
           name: userRecord.name,
@@ -600,6 +607,12 @@ export async function POST(request: Request) {
           role: userRecord.role,
           authProvider: userRecord.authProvider,
         },
+      });
+      return attachSessionCookie(socialRes, {
+        userId: userRecord.id,
+        email: userRecord.email,
+        name: userRecord.name,
+        role: userRecord.role,
       });
     }
 
@@ -670,7 +683,7 @@ export async function POST(request: Request) {
 
       await insertUserToSupabase(syncedUser);
 
-      return NextResponse.json({
+      const supaRes = NextResponse.json({
         user: {
           id: syncedUser.id,
           name: syncedUser.name,
@@ -688,13 +701,20 @@ export async function POST(request: Request) {
           avatarUrl: syncedUser.avatarUrl,
         },
       });
+      return attachSessionCookie(supaRes, {
+        userId: syncedUser.id,
+        email: syncedUser.email,
+        name: syncedUser.name,
+        role: syncedUser.role,
+      });
     }
 
-    // 5. Criação de Pedido no Checkout (com reserva PNR gratuita em POST /v1/airfares/book)
+    // 5. Criação de Pedido no Checkout (com reserva PNR gratuita + validação server-side de preço e cupom)
     if (body.action === "CREATE_ORDER") {
+      const session = getSessionFromRequest(request);
       let pnr = `SNG${Math.floor(100 + Math.random() * 900)}`;
       const userEmail = String(
-        body.userEmail || "cliente@singviagens.com.br"
+        session?.email || body.userEmail || "cliente@singviagens.com.br"
       ).toLowerCase();
       const passengersDetails: PassengerDetailItem[] = Array.isArray(
         body.passengersDetails
@@ -821,15 +841,29 @@ export async function POST(request: Request) {
                   )
                     .trim()
                     .toUpperCase();
-                  const isChild = p.typeLabel
-                    ?.toLowerCase()
-                    .includes("criança");
+                  const lowerLabel = (p.typeLabel || "").toLowerCase();
+                  const isInfant =
+                    lowerLabel.includes("bebê") ||
+                    lowerLabel.includes("bebe") ||
+                    lowerLabel.includes("colo");
+                  const isChild = !isInfant && lowerLabel.includes("criança");
+                  const paxGender: "M" | "F" =
+                    p.gender === "F"
+                      ? "F"
+                      : p.gender === "M"
+                      ? "M"
+                      : body.gender === "F"
+                      ? "F"
+                      : "M";
                   return {
                     first_name: fName,
                     last_name: lName,
-                    age_group: (isChild ? "CHD" : "ADT") as "ADT" | "CHD" | "INF",
+                    age_group: (isInfant ? "INF" : isChild ? "CHD" : "ADT") as
+                      | "ADT"
+                      | "CHD"
+                      | "INF",
                     birth_date: p.birthDate || body.birthDate || "1990-05-20",
-                    gender: (body.gender === "F" ? "F" : "M") as "M" | "F",
+                    gender: paxGender,
                     cpf: String(
                       p.cpf || p.documentCpfOrPassport || body.cpf || "39053344705"
                     ).replace(/\D/g, ""),
@@ -868,20 +902,70 @@ export async function POST(request: Request) {
         }
       }
 
-      const singTotalPrice = Number(body.singTotalPrice) || 1290;
-      const savingsAmount = Number(body.savingsAmount) || 300;
-      const singProfitAmount = Number(body.singProfitAmount ?? savingsAmount);
-      const milesCostTotal = Number(
-        body.milesCostTotal ?? Math.max(0, singTotalPrice - singProfitAmount)
+      // Validação server-side do valor da oferta em cache (impede adulteração de preço no navegador)
+      const verifiedOffer = findVerifiedOfferForCheckout(
+        String(body.offerId || body.flightOfferId || "")
       );
+      const clientSingTotal = Number(body.singTotalPrice) || 1290;
+      const singTotalPrice = verifiedOffer
+        ? verifiedOffer.pricingBreakdown.singFinalSalePriceTotal
+        : Math.max(100, clientSingTotal);
+      const savingsAmount = verifiedOffer
+        ? verifiedOffer.bestSavingsVsOperatingAirline
+        : Number(body.savingsAmount) || 300;
+      const singProfitAmount = verifiedOffer
+        ? verifiedOffer.pricingBreakdown.singProfitAmount
+        : Number(body.singProfitAmount ?? savingsAmount);
+      const milesCostTotal = verifiedOffer
+        ? verifiedOffer.pricingBreakdown.totalMilesCostWithTaxes
+        : Number(body.milesCostTotal ?? Math.max(0, singTotalPrice - singProfitAmount));
+
+      // Recalcula extras de bagagem se informados
+      const waysCount = body.returnDate ? 2 : 1;
+      const extraBagsQty = Math.max(0, Number(body.extraCheckedBagsCount || 0));
+      const specialBagsQty = Math.max(0, Number(body.specialBagsCount || 0));
+      const extraBagUnit =
+        verifiedOffer?.baggagePolicy?.extraCheckedBagPricePerWay ?? 129;
+      const specialBagUnit =
+        verifiedOffer?.baggagePolicy?.specialBaggagePricePerWay ?? 210;
+      const verifiedBaggageExtra =
+        extraBagsQty * extraBagUnit * waysCount +
+        specialBagsQty * specialBagUnit * waysCount;
+
+      const grossChargeBeforeCoupon = verifiedOffer
+        ? singTotalPrice + verifiedBaggageExtra
+        : Math.max(singTotalPrice, Number(body.checkoutTotalWithBaggage ?? singTotalPrice));
+
+      // Validação server-side de Cupom de Desconto
+      let couponDiscountAmount = 0;
+      let appliedCouponCode = "";
+      if (body.couponCode) {
+        const cleanCode = String(body.couponCode).trim().toUpperCase();
+        const allCoupons = await fetchCouponsFromSupabase();
+        const matchedCoupon = allCoupons.find(
+          (c) => c.code.toUpperCase() === cleanCode
+        );
+        if (matchedCoupon) {
+          const check = calculateCouponDiscount(
+            matchedCoupon,
+            grossChargeBeforeCoupon
+          );
+          if (check.valid) {
+            couponDiscountAmount = check.discountAmount;
+            appliedCouponCode = matchedCoupon.code;
+            await incrementCouponUsageInSupabase(matchedCoupon);
+          }
+        }
+      }
 
       const orderId = `ord-${Date.now()}`;
       const paymentMethod = (body.paymentMethod || "PIX") as
         | "PIX"
         | "CREDIT_CARD"
         | "CORPORATE_INVOICE";
-      const totalChargeAmount = Number(
-        body.checkoutTotalWithBaggage ?? singTotalPrice
+      const totalChargeAmount = Math.max(
+        50,
+        grossChargeBeforeCoupon - couponDiscountAmount
       );
 
       let paymentIntent = null;
@@ -915,7 +999,7 @@ export async function POST(request: Request) {
       const newOrder = {
         id: orderId,
         pnr,
-        userId: body.userId || "usr-demo-1",
+        userId: session?.userId || body.userId || "usr-demo-1",
         userEmail,
         customerName: body.customerName || "Cliente VIP Sing",
         customerPhone: body.customerPhone || "(11) 98888-7777",
@@ -928,11 +1012,14 @@ export async function POST(request: Request) {
         returnDate: body.returnDate,
         passengersSummary: body.passengersSummary || "1 Adulto",
         passengersDetails,
-        singTotalPrice,
-        airlineDirectReferencePrice: Number(body.airlineDirectReferencePrice) || 1590,
-        savingsAmount,
+        singTotalPrice: totalChargeAmount,
+        airlineDirectReferencePrice:
+          verifiedOffer?.pricingBreakdown.airlineDirectCashPriceTotal ||
+          Number(body.airlineDirectReferencePrice) ||
+          1590,
+        savingsAmount: savingsAmount + couponDiscountAmount,
         milesCostTotal,
-        singProfitAmount,
+        singProfitAmount: Math.max(0, singProfitAmount - couponDiscountAmount),
         paymentMethod,
         status: initialStatus as "CONFIRMADO" | "EM_EMISSAO",
         createdAt: new Date().toISOString(),
@@ -940,23 +1027,48 @@ export async function POST(request: Request) {
       db.orders.unshift(newOrder);
       await insertOrderToSupabase(newOrder);
       writeDb(db);
+
+      // Disparo assíncrono não bloqueante de confirmação por E-mail (Resend) e WhatsApp
+      sendOrderConfirmationNotifications({
+        orderId: newOrder.id,
+        pnr: newOrder.pnr,
+        customerName: newOrder.customerName,
+        customerEmail: newOrder.userEmail,
+        customerPhone: newOrder.customerPhone,
+        origin: newOrder.origin,
+        destination: newOrder.destination,
+        departureDate: newOrder.departureDate,
+        returnDate: newOrder.returnDate,
+        airline: newOrder.airline,
+        flightCode: newOrder.flightCode,
+        passengersSummary: newOrder.passengersSummary,
+        totalAmountBrl: newOrder.singTotalPrice,
+        savingsAmountBrl: newOrder.savingsAmount,
+        status: newOrder.status,
+      }).catch(() => {});
+
       const updatedFrequentPassengers =
         await fetchFrequentPassengersFromSupabase(userEmail);
       return NextResponse.json({
         success: true,
         order: newOrder,
         paymentIntent,
+        appliedCouponCode: appliedCouponCode || undefined,
+        couponDiscountAmount,
+        priceVerifiedServerSide: Boolean(verifiedOffer),
         frequentPassengers: updatedFrequentPassengers,
       });
     }
 
-    // 6. Cadastro ou Edição de Passageiro Frequente (Sem limites por conta)
+    // 6. Cadastro ou Edição de Passageiro Frequente (Autenticado)
     if (body.action === "SAVE_FREQUENT_PASSENGER") {
-      const userEmail = String(
-        body.userEmail || "cliente@singviagens.com.br"
-      )
+      const { session, errorResponse } = requireAuth(request);
+      if (errorResponse || !session) return errorResponse!;
+      const requestedEmail = String(body.userEmail || session.email)
         .trim()
         .toLowerCase();
+      const userEmail =
+        session.role === "ADMIN" ? requestedEmail : session.email.toLowerCase();
       const firstName = String(body.firstName || "").trim();
       const lastName = String(body.lastName || "").trim();
       const birthDate = String(body.birthDate || "").trim();
@@ -1022,13 +1134,14 @@ export async function POST(request: Request) {
       });
     }
 
-    // 7. Remoção de Passageiro Frequente
+    // 7. Remoção de Passageiro Frequente (Autenticado)
     if (body.action === "DELETE_FREQUENT_PASSENGER" && body.passengerId) {
-      const userEmail = String(
-        body.userEmail || "cliente@singviagens.com.br"
-      )
-        .trim()
-        .toLowerCase();
+      const { session, errorResponse } = requireAuth(request);
+      if (errorResponse || !session) return errorResponse!;
+      const userEmail =
+        session.role === "ADMIN" && body.userEmail
+          ? String(body.userEmail).trim().toLowerCase()
+          : session.email.toLowerCase();
       await deleteFrequentPassengerFromSupabase(String(body.passengerId));
       const frequentPassengers =
         await fetchFrequentPassengersFromSupabase(userEmail);
@@ -1038,15 +1151,34 @@ export async function POST(request: Request) {
       });
     }
 
-    // 8. Cancelamento / Reativação de Pedido pelo Usuário ou Admin
+    // 8. Cancelamento / Reativação de Pedido pelo Usuário (dono do pedido) ou Admin
     if (body.action === "UPDATE_ORDER_STATUS" && body.orderId) {
+      const { session, errorResponse } = requireAuth(request);
+      if (errorResponse || !session) return errorResponse!;
+      const targetOrder = db.orders.find((o) => o.id === body.orderId);
+      if (
+        targetOrder &&
+        session.role !== "ADMIN" &&
+        targetOrder.userEmail.toLowerCase() !== session.email.toLowerCase()
+      ) {
+        return NextResponse.json(
+          { error: "Você não tem permissão para alterar este pedido." },
+          { status: 403 }
+        );
+      }
       const targetStatus: "CONFIRMADO" | "CANCELADO" =
         body.status === "CANCELADO" ? "CANCELADO" : "CONFIRMADO";
       await updateOrderStatusInSupabase(body.orderId, targetStatus);
       const refreshed = await fetchDatabaseFromSupabase();
+      const visibleOrders =
+        session.role === "ADMIN"
+          ? refreshed.orders
+          : refreshed.orders.filter(
+              (o) => o.userEmail.toLowerCase() === session.email.toLowerCase()
+            );
       return NextResponse.json({
         success: true,
-        orders: refreshed.orders,
+        orders: visibleOrders,
       });
     }
 

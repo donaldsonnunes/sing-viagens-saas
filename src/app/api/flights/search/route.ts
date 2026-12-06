@@ -7,10 +7,13 @@ import {
 } from "@/lib/db";
 import { FlightSearchParams } from "@/lib/flightEngine";
 import {
-  searchFlightsWithApiViagensOptimization,
   SearchOptimizationStrategy,
   ApiViagensProvider,
 } from "@/lib/apiViagensService";
+import {
+  FlightProviderMode,
+  searchFlightsUnifiedGateway,
+} from "@/lib/flightGateway";
 
 export async function POST(request: Request) {
   const startMs = Date.now();
@@ -46,10 +49,16 @@ export async function POST(request: Request) {
       ? body.customProviders
       : undefined;
 
-    const { offers, telemetry, preSearchCalendar } =
-      await searchFlightsWithApiViagensOptimization({
+    const providerMode: FlightProviderMode =
+      body.providerMode === "APIVIAGENS" || body.providerMode === "ECONOMILHA"
+        ? body.providerMode
+        : "HYBRID";
+
+    const { offers, telemetry, preSearchCalendar, priceHistory, gatewaySummary } =
+      await searchFlightsUnifiedGateway({
         searchParams,
         pricingConfig: db.pricingConfig,
+        providerMode,
         strategy,
         customProviders,
         forceRefresh: Boolean(body.forceRefresh),
@@ -128,6 +137,8 @@ export async function POST(request: Request) {
       searchParams,
       telemetry,
       preSearchCalendar,
+      priceHistory,
+      gatewaySummary,
     });
   } catch (err) {
     console.error("Error in /api/flights/search:", err);

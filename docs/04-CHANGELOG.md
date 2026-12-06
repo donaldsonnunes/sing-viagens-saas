@@ -4,6 +4,26 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [3.0.0] — 2026-12-06
+### Adicionado (Blindagem de Segurança, Integração EconoMilha API v1, SEO `/shows/[slug]`, Cupons, Timeline PNR, Fase 2 Grupos & Testes)
+- **Integração Multi-Provedor com EconoMilha API v1 (`src/lib/economilhaService.ts`, `src/lib/flightGateway.ts`, `src/app/api/flights/history/route.ts`, `src/app/api/economilha/status/route.ts`)**:
+  - Conexão oficial preparada para `https://api.economilha.com` com autenticação via header `x-api-key` e padrão JSON `camelCase` (operando em modo `LIVE` com chave ou `SANDBOX` determinístico).
+  - Orquestrador unificado (`HYBRID` / `APIVIAGENS` / `ECONOMILHA`) com deduplicação de voos preservando `offer_id` da APIVIAGENS e banner de **Histórico de Preços EconoMilha** (`lowest`, `average`, `trend`) na busca de passagens (`FlightSearchExperience.tsx`).
+  - Destaque de **Mix de Companhias** na combinação Ida + Volta com companhias diferentes.
+- **Blindagem de Segurança & Prontidão para Produção (`src/lib/authSession.ts`, `src/app/api/account/route.ts`, `src/app/api/admin/pricing/route.ts`, `src/app/api/portal/route.ts`, `src/app/api/payments/webhook/route.ts`, `supabase/migrations/20261206120000_v3_security_rls_and_coupons.sql`)**:
+  - Sessões autenticadas via cookie `HttpOnly` assinado (`HMAC-SHA256`), hash de senhas com `scrypt` + salt (com migração transparente de contas antigas) e ação `LOGOUT`.
+  - Proteção de rotas server-side (`requireAuth` / `requireAdmin`), remoção do vazamento de `verificationCodeHint` em produção e bloqueio da sobrescrita de senha do admin no `REGISTER`.
+  - Validação server-side do preço da oferta em cache e do cupom no `CREATE_ORDER`, correção de `age_group` (`INF`/`CHD`/`ADT`) e `gender` por passageiro, suporte a `SUPABASE_SERVICE_ROLE_KEY` e validação HMAC `x-signature` no webhook do Mercado Pago.
+- **Conversão, Pós-Venda & Fase 2 (`src/app/shows/[slug]/page.tsx`, `src/components/GroupQuoteAndHotelsCard.tsx`, `src/app/api/coupons/route.ts`, `src/app/checkout/page.tsx`, `src/app/conta/page.tsx`, `src/components/AdminV3ModulesPanel.tsx`, `src/lib/alertNotifier.ts`)**:
+  - Páginas dinâmicas de SEO `/shows/[slug]` com JSON-LD `MusicEvent`, buscador pré-preenchido, curadoria de **Hospedagens Próximas à Arena** e formulário de **Cotação de Grupos & Excursões (4+ passageiros)** com link dividido.
+  - Cronômetro regressivo de validade da tarifa (`50 min`) e **Cupons de Desconto** validados no servidor no `/checkout`.
+  - **Linha do Tempo Visual do Pedido** + consulta ao vivo de **Status PNR** (0 créditos) na `/conta` e disparo automático de confirmação/Voucher HTML por e-mail (Resend) e WhatsApp.
+  - Novo painel modular `AdminV3ModulesPanel` no `/admin` (monitoramento EconoMilha + testador de histórico, gestão de cupons e leads de grupos).
+- **Testes Automatizados (`tests/core.test.ts`, `npm test`)**:
+  - Cobertura unitária nativa em Node Test Runner para autenticação/sessão, validação CPF/passaporte, fórmula milheiro+spread, cupons, parser EconoMilha e slugs SEO.
+
+---
+
 ## [2.10.3] — 2026-11-15
 ### Adicionado (Isolamento por Ocupação na Interseção e Consulta Incremental de Provedores)
 - **Ocupação (`ADT/CHD/INF`) na chave de interseção (`src/lib/apiViagensService.ts`)**:

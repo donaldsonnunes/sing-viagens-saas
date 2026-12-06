@@ -1,10 +1,19 @@
 import { NextResponse } from "next/server";
-import { SUPABASE_KEY, SUPABASE_URL, FeaturedShowItem, PriceAlertLeadItem } from "@/lib/db";
+import {
+  SUPABASE_SERVER_KEY,
+  SUPABASE_URL,
+  FeaturedShowItem,
+  PriceAlertLeadItem,
+  fetchGroupQuotesFromSupabase,
+  insertGroupQuoteToSupabase,
+  GroupQuoteItem,
+} from "@/lib/db";
+import { getSessionFromRequest, requireAdmin } from "@/lib/authSession";
 
 function supabaseHeaders(extra?: Record<string, string>): Record<string, string> {
   return {
-    apikey: SUPABASE_KEY,
-    Authorization: `Bearer ${SUPABASE_KEY}`,
+    apikey: SUPABASE_SERVER_KEY,
+    Authorization: `Bearer ${SUPABASE_SERVER_KEY}`,
     "Content-Type": "application/json",
     ...extra,
   };
@@ -65,9 +74,12 @@ const DEFAULT_SHOWS: FeaturedShowItem[] = [
   },
 ];
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const [showsRes, alertsRes] = await Promise.all([
+    const session = getSessionFromRequest(request);
+    const isAdmin = session?.role === "ADMIN";
+
+    const [showsRes, alertsRes, groupQuotes] = await Promise.all([
       fetch(
         `${SUPABASE_URL}/rest/v1/featured_shows?select=*&order=created_at.asc`,
         {
@@ -75,17 +87,20 @@ export async function GET() {
           cache: "no-store",
         }
       ),
-      fetch(
-        `${SUPABASE_URL}/rest/v1/price_alerts?select=*&order=created_at.desc&limit=50`,
-        {
-          headers: supabaseHeaders(),
-          cache: "no-store",
-        }
-      ),
+      isAdmin
+        ? fetch(
+            `${SUPABASE_URL}/rest/v1/price_alerts?select=*&order=created_at.desc&limit=50`,
+            {
+              headers: supabaseHeaders(),
+              cache: "no-store",
+            }
+          )
+        : Promise.resolve(null),
+      isAdmin ? fetchGroupQuotesFromSupabase() : Promise.resolve([]),
     ]);
 
     const showRows = showsRes.ok ? await showsRes.json() : [];
-    const alertRows = alertsRes.ok ? await alertsRes.json() : [];
+    const alertRows = alertsRes && alertsRes.ok ? await alertsRes.json() : [];
 
     const shows: FeaturedShowItem[] =
       Array.isArray(showRows) && showRows.length > 0
@@ -133,10 +148,10 @@ export async function GET() {
         }))
       : [];
 
-    return NextResponse.json({ shows, alerts });
+    return NextResponse.json({ shows, alerts, groupQuotes });
   } catch (err) {
     console.error("Failed to fetch portal shows/alerts:", err);
-    return NextResponse.json({ shows: DEFAULT_SHOWS, alerts: [] });
+    return NextResponse.json({ shows: DEFAULT_SHOWS, alerts: [], groupQuotes: [] });
   }
 }
 
@@ -171,8 +186,33 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, alert: newAlert });
     }
 
-    // 2. Atualizar Status de Lead/Alerta no Admin
+    // 1B. Criar Cotação de Grupo / Excursão (Fase 2 — 4+ passageiros)
+    if (body.action === "CREATE_GROUP_QUOTE") {
+      const quote: GroupQuoteItem = {
+        id: `grp-${Date.now()}`,
+        leaderName: String(body.leaderName || "Líder de Grupo").trim(),
+        leaderEmail: String(body.leaderEmail || "").trim().toLowerCase(),
+        leaderWhatsapp: String(body.leaderWhatsapp || "").trim(),
+        eventOrDestination: String(body.eventOrDestination || "Show / Festival").trim(),
+        originIata: String(body.originIata || "GRU").trim().toUpperCase().slice(0, 3),
+        destinationIata: String(body.destinationIata || "GIG").trim().toUpperCase().slice(0, 3),
+        departureDate: String(body.departureDate || "").trim(),
+        returnDate: body.returnDate ? String(body.returnDate).trim() : undefined,
+        passengersCount: Math.max(4, Number(body.passengersCount || 4)),
+        needsHotel: Boolean(body.needsHotel),
+        splitPaymentLink: body.splitPaymentLink !== false,
+        notes: String(body.notes || "").trim(),
+        status: "NOVO",
+        createdAt: new Date().toISOString(),
+      };
+      await insertGroupQuoteToSupabase(quote);
+      return NextResponse.json({ success: true, quote });
+    }
+
+    // 2. Atualizar Status de Lead/Alerta no Admin (Restrito a ADMIN)
     if (body.action === "UPDATE_ALERT_STATUS" && body.alertId) {
+      const { errorResponse } = requireAdmin(request);
+      if (errorResponse) return errorResponse;
       await fetch(
         `${SUPABASE_URL}/rest/v1/price_alerts?id=eq.${encodeURIComponent(body.alertId)}`,
         {
@@ -184,8 +224,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true });
     }
 
-    // 3. Cadastrar novo Show em Destaque pelo Admin
+    // 3. Cadastrar novo Show em Destaque pelo Admin (Restrito a ADMIN)
     if (body.action === "CREATE_FEATURED_SHOW") {
+      const { errorResponse } = requireAdmin(request);
+      if (errorResponse) return errorResponse;
       const newShow = {
         id: `show-${Date.now()}`,
         title: body.title || "Novo Show / Festival",
@@ -210,8 +252,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, show: newShow });
     }
 
-    // 4. Ativar/Desativar Show em Destaque pelo Admin
+    // 4. Ativar/Desativar Show em Destaque pelo Admin (Restrito a ADMIN)
     if (body.action === "TOGGLE_SHOW_ACTIVE" && body.showId) {
+      const { errorResponse } = requireAdmin(request);
+      if (errorResponse) return errorResponse;
       await fetch(
         `${SUPABASE_URL}/rest/v1/featured_shows?id=eq.${encodeURIComponent(body.showId)}`,
         {

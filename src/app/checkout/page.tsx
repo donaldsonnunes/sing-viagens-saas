@@ -121,6 +121,65 @@ export default function CheckoutPage() {
   const [anacConsentChecked, setAnacConsentChecked] = useState(false);
   const [submittingOrder, setSubmittingOrder] = useState(false);
 
+  // Cupom de desconto (validado server-side)
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    description: string;
+    discountAmount: number;
+  } | null>(null);
+  const [couponError, setCouponError] = useState("");
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
+
+  // Cronômetro regressivo de validade da tarifa (~50 min do offer_id)
+  const [offerSecondsLeft, setOfferSecondsLeft] = useState(50 * 60);
+
+  useEffect(() => {
+    const expiresAtStr = selectedData?.offer?.offerExpiresAt;
+    if (expiresAtStr) {
+      const diffSec = Math.max(
+        0,
+        Math.floor((new Date(expiresAtStr).getTime() - Date.now()) / 1000)
+      );
+      setOfferSecondsLeft(diffSec > 0 ? diffSec : 50 * 60);
+    }
+    const timer = setInterval(() => {
+      setOfferSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [selectedData?.offer?.offerExpiresAt]);
+
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) return;
+    setValidatingCoupon(true);
+    setCouponError("");
+    try {
+      const currentTotal =
+        selectedData?.offer?.pricingBreakdown?.singFinalSalePriceTotal || 1842.5;
+      const res = await fetch(
+        `/api/coupons?code=${encodeURIComponent(code)}&amount=${encodeURIComponent(
+          String(currentTotal)
+        )}`
+      );
+      const data = await res.json();
+      if (!res.ok || !data.valid) {
+        setAppliedCoupon(null);
+        setCouponError(data.error || "Cupom inválido.");
+        return;
+      }
+      setAppliedCoupon({
+        code: data.coupon.code,
+        description: data.coupon.description,
+        discountAmount: Number(data.discountAmount || 0),
+      });
+    } catch {
+      setCouponError("Erro ao validar cupom.");
+    } finally {
+      setValidatingCoupon(false);
+    }
+  };
+
   const loadFrequentPassengersForEmail = async (
     targetEmail: string,
     initialRows?: PassengerFormRow[]
@@ -520,7 +579,8 @@ export default function CheckoutPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "CREATE_ORDER",
-        offerId: offer?.id,
+        offerId: offer?.offerId || offer?.id,
+        flightOfferId: offer?.id,
         userEmail: customerEmail,
         customerName,
         customerPhone,
@@ -540,7 +600,13 @@ export default function CheckoutPage() {
         }`,
         passengersDetails: normalizedPassengers,
         singTotalPrice: baseFlightPrice,
-        checkoutTotalWithBaggage: baseFlightPrice + baggageExtraTotal,
+        checkoutTotalWithBaggage: Math.max(
+          50,
+          baseFlightPrice + baggageExtraTotal - (appliedCoupon?.discountAmount || 0)
+        ),
+        extraCheckedBagsCount: selectedData?.baggageExtras?.extraCheckedBags || 0,
+        specialBagsCount: selectedData?.baggageExtras?.specialBags || 0,
+        couponCode: appliedCoupon?.code || undefined,
         airlineDirectReferencePrice: baseAirlineRef,
         savingsAmount:
           offer?.bestSavingsVsOperatingAirline ??
@@ -1131,9 +1197,23 @@ export default function CheckoutPage() {
               </div>
 
               <div className="lg:col-span-5 rounded-2xl bg-[#172C3B] text-[#E8E2D9] p-7 border border-[#BD9472]/40 space-y-4 h-fit">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#BD9472]">
-                  <Plane className="w-4 h-4" />
-                  <span>Resumo da Passagem Selecionada</span>
+                <div className="flex items-center justify-between gap-2 text-xs font-bold uppercase text-[#BD9472]">
+                  <div className="flex items-center gap-2">
+                    <Plane className="w-4 h-4" />
+                    <span>Resumo da Passagem Selecionada</span>
+                  </div>
+                  <span
+                    className={`font-mono text-[11px] px-2.5 py-1 rounded-lg border ${
+                      offerSecondsLeft < 600
+                        ? "bg-amber-500/20 border-amber-400/50 text-amber-200"
+                        : "bg-white/10 border-white/15 text-[#E8E2D9]"
+                    }`}
+                    title="Validade garantida da oferta para emissão PNR"
+                  >
+                    Tarifa válida:{" "}
+                    {String(Math.floor(offerSecondsLeft / 60)).padStart(2, "0")}:
+                    {String(offerSecondsLeft % 60).padStart(2, "0")}
+                  </span>
                 </div>
 
                 {/* Trecho de Ida */}
@@ -1205,6 +1285,51 @@ export default function CheckoutPage() {
                     </div>
                   )}
 
+                {/* Cupom de Desconto */}
+                <div className="pt-3 border-t border-white/10 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#BD9472]">
+                    Cupom de Desconto (ex.: SINGSHOW50)
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Digite o código"
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      className="flex-1 rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-xs font-mono text-white placeholder:text-white/50 uppercase focus:outline-none focus:border-[#BD9472]"
+                    />
+                    <button
+                      type="button"
+                      disabled={validatingCoupon}
+                      onClick={handleApplyCoupon}
+                      className="px-3.5 py-2 rounded-xl bg-[#BD9472] text-[#0E1B24] font-extrabold text-xs hover:bg-[#D4AF8E] transition disabled:opacity-50"
+                    >
+                      {validatingCoupon ? "..." : "Aplicar"}
+                    </button>
+                  </div>
+                  {couponError && (
+                    <div className="text-[11px] text-red-300">{couponError}</div>
+                  )}
+                  {appliedCoupon && (
+                    <div className="flex items-center justify-between text-[11px] text-emerald-300 bg-emerald-500/15 border border-emerald-400/30 rounded-lg px-2.5 py-1.5">
+                      <span>
+                        ✓ <strong>{appliedCoupon.code}</strong> (-R${" "}
+                        {appliedCoupon.discountAmount.toLocaleString("pt-BR")})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAppliedCoupon(null);
+                          setCouponInput("");
+                        }}
+                        className="underline text-white/80 hover:text-white"
+                      >
+                        Remover
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <div className="pt-4 border-t border-white/10 space-y-2 text-xs">
                   <div className="flex justify-between">
                     <span>Preço no site oficial da Cia Aérea:</span>
@@ -1216,13 +1341,22 @@ export default function CheckoutPage() {
                       ).toLocaleString("pt-BR")}
                     </span>
                   </div>
+                  {appliedCoupon && (
+                    <div className="flex justify-between text-emerald-300 font-semibold">
+                      <span>Desconto Cupom ({appliedCoupon.code}):</span>
+                      <span>
+                        -R$ {appliedCoupon.discountAmount.toLocaleString("pt-BR")}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-base font-extrabold text-[#BD9472]">
                     <span>Total Final Sing Viagens:</span>
                     <span>
                       R${" "}
-                      {(
-                        selectedData?.offer?.pricingBreakdown?.singFinalSalePriceTotal ||
-                        1842.5
+                      {Math.max(
+                        50,
+                        (selectedData?.offer?.pricingBreakdown?.singFinalSalePriceTotal ||
+                          1842.5) - (appliedCoupon?.discountAmount || 0)
                       ).toLocaleString("pt-BR")}
                     </span>
                   </div>

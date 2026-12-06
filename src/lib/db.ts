@@ -41,6 +41,7 @@ export interface PassengerDetailItem {
   fullName: string;
   firstName?: string;
   lastName?: string;
+  gender?: "M" | "F";
   documentCpfOrPassport: string;
   cpf?: string;
   passport?: string;
@@ -173,10 +174,14 @@ export const SUPABASE_KEY =
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxiYmpneHZiamJzb2FnbHNjY3VuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ3MDE1MDQsImV4cCI6MjExMDI3NzUwNH0.44rc-OXXvzjw6HCCkIOl3rdXEPQn55e2IfLHQ-RHq-E";
 
+// Em produção com RLS fechado, usa automaticamente SUPABASE_SERVICE_ROLE_KEY somente no servidor
+export const SUPABASE_SERVER_KEY =
+  process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || SUPABASE_KEY;
+
 function supabaseHeaders(extra?: Record<string, string>): Record<string, string> {
   return {
-    apikey: SUPABASE_KEY,
-    Authorization: `Bearer ${SUPABASE_KEY}`,
+    apikey: SUPABASE_SERVER_KEY,
+    Authorization: `Bearer ${SUPABASE_SERVER_KEY}`,
     "Content-Type": "application/json",
     ...extra,
   };
@@ -206,7 +211,7 @@ export const DEFAULT_DB: DatabaseSchema = {
       id: "usr-donaldson-admin",
       name: "Donaldson Nunes",
       email: "donaldson.nunes@gmail.com",
-      passwordHash: "sing2026",
+      passwordHash: process.env.ADMIN_DEFAULT_PASSWORD || "",
       phone: "(11) 99999-0000",
       role: "ADMIN",
       authProvider: "GOOGLE",
@@ -216,7 +221,7 @@ export const DEFAULT_DB: DatabaseSchema = {
       id: "usr-admin-1",
       name: "Diretoria Sing Viagens (Admin)",
       email: "admin@singviagens.com.br",
-      passwordHash: "sing2026",
+      passwordHash: process.env.ADMIN_DEFAULT_PASSWORD || "",
       phone: "(11) 99999-0000",
       role: "ADMIN",
       authProvider: "EMAIL",
@@ -226,7 +231,7 @@ export const DEFAULT_DB: DatabaseSchema = {
       id: "usr-demo-1",
       name: "Cliente VIP Sing",
       email: "cliente@singviagens.com.br",
-      passwordHash: "123456",
+      passwordHash: process.env.DEMO_USER_PASSWORD || "",
       phone: "(11) 98888-7777",
       role: "CUSTOMER",
       authProvider: "EMAIL",
@@ -753,5 +758,284 @@ export async function deleteFrequentPassengerFromSupabase(id: string): Promise<v
     );
   } catch (err) {
     console.error("Failed to delete frequent passenger from Supabase:", err);
+  }
+}
+
+// ============================================================================
+// CUPONS DE DESCONTO & COTAÇÕES DE GRUPOS (v3.0)
+// ============================================================================
+
+export interface CouponItem {
+  id: string;
+  code: string;
+  description: string;
+  discountType: "PERCENT" | "FIXED";
+  discountValue: number;
+  minOrderBrl: number;
+  maxUses: number;
+  currentUses: number;
+  expiresAt?: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface GroupQuoteItem {
+  id: string;
+  leaderName: string;
+  leaderEmail: string;
+  leaderWhatsapp: string;
+  eventOrDestination: string;
+  originIata: string;
+  destinationIata: string;
+  departureDate: string;
+  returnDate?: string;
+  passengersCount: number;
+  needsHotel: boolean;
+  splitPaymentLink: boolean;
+  notes: string;
+  status: "NOVO" | "ATENDIDO" | "CONVERTIDO";
+  createdAt: string;
+}
+
+const DEFAULT_COUPONS: CouponItem[] = [
+  {
+    id: "cpn-sing-show",
+    code: "SINGSHOW50",
+    description: "Desconto de R$ 50 para emissão de shows e festivais",
+    discountType: "FIXED",
+    discountValue: 50,
+    minOrderBrl: 500,
+    maxUses: 500,
+    currentUses: 0,
+    active: true,
+    createdAt: "2026-12-01T12:00:00.000Z",
+  },
+  {
+    id: "cpn-vip-5",
+    code: "VIP5",
+    description: "5% OFF para clientes cadastrados na Sing Viagens",
+    discountType: "PERCENT",
+    discountValue: 5,
+    minOrderBrl: 800,
+    maxUses: 200,
+    currentUses: 0,
+    active: true,
+    createdAt: "2026-12-01T12:00:00.000Z",
+  },
+];
+
+const globalV3Store = globalThis as unknown as {
+  __singLocalCoupons?: CouponItem[];
+  __singLocalGroupQuotes?: GroupQuoteItem[];
+};
+
+const localCoupons =
+  globalV3Store.__singLocalCoupons ||
+  (globalV3Store.__singLocalCoupons = [...DEFAULT_COUPONS]);
+
+const localGroupQuotes =
+  globalV3Store.__singLocalGroupQuotes ||
+  (globalV3Store.__singLocalGroupQuotes = []);
+
+export async function fetchCouponsFromSupabase(): Promise<CouponItem[]> {
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/coupons?select=*&order=created_at.desc`,
+      {
+        headers: supabaseHeaders(),
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) return localCoupons;
+    const rows = await res.json();
+    if (!Array.isArray(rows) || rows.length === 0) return localCoupons;
+    return rows.map((r: any) => ({
+      id: r.id,
+      code: String(r.code || "").toUpperCase(),
+      description: r.description || "",
+      discountType: r.discount_type === "PERCENT" ? "PERCENT" : "FIXED",
+      discountValue: Number(r.discount_value || 0),
+      minOrderBrl: Number(r.min_order_brl || 0),
+      maxUses: Number(r.max_uses || 100),
+      currentUses: Number(r.current_uses || 0),
+      expiresAt: r.expires_at || undefined,
+      active: r.active !== false,
+      createdAt: r.created_at || new Date().toISOString(),
+    }));
+  } catch {
+    return localCoupons;
+  }
+}
+
+export function calculateCouponDiscount(
+  coupon: CouponItem,
+  orderAmount: number
+): { valid: boolean; discountAmount: number; error?: string } {
+  if (!coupon.active) {
+    return { valid: false, discountAmount: 0, error: "Este cupom está inativo." };
+  }
+  if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) {
+    return { valid: false, discountAmount: 0, error: "Este cupom expirou." };
+  }
+  if (coupon.currentUses >= coupon.maxUses) {
+    return {
+      valid: false,
+      discountAmount: 0,
+      error: "Limite de usos deste cupom foi atingido.",
+    };
+  }
+  if (orderAmount < coupon.minOrderBrl) {
+    return {
+      valid: false,
+      discountAmount: 0,
+      error: `Pedido mínimo de R$ ${coupon.minOrderBrl.toLocaleString("pt-BR")} para este cupom.`,
+    };
+  }
+
+  const rawDiscount =
+    coupon.discountType === "PERCENT"
+      ? Math.round((orderAmount * coupon.discountValue) / 100)
+      : Math.round(coupon.discountValue);
+
+  const safeDiscount = Math.max(0, Math.min(rawDiscount, Math.round(orderAmount * 0.3)));
+  return { valid: true, discountAmount: safeDiscount };
+}
+
+export async function upsertCouponToSupabase(coupon: CouponItem): Promise<void> {
+  const idx = localCoupons.findIndex(
+    (c) => c.id === coupon.id || c.code.toUpperCase() === coupon.code.toUpperCase()
+  );
+  if (idx >= 0) localCoupons[idx] = coupon;
+  else localCoupons.unshift(coupon);
+
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/coupons?on_conflict=code`, {
+      method: "POST",
+      headers: supabaseHeaders({
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      }),
+      body: JSON.stringify({
+        id: coupon.id,
+        code: coupon.code.trim().toUpperCase(),
+        description: coupon.description,
+        discount_type: coupon.discountType,
+        discount_value: coupon.discountValue,
+        min_order_brl: coupon.minOrderBrl,
+        max_uses: coupon.maxUses,
+        current_uses: coupon.currentUses,
+        expires_at: coupon.expiresAt || null,
+        active: coupon.active,
+        created_at: coupon.createdAt,
+      }),
+    });
+  } catch (err) {
+    console.warn("Local fallback para upsertCouponToSupabase:", err);
+  }
+}
+
+export async function toggleCouponActiveInSupabase(
+  couponId: string,
+  active: boolean
+): Promise<void> {
+  const local = localCoupons.find((c) => c.id === couponId);
+  if (local) local.active = active;
+
+  try {
+    await fetch(
+      `${SUPABASE_URL}/rest/v1/coupons?id=eq.${encodeURIComponent(couponId)}`,
+      {
+        method: "PATCH",
+        headers: supabaseHeaders({ Prefer: "return=minimal" }),
+        body: JSON.stringify({ active }),
+      }
+    );
+  } catch (err) {
+    console.warn("Local fallback para toggleCouponActiveInSupabase:", err);
+  }
+}
+
+export async function incrementCouponUsageInSupabase(
+  coupon: CouponItem
+): Promise<void> {
+  const nextUses = coupon.currentUses + 1;
+  const local = localCoupons.find((c) => c.id === coupon.id);
+  if (local) local.currentUses = nextUses;
+
+  try {
+    await fetch(
+      `${SUPABASE_URL}/rest/v1/coupons?id=eq.${encodeURIComponent(coupon.id)}`,
+      {
+        method: "PATCH",
+        headers: supabaseHeaders({ Prefer: "return=minimal" }),
+        body: JSON.stringify({ current_uses: nextUses }),
+      }
+    );
+  } catch {
+    // Fallback local já atualizado
+  }
+}
+
+export async function fetchGroupQuotesFromSupabase(): Promise<GroupQuoteItem[]> {
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/group_quotes?select=*&order=created_at.desc&limit=50`,
+      {
+        headers: supabaseHeaders(),
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) return localGroupQuotes;
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return localGroupQuotes;
+    return rows.map((r: any) => ({
+      id: r.id,
+      leaderName: r.leader_name,
+      leaderEmail: r.leader_email,
+      leaderWhatsapp: r.leader_whatsapp,
+      eventOrDestination: r.event_or_destination,
+      originIata: r.origin_iata,
+      destinationIata: r.destination_iata,
+      departureDate: r.departure_date,
+      returnDate: r.return_date || undefined,
+      passengersCount: Number(r.passengers_count || 4),
+      needsHotel: Boolean(r.needs_hotel),
+      splitPaymentLink: r.split_payment_link !== false,
+      notes: r.notes || "",
+      status: r.status || "NOVO",
+      createdAt: r.created_at,
+    }));
+  } catch {
+    return localGroupQuotes;
+  }
+}
+
+export async function insertGroupQuoteToSupabase(
+  quote: GroupQuoteItem
+): Promise<void> {
+  localGroupQuotes.unshift(quote);
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/group_quotes`, {
+      method: "POST",
+      headers: supabaseHeaders({ Prefer: "return=minimal" }),
+      body: JSON.stringify({
+        id: quote.id,
+        leader_name: quote.leaderName,
+        leader_email: quote.leaderEmail,
+        leader_whatsapp: quote.leaderWhatsapp,
+        event_or_destination: quote.eventOrDestination,
+        origin_iata: quote.originIata,
+        destination_iata: quote.destinationIata,
+        departure_date: quote.departureDate,
+        return_date: quote.returnDate || null,
+        passengers_count: quote.passengersCount,
+        needs_hotel: quote.needsHotel,
+        split_payment_link: quote.splitPaymentLink,
+        notes: quote.notes,
+        status: quote.status,
+        created_at: quote.createdAt,
+      }),
+    });
+  } catch (err) {
+    console.warn("Local fallback para insertGroupQuoteToSupabase:", err);
   }
 }

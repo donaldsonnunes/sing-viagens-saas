@@ -10,11 +10,15 @@ function SearchPageInner() {
   const searchParams = useSearchParams();
   const origin = searchParams.get("origin") || "GRU";
   const destination = searchParams.get("destination") || "GIG";
+  const departureDate = searchParams.get("departureDate") || "";
+  const returnDate = searchParams.get("returnDate") || "";
 
   return (
     <FlightSearchExperience
       initialOrigin={origin}
       initialDestination={destination}
+      initialDepartureDate={departureDate}
+      initialReturnDate={returnDate}
     />
   );
 }

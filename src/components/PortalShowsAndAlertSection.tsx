@@ -123,13 +123,27 @@ export function PortalShowsAndAlertSection() {
                 </div>
               </div>
 
-              <Link
-                href={`/pesquisa?destination=${show.destinationIata}&departureDate=${show.suggestedDepartureDate}&returnDate=${show.suggestedReturnDate}`}
-                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#09090B] text-white font-semibold text-xs group-hover:bg-[#BD9472] group-hover:text-[#09090B] transition"
-              >
-                <Plane className="w-3.5 h-3.5" />
-                <span>Buscar Voo para este Show</span>
-              </Link>
+              <div className="space-y-2">
+                <Link
+                  href={`/pesquisa?destination=${show.destinationIata}&departureDate=${show.suggestedDepartureDate}&returnDate=${show.suggestedReturnDate}`}
+                  className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#09090B] text-white font-semibold text-xs group-hover:bg-[#BD9472] group-hover:text-[#09090B] transition"
+                >
+                  <Plane className="w-3.5 h-3.5" />
+                  <span>Buscar Voo para este Show</span>
+                </Link>
+                <Link
+                  href={`/shows/${String(show.title || "show")
+                    .normalize("NFD")
+                    .replace(/[\u0300-\u036f]/g, "")
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/^-+|-+$/g, "")}`}
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-100 text-[#172C3B] font-semibold text-[11px] hover:bg-zinc-200 transition"
+                >
+                  <span>Guia do Show, Hotéis & Grupos</span>
+                  <ArrowRight className="w-3 h-3" />
+                </Link>
+              </div>
             </div>
           ))}
         </div>

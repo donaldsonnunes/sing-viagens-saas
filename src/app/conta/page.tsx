@@ -126,6 +126,46 @@ export default function ContaPage() {
   const [paxSuccessMsg, setPaxSuccessMsg] = useState("");
   const [paxErrorMsg, setPaxErrorMsg] = useState("");
   const [redirectTarget, setRedirectTarget] = useState<string | null>(null);
+  const [livePnrStatusByOrder, setLivePnrStatusByOrder] = useState<
+    Record<string, { loading?: boolean; status?: string; checkedAt?: string; error?: string }>
+  >({});
+
+  const handleCheckLivePnr = async (orderId: string, locator: string) => {
+    setLivePnrStatusByOrder((prev) => ({
+      ...prev,
+      [orderId]: { ...prev[orderId], loading: true, error: undefined },
+    }));
+    try {
+      const res = await fetch(
+        `/api/apiviagens/book?locator=${encodeURIComponent(locator)}`,
+        { cache: "no-store" }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setLivePnrStatusByOrder((prev) => ({
+          ...prev,
+          [orderId]: {
+            loading: false,
+            error: data.error || "Não foi possível consultar o localizador.",
+          },
+        }));
+        return;
+      }
+      setLivePnrStatusByOrder((prev) => ({
+        ...prev,
+        [orderId]: {
+          loading: false,
+          status: data.status || "CONFIRMED",
+          checkedAt: new Date().toLocaleTimeString("pt-BR"),
+        },
+      }));
+    } catch {
+      setLivePnrStatusByOrder((prev) => ({
+        ...prev,
+        [orderId]: { loading: false, error: "Erro de rede ao consultar PNR." },
+      }));
+    }
+  };
 
   const saveSessionAndNotify = (loggedUser: any, explicitRedirect?: string | null) => {
     localStorage.setItem("sing_user", JSON.stringify(loggedUser));
@@ -146,7 +186,20 @@ export default function ContaPage() {
   };
 
   const loadAccountData = async (targetEmail: string) => {
-    const res = await fetch(`/api/account?email=${encodeURIComponent(targetEmail)}`);
+    const res = await fetch(`/api/account?email=${encodeURIComponent(targetEmail)}`, {
+      cache: "no-store",
+    });
+    if (res.status === 401) {
+      localStorage.removeItem("sing_user");
+      setUser(null);
+      setSearchHistory([]);
+      setOrders([]);
+      setFrequentPassengers([]);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("sing-auth-change"));
+      }
+      return;
+    }
     const data = await res.json();
     if (data.searchHistory) setSearchHistory(data.searchHistory);
     if (data.orders) setOrders(data.orders);
@@ -526,7 +579,16 @@ export default function ContaPage() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "LOGOUT" }),
+      });
+    } catch {
+      // ignora erro de rede no logout
+    }
     localStorage.removeItem("sing_user");
     setUser(null);
     setSearchHistory([]);
@@ -1566,6 +1628,52 @@ export default function ContaPage() {
                         Embarque: {ord.departureDate} • {ord.passengersSummary} • Cia:{" "}
                         {formatBRL(Number(ord.airlineDirectReferencePrice))}
                       </div>
+
+                      {/* Linha do Tempo Visual do Pedido (Etapa 3) */}
+                      {!isCancelled && (() => {
+                        const depMs = new Date(`${ord.departureDate}T12:00:00`).getTime();
+                        const hoursUntilFlight = isNaN(depMs)
+                          ? 999
+                          : (depMs - Date.now()) / (1000 * 60 * 60);
+                        const checkinReady = hoursUntilFlight <= 48 && hoursUntilFlight >= -6;
+                        const paid = ord.status === "CONFIRMADO";
+                        const livePnr = livePnrStatusByOrder[ord.id];
+                        const steps = [
+                          { label: "Pagamento", done: paid },
+                          { label: "Reserva PNR", done: Boolean(ord.pnr) },
+                          { label: "Bilhete Emitido", done: paid },
+                          { label: "Check-in (48h)", done: paid && checkinReady },
+                        ];
+                        return (
+                          <div className="pt-2 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {steps.map((st, sIdx) => (
+                                <span
+                                  key={st.label}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                    st.done
+                                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
+                                      : "bg-white/10 text-[#E8E2D9]/65 border border-white/10"
+                                  }`}
+                                >
+                                  <span>{st.done ? "✓" : `${sIdx + 1}.`}</span>
+                                  <span>{st.label}</span>
+                                </span>
+                              ))}
+                            </div>
+                            {livePnr?.status && (
+                              <div className="text-[10px] font-mono text-emerald-300">
+                                Status PNR ao vivo ({livePnr.checkedAt}): {livePnr.status}
+                              </div>
+                            )}
+                            {livePnr?.error && (
+                              <div className="text-[10px] text-amber-300">
+                                {livePnr.error}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div className="text-left sm:text-right space-y-1.5">
@@ -1587,6 +1695,20 @@ export default function ContaPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {!isCancelled && (
+                          <button
+                            type="button"
+                            disabled={livePnrStatusByOrder[ord.id]?.loading}
+                            onClick={() => handleCheckLivePnr(ord.id, ord.pnr)}
+                            className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-white/10 text-[#E8E2D9] hover:bg-white/20 font-semibold transition disabled:opacity-50"
+                          >
+                            <span>
+                              {livePnrStatusByOrder[ord.id]?.loading
+                                ? "Consultando..."
+                                : "Status PNR"}
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setSelectedVoucherOrder(ord)}

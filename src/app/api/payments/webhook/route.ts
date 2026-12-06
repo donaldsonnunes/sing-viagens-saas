@@ -1,9 +1,42 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { updateOrderStatusInSupabase } from "@/lib/db";
 
+function verifyMercadoPagoSignature(
+  request: Request,
+  dataId: string
+): boolean {
+  const secret = process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim();
+  if (!secret) return true; // Modo compatibilidade enquanto o segredo não estiver configurado
+
+  const xSignature = request.headers.get("x-signature") || "";
+  const xRequestId = request.headers.get("x-request-id") || "";
+  if (!xSignature) return false;
+
+  const parts = Object.fromEntries(
+    xSignature.split(",").map((kv) => {
+      const [k, v] = kv.split("=");
+      return [k?.trim(), v?.trim()];
+    })
+  );
+  const ts = parts.ts;
+  const v1 = parts.v1;
+  if (!ts || !v1) return false;
+
+  const manifest = `id:${dataId};request-id:${xRequestId};ts:${ts};`;
+  const computed = crypto
+    .createHmac("sha256", secret)
+    .update(manifest)
+    .digest("hex");
+
+  const a = Buffer.from(computed, "utf-8");
+  const b = Buffer.from(v1, "utf-8");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 /**
  * Webhook do Mercado Pago para confirmação automática de PIX / Cartão.
- * Quando o pagamento é aprovado, atualiza o pedido para "CONFIRMADO" no Supabase.
+ * Valida assinatura HMAC `x-signature` (quando configurada) e consulta a API oficial.
  */
 export async function POST(request: Request) {
   try {
@@ -13,6 +46,13 @@ export async function POST(request: Request) {
 
     if (!token || !paymentId) {
       return NextResponse.json({ received: true, skipped: true });
+    }
+
+    if (!verifyMercadoPagoSignature(request, String(paymentId))) {
+      return NextResponse.json(
+        { received: false, error: "Assinatura x-signature inválida." },
+        { status: 401 }
+      );
     }
 
     const res = await fetch(

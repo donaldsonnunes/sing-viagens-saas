@@ -5,10 +5,22 @@ import {
   updateOrderStatusInSupabase,
   writeDb,
 } from "@/lib/db";
+import { getSessionFromRequest, requireAdmin } from "@/lib/authSession";
 
-export async function GET() {
+export async function GET(request: Request) {
   const db = await fetchDatabaseFromSupabase();
+  const session = getSessionFromRequest(request);
+  const isAdmin = session?.role === "ADMIN";
+
+  if (!isAdmin) {
+    return NextResponse.json({
+      pricingConfig: db.pricingConfig,
+      authorizedAdmin: false,
+    });
+  }
+
   return NextResponse.json({
+    authorizedAdmin: true,
     pricingConfig: db.pricingConfig,
     searchHistory: db.searchHistory,
     orders: db.orders,
@@ -21,6 +33,9 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
+  const { errorResponse } = requireAdmin(request);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await request.json();
     const db = await fetchDatabaseFromSupabase();
@@ -83,6 +98,9 @@ export async function PUT(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  const { errorResponse } = requireAdmin(request);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await request.json();
     const { orderId, status } = body;

@@ -8,6 +8,9 @@ services:
     restart: unless-stopped
     ports:
       - "3000:3000"
+    env_file:
+      - path: .env.local
+        required: false
     environment:
       - NODE_ENV=production
       - DATABASE_URL=postgresql://sing_admin:sing_secret_2026@sing-db:5432/singviagens?schema=public

@@ -1,0 +1,433 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import {
+  Activity,
+  Tag,
+  Users,
+  RefreshCw,
+  Plus,
+  MessageCircle,
+  TrendingDown,
+  ShieldCheck,
+} from "lucide-react";
+
+export function AdminV3ModulesPanel() {
+  const [ecoStatus, setEcoStatus] = useState<any>(null);
+  const [histOrigin, setHistOrigin] = useState("GRU");
+  const [histDest, setHistDest] = useState("LIS");
+  const [histResult, setHistResult] = useState<any>(null);
+  const [loadingHist, setLoadingHist] = useState(false);
+
+  const [coupons, setCoupons] = useState<any[]>([]);
+  const [couponCode, setCouponCode] = useState("");
+  const [couponDesc, setCouponDesc] = useState("");
+  const [couponType, setCouponType] = useState<"FIXED" | "PERCENT">("FIXED");
+  const [couponValue, setCouponValue] = useState(50);
+  const [couponMinOrder, setCouponMinOrder] = useState(500);
+  const [couponMaxUses, setCouponMaxUses] = useState(100);
+  const [couponMsg, setCouponMsg] = useState("");
+
+  const [groupQuotes, setGroupQuotes] = useState<any[]>([]);
+
+  const loadAll = async () => {
+    try {
+      const [ecoRes, cpnRes, portalRes] = await Promise.all([
+        fetch("/api/economilha/status", { cache: "no-store" }),
+        fetch("/api/coupons", { cache: "no-store" }),
+        fetch("/api/portal", { cache: "no-store" }),
+      ]);
+      if (ecoRes.ok) setEcoStatus(await ecoRes.json());
+      if (cpnRes.ok) {
+        const d = await cpnRes.json();
+        if (Array.isArray(d.coupons)) setCoupons(d.coupons);
+      }
+      if (portalRes.ok) {
+        const p = await portalRes.json();
+        if (Array.isArray(p.groupQuotes)) setGroupQuotes(p.groupQuotes);
+      }
+    } catch {
+      // ignore network error
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const handleTestHistory = async () => {
+    setLoadingHist(true);
+    try {
+      const res = await fetch(
+        `/api/flights/history?origin=${encodeURIComponent(
+          histOrigin
+        )}&destination=${encodeURIComponent(histDest)}`
+      );
+      if (res.ok) {
+        const d = await res.json();
+        setHistResult(d.history);
+      }
+    } finally {
+      setLoadingHist(false);
+    }
+  };
+
+  const handleCreateCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCouponMsg("");
+    const res = await fetch("/api/coupons", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "CREATE_COUPON",
+        code: couponCode,
+        description: couponDesc,
+        discountType: couponType,
+        discountValue: couponValue,
+        minOrderBrl: couponMinOrder,
+        maxUses: couponMaxUses,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setCouponMsg(data.error || "Erro ao criar cupom.");
+      return;
+    }
+    if (Array.isArray(data.coupons)) setCoupons(data.coupons);
+    setCouponCode("");
+    setCouponDesc("");
+    setCouponMsg("Cupom criado e ativado no Checkout!");
+  };
+
+  const handleToggleCoupon = async (couponId: string, active: boolean) => {
+    const res = await fetch("/api/coupons", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "TOGGLE_COUPON",
+        couponId,
+        active,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.coupons)) setCoupons(data.coupons);
+    }
+  };
+
+  return (
+    <div className="space-y-8 pt-4">
+      {/* 5. Monitoramento EconoMilha API v1 + Testador de Histórico */}
+      <div className="rounded-2xl bg-[#09090B] text-white border border-[#BD9472]/40 p-7 shadow-lg space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
+          <div className="flex items-center gap-2.5">
+            <Activity className="w-5 h-5 text-[#BD9472]" />
+            <div>
+              <h2 className="font-display text-lg font-extrabold text-white">
+                5. Integração EconoMilha API v1 (Busca Multi-Programas + Histórico de Preços)
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Base URL: <code className="text-[#BD9472]">{ecoStatus?.baseUrl || "https://api.economilha.com"}</code> • Autenticação:{" "}
+                <code className="text-[#E8E2D9]">x-api-key</code>
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-3 py-1 rounded-full font-mono text-xs font-bold ${
+                ecoStatus?.liveApiConfigured
+                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40"
+                  : "bg-amber-500/20 text-amber-200 border border-amber-400/40"
+              }`}
+            >
+              {ecoStatus?.liveApiConfigured
+                ? "● LIVE ATIVO (x-api-key configurada)"
+                : "○ MODO SANDBOX (Adicione ECONOMILHA_API_KEY no .env.local)"}
+            </span>
+            <button
+              type="button"
+              onClick={loadAll}
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
+              title="Atualizar métricas"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
+            <div className="text-zinc-400">Buscas Realizadas</div>
+            <div className="font-mono text-xl font-extrabold text-white mt-1">
+              {ecoStatus?.metrics?.totalSearches ?? 0}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
+            <div className="text-zinc-400">Cache Hits (50 min)</div>
+            <div className="font-mono text-xl font-extrabold text-emerald-400 mt-1">
+              {ecoStatus?.metrics?.cacheHits ?? 0}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
+            <div className="text-zinc-400">Consultas de Histórico</div>
+            <div className="font-mono text-xl font-extrabold text-[#BD9472] mt-1">
+              {ecoStatus?.metrics?.historyLookups ?? 0}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
+            <div className="text-zinc-400">Última Latência</div>
+            <div className="font-mono text-xl font-extrabold text-white mt-1">
+              {ecoStatus?.metrics?.lastLatencyMs ?? 0} ms
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <input
+            type="text"
+            maxLength={3}
+            value={histOrigin}
+            onChange={(e) => setHistOrigin(e.target.value.toUpperCase())}
+            className="w-24 px-3 py-2 rounded-xl bg-white/10 border border-white/15 font-mono text-xs uppercase text-white"
+            placeholder="GRU"
+          />
+          <span className="text-zinc-400 text-xs">→</span>
+          <input
+            type="text"
+            maxLength={3}
+            value={histDest}
+            onChange={(e) => setHistDest(e.target.value.toUpperCase())}
+            className="w-24 px-3 py-2 rounded-xl bg-white/10 border border-white/15 font-mono text-xs uppercase text-white"
+            placeholder="LIS"
+          />
+          <button
+            type="button"
+            disabled={loadingHist}
+            onClick={handleTestHistory}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#BD9472] text-[#09090B] font-extrabold text-xs hover:bg-[#D4AF8E] transition"
+          >
+            <TrendingDown className="w-3.5 h-3.5" />
+            <span>{loadingHist ? "Consultando..." : "Testar Histórico de Preços"}</span>
+          </button>
+
+          {histResult && (
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono bg-white/5 border border-white/10 rounded-xl px-3.5 py-2">
+              <span className="text-[#BD9472] font-bold">{histResult.route}</span>
+              <span>
+                Menor: <strong className="text-emerald-400">R$ {histResult.lowestBrl?.toLocaleString("pt-BR")}</strong>
+              </span>
+              <span>
+                Média: <strong>R$ {histResult.averageBrl?.toLocaleString("pt-BR")}</strong>
+              </span>
+              <span className="text-zinc-300">({histResult.trendLabel})</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 6. Cupons de Desconto + 7. Cotações de Grupos & Excursões (Fase 2) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        {/* Gestão de Cupons */}
+        <div className="lg:col-span-6 rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
+          <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
+            <div className="flex items-center gap-2">
+              <Tag className="w-5 h-5 text-[#BD9472]" />
+              <div>
+                <h2 className="font-display text-lg font-extrabold text-[#09090B]">
+                  6. Cupons de Desconto (Validados no Servidor)
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  Cupons aplicados diretamente no Checkout com controle de usos e valor mínimo.
+                </p>
+              </div>
+            </div>
+            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          </div>
+
+          <form onSubmit={handleCreateCoupon} className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <input
+              type="text"
+              required
+              placeholder="Código (ex.: ROCK50)"
+              value={couponCode}
+              onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+              className="px-3 py-2 rounded-xl border border-zinc-300 text-xs font-mono uppercase"
+            />
+            <select
+              value={couponType}
+              onChange={(e) => setCouponType(e.target.value as "FIXED" | "PERCENT")}
+              className="px-3 py-2 rounded-xl border border-zinc-300 text-xs"
+            >
+              <option value="FIXED">Valor Fixo (R$)</option>
+              <option value="PERCENT">Percentual (%)</option>
+            </select>
+            <input
+              type="number"
+              required
+              min={1}
+              value={couponValue}
+              onChange={(e) => setCouponValue(Number(e.target.value))}
+              placeholder="Valor"
+              className="px-3 py-2 rounded-xl border border-zinc-300 text-xs font-mono"
+            />
+            <input
+              type="text"
+              placeholder="Descrição do cupom"
+              value={couponDesc}
+              onChange={(e) => setCouponDesc(e.target.value)}
+              className="col-span-2 sm:col-span-1 px-3 py-2 rounded-xl border border-zinc-300 text-xs"
+            />
+            <input
+              type="number"
+              min={0}
+              value={couponMinOrder}
+              onChange={(e) => setCouponMinOrder(Number(e.target.value))}
+              placeholder="Pedido mín. R$"
+              className="px-3 py-2 rounded-xl border border-zinc-300 text-xs font-mono"
+            />
+            <input
+              type="number"
+              min={1}
+              value={couponMaxUses}
+              onChange={(e) => setCouponMaxUses(Number(e.target.value))}
+              placeholder="Limite usos"
+              className="px-3 py-2 rounded-xl border border-zinc-300 text-xs font-mono"
+            />
+            <button
+              type="submit"
+              className="col-span-2 sm:col-span-3 py-2.5 rounded-xl bg-[#09090B] text-[#BD9472] font-bold text-xs hover:bg-[#172C3B] transition inline-flex items-center justify-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Criar Cupom Promocional</span>
+            </button>
+          </form>
+
+          {couponMsg && (
+            <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+              {couponMsg}
+            </div>
+          )}
+
+          <div className="space-y-2.5 max-h-[260px] overflow-y-auto">
+            {coupons.map((cpn) => (
+              <div
+                key={cpn.id}
+                className="p-3 rounded-xl border border-zinc-200 flex items-center justify-between gap-3 text-xs"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-extrabold text-[#172C3B] px-2 py-0.5 rounded bg-zinc-100">
+                      {cpn.code}
+                    </span>
+                    <span className="font-bold text-emerald-700">
+                      {cpn.discountType === "PERCENT"
+                        ? `${cpn.discountValue}% OFF`
+                        : `R$ ${cpn.discountValue} OFF`}
+                    </span>
+                    <span className="text-[11px] text-zinc-500 font-mono">
+                      Usos: {cpn.currentUses}/{cpn.maxUses}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-500 mt-0.5">
+                    {cpn.description} (Mín. R$ {cpn.minOrderBrl})
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleToggleCoupon(cpn.id, !cpn.active)}
+                  className={`px-2.5 py-1 rounded-lg font-bold text-[11px] shrink-0 ${
+                    cpn.active
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-zinc-200 text-zinc-600"
+                  }`}
+                >
+                  {cpn.active ? "Ativo" : "Pausado"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Cotações de Grupos & Excursões (Fase 2) */}
+        <div className="lg:col-span-6 rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
+          <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
+            <div className="flex items-center gap-2">
+              <Users className="w-5 h-5 text-[#BD9472]" />
+              <div>
+                <h2 className="font-display text-lg font-extrabold text-[#09090B]">
+                  7. Cotações de Grupos & Excursões (Fase 2)
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  Pedidos para 4+ passageiros vindos das páginas /shows/[slug] com opção de hotel e link dividido.
+                </p>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-[#172C3B] text-[#BD9472] font-mono text-xs font-bold">
+              {groupQuotes.length} grupos
+            </span>
+          </div>
+
+          {groupQuotes.length === 0 ? (
+            <div className="p-6 rounded-xl bg-zinc-50 border border-dashed border-zinc-300 text-center text-xs text-zinc-500">
+              Nenhuma cotação de grupo recebida ainda. As solicitações feitas nas páginas <code>/shows/[slug]</code> aparecerão aqui automaticamente.
+            </div>
+          ) : (
+            <div className="space-y-3 max-h-[340px] overflow-y-auto">
+              {groupQuotes.map((gq) => {
+                const cleanPhone = String(gq.leaderWhatsapp || "").replace(/\D/g, "");
+                const waText = encodeURIComponent(
+                  `Olá ${gq.leaderName}! Recebemos a cotação do seu grupo de ${gq.passengersCount} passageiros (${gq.originIata} -> ${gq.destinationIata}) para ${gq.eventOrDestination}. Vamos montar a proposta Sing Viagens!`
+                );
+                return (
+                  <div
+                    key={gq.id}
+                    className="p-4 rounded-xl border border-zinc-200 bg-zinc-50/70 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#09090B]">
+                        {gq.leaderName} • {gq.passengersCount} passageiros
+                      </span>
+                      <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#172C3B] text-[#BD9472] font-bold">
+                        {gq.originIata} → {gq.destinationIata}
+                      </span>
+                    </div>
+                    <div className="text-zinc-600">
+                      <strong>{gq.eventOrDestination}</strong> ({gq.departureDate}
+                      {gq.returnDate ? ` a ${gq.returnDate}` : ""})
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-[10px] font-semibold">
+                      {gq.needsHotel && (
+                        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                          + Hotel próximo à arena
+                        </span>
+                      )}
+                      {gq.splitPaymentLink && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                          Link de pagamento dividido
+                        </span>
+                      )}
+                    </div>
+                    <div className="pt-2 border-t border-zinc-200 flex items-center justify-between">
+                      <span className="font-mono text-[11px] text-zinc-500">
+                        {gq.leaderWhatsapp}
+                      </span>
+                      <a
+                        href={`https://wa.me/55${cleanPhone}?text=${waText}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-[11px] hover:bg-emerald-700"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>Atender Grupo</span>
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
