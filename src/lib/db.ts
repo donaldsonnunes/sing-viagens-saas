@@ -178,13 +178,21 @@ export const SUPABASE_KEY =
 export const SUPABASE_SERVER_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || SUPABASE_KEY;
 
-function supabaseHeaders(extra?: Record<string, string>): Record<string, string> {
+export function buildSupabaseServerHeaders(
+  extra?: Record<string, string>
+): Record<string, string> {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || SUPABASE_KEY;
+  const isNewSecretKey = key.startsWith("sb_secret_");
   return {
-    apikey: SUPABASE_SERVER_KEY,
-    Authorization: `Bearer ${SUPABASE_SERVER_KEY}`,
+    apikey: key,
+    ...(isNewSecretKey ? {} : { Authorization: `Bearer ${key}` }),
     "Content-Type": "application/json",
     ...extra,
   };
+}
+
+function supabaseHeaders(extra?: Record<string, string>): Record<string, string> {
+  return buildSupabaseServerHeaders(extra);
 }
 
 const DB_FILE_PATH = path.join(process.cwd(), "src", "data", "db.json");
@@ -410,7 +418,7 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
         : fallback.users;
 
     const searchHistory: SearchHistoryItem[] =
-      Array.isArray(searchRows) && searchRows.length > 0
+      searchRes.ok && Array.isArray(searchRows)
         ? searchRows.map((s: any) => ({
             id: s.id,
             userId: s.user_id,
@@ -430,7 +438,7 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
         : fallback.searchHistory;
 
     const orders: PurchaseOrderItem[] =
-      Array.isArray(orderRows) && orderRows.length > 0
+      ordersRes.ok && Array.isArray(orderRows)
         ? orderRows.map((o: any) => {
             const singTotal = Number(o.sing_total_price || 0);
             const savings = Number(o.savings_amount || 0);

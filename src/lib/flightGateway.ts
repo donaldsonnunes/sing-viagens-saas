@@ -1,7 +1,7 @@
 import {
   type AirlineKey,
   type PricingRuleConfig,
-  SUPABASE_SERVER_KEY,
+  buildSupabaseServerHeaders,
   SUPABASE_URL,
   logExternalApiTestToSupabase,
 } from "@/lib/db";
@@ -331,12 +331,9 @@ export async function searchFlightsUnifiedGateway(params: {
 
       void fetch(`${SUPABASE_URL}/rest/v1/flight_leg_inventory?on_conflict=id`, {
         method: "POST",
-        headers: {
-          apikey: SUPABASE_SERVER_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVER_KEY}`,
-          "Content-Type": "application/json",
+        headers: buildSupabaseServerHeaders({
           Prefer: "resolution=merge-duplicates,return=minimal",
-        },
+        }),
         body: JSON.stringify([ecoRow]),
       }).catch(() => {});
     }

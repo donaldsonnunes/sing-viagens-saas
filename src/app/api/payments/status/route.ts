@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { SUPABASE_KEY, SUPABASE_URL, readDb } from "@/lib/db";
+import { buildSupabaseServerHeaders, SUPABASE_URL, readDb } from "@/lib/db";
 
 /**
  * GET /api/payments/status?orderId=...
@@ -22,10 +22,7 @@ export async function GET(request: Request) {
         orderId
       )}&select=id,pnr,status&limit=1`,
       {
-        headers: {
-          apikey: SUPABASE_KEY,
-          Authorization: `Bearer ${SUPABASE_KEY}`,
-        },
+        headers: buildSupabaseServerHeaders(),
         cache: "no-store",
       }
     );

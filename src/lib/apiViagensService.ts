@@ -3,7 +3,7 @@ import { AIRPORTS, type Airport } from "@/data/airports";
 import {
   type AirlineKey,
   type PricingRuleConfig,
-  SUPABASE_KEY,
+  buildSupabaseServerHeaders,
   SUPABASE_URL,
   logExternalApiTestToSupabase,
 } from "@/lib/db";
@@ -1371,12 +1371,9 @@ async function syncMonthlyIndexToSupabase(
 
     await fetch(`${SUPABASE_URL}/rest/v1/monthly_fare_calendar?on_conflict=id`, {
       method: "POST",
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-        "Content-Type": "application/json",
+      headers: buildSupabaseServerHeaders({
         Prefer: "resolution=merge-duplicates,return=minimal",
-      },
+      }),
       body: JSON.stringify(rows),
     });
   } catch {
@@ -1392,11 +1389,7 @@ async function fetchFlightIntersectionFromSupabase(
       `${SUPABASE_URL}/rest/v1/rpc/query_flight_intersection`,
       {
         method: "POST",
-        headers: {
-          apikey: SUPABASE_KEY,
-          Authorization: `Bearer ${SUPABASE_KEY}`,
-          "Content-Type": "application/json",
-        },
+        headers: buildSupabaseServerHeaders(),
         body: JSON.stringify({
           p_origin: searchParams.origin.toUpperCase(),
           p_destination: searchParams.destination.toUpperCase(),
@@ -1551,12 +1544,9 @@ async function persistLegInventoryToSupabase(params: {
 
     await fetch(`${SUPABASE_URL}/rest/v1/flight_leg_inventory?on_conflict=id`, {
       method: "POST",
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-        "Content-Type": "application/json",
+      headers: buildSupabaseServerHeaders({
         Prefer: "resolution=merge-duplicates,return=minimal",
-      },
+      }),
       body: JSON.stringify(rows),
     });
   } catch {

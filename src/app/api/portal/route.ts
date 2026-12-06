@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import {
-  SUPABASE_SERVER_KEY,
+  buildSupabaseServerHeaders,
   SUPABASE_URL,
   FeaturedShowItem,
   PriceAlertLeadItem,
@@ -11,12 +11,7 @@ import {
 import { getSessionFromRequest, requireAdmin } from "@/lib/authSession";
 
 function supabaseHeaders(extra?: Record<string, string>): Record<string, string> {
-  return {
-    apikey: SUPABASE_SERVER_KEY,
-    Authorization: `Bearer ${SUPABASE_SERVER_KEY}`,
-    "Content-Type": "application/json",
-    ...extra,
-  };
+  return buildSupabaseServerHeaders(extra);
 }
 
 const DEFAULT_SHOWS: FeaturedShowItem[] = [

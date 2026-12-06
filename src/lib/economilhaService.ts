@@ -863,8 +863,8 @@ export function normalizeEconomilhaResponseToOffers(
       },
       eventRecommendationBadge:
         sourceMode === "ECONOMILHA_LIVE"
-          ? `EconoMilha Live • ${programRaw.toUpperCase()}`
-          : `EconoMilha • ${programRaw.toUpperCase()}`,
+          ? "Tarifa Otimizada Sing"
+          : "Melhor Custo-Benefício Sing",
       passengerBreakdown: {
         adultsCount: adults,
         childrenCount,

@@ -32,7 +32,7 @@ export async function generateMetadata({
 
   return {
     title: `Passagens Aéreas para ${show.title} (${show.city}) | Sing Viagens`,
-    description: `Compare passagens aéreas para ${show.title} em ${show.venueName}, ${show.city} (${show.destinationIata}). Tarifas inteligentes com milheiro + spread, histórico de preços EconoMilha e cotação para grupos.`,
+    description: `Compare passagens aéreas para ${show.title} em ${show.venueName}, ${show.city} (${show.destinationIata}). Tarifas inteligentes com comparativo transparente nas companhias aéreas e cotação para grupos.`,
     openGraph: {
       title: `Passagens para ${show.title} — ${show.city} | Sing Viagens`,
       description: `Voe para ${show.venueName} (${show.city}) economizando frente ao valor direto das companhias aéreas.`,
@@ -106,7 +106,7 @@ export default async function ShowSeoLandingPage({
             Passagens Aéreas para {show.title}
           </h1>
           <p className="text-sm sm:text-base text-zinc-300 max-w-3xl">
-            {show.artistOrTour} • Compare agora voos para <strong>{show.city}</strong> com comparativo transparente nas companhias aéreas, histórico de preços EconoMilha e suporte VIP.
+            {show.artistOrTour} • Compare agora voos para <strong>{show.city}</strong> com comparativo transparente nas companhias aéreas, inteligência de tarifas e suporte VIP.
           </p>
 
           <div className="flex flex-wrap items-center gap-5 pt-1 text-xs text-[#E8E2D9]">

@@ -1,6 +1,6 @@
 import {
   type AirlineKey,
-  SUPABASE_SERVER_KEY,
+  buildSupabaseServerHeaders,
   SUPABASE_URL,
 } from "@/lib/db";
 
@@ -91,12 +91,7 @@ export function mapAirlineToEconomilhaProgram(airline: AirlineKey): string | nul
 }
 
 function supabaseHeaders(extra?: Record<string, string>): Record<string, string> {
-  return {
-    apikey: SUPABASE_SERVER_KEY,
-    Authorization: `Bearer ${SUPABASE_SERVER_KEY}`,
-    "Content-Type": "application/json",
-    ...extra,
-  };
+  return buildSupabaseServerHeaders(extra);
 }
 
 function mapSupabaseRowToRecord(row: any): RouteIntelligenceRecord {

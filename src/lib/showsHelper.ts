@@ -1,4 +1,8 @@
-import { type FeaturedShowItem, SUPABASE_SERVER_KEY, SUPABASE_URL } from "@/lib/db";
+import {
+  type FeaturedShowItem,
+  buildSupabaseServerHeaders,
+  SUPABASE_URL,
+} from "@/lib/db";
 
 export interface ShowWithSlug extends FeaturedShowItem {
   slug: string;
@@ -157,10 +161,7 @@ export async function fetchFeaturedShowsServer(): Promise<ShowWithSlug[]> {
     const res = await fetch(
       `${SUPABASE_URL}/rest/v1/featured_shows?select=*&order=created_at.asc`,
       {
-        headers: {
-          apikey: SUPABASE_SERVER_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVER_KEY}`,
-        },
+        headers: buildSupabaseServerHeaders(),
         next: { revalidate: 300 },
       }
     );

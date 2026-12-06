@@ -83,6 +83,30 @@ export function FlightSearchExperience({
   const [routeIntelligence, setRouteIntelligence] = useState<any>(null);
   const [preSearchCalendar, setPreSearchCalendar] = useState<any[]>([]);
   const [useLiveApi, setUseLiveApi] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    const syncRole = () => {
+      try {
+        const raw = localStorage.getItem("sing_user");
+        if (!raw) {
+          setIsAdmin(false);
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        setIsAdmin(
+          parsed?.role === "ADMIN" ||
+            parsed?.email?.toLowerCase() === "donaldson.nunes@gmail.com" ||
+            parsed?.email?.toLowerCase() === "admin@singviagens.com.br"
+        );
+      } catch {
+        setIsAdmin(false);
+      }
+    };
+    syncRole();
+    window.addEventListener("sing-auth-change", syncRole);
+    return () => window.removeEventListener("sing-auth-change", syncRole);
+  }, []);
 
   const selectedOriginAirport = useMemo(
     () => (originIata ? AIRPORTS.find((a) => a.iata === originIata) || null : null),
@@ -857,15 +881,17 @@ export function FlightSearchExperience({
             </div>
 
             <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#172C3B] cursor-pointer select-none bg-zinc-100 px-3 py-2 rounded-xl border border-zinc-200">
-                <input
-                  type="checkbox"
-                  checked={useLiveApi}
-                  onChange={(e) => setUseLiveApi(e.target.checked)}
-                  className="rounded border-zinc-300 text-[#09090B] focus:ring-[#BD9472]"
-                />
-                <span>API Real (APIVIAGENS)</span>
-              </label>
+              {isAdmin && (
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#172C3B] cursor-pointer select-none bg-zinc-100 px-3 py-2 rounded-xl border border-zinc-200">
+                  <input
+                    type="checkbox"
+                    checked={useLiveApi}
+                    onChange={(e) => setUseLiveApi(e.target.checked)}
+                    className="rounded border-zinc-300 text-[#09090B] focus:ring-[#BD9472]"
+                  />
+                  <span>API Real (Admin)</span>
+                </label>
+              )}
 
               <button
                 type="button"
@@ -890,10 +916,10 @@ export function FlightSearchExperience({
         </div>
       </div>
 
-      {/* PAINEL DE OTIMIZAÇÃO & FAIXA DE 7 DIAS (3 ANTES • SUA DATA • 3 DEPOIS) */}
-      {(telemetry || preSearchCalendar.length > 0) && (
+      {/* PAINEL DE OTIMIZAÇÃO (ADMIN) & FAIXA DE 7 DIAS (3 ANTES • SUA DATA • 3 DEPOIS) */}
+      {((isAdmin && telemetry) || priceHistory || preSearchCalendar.length > 0) && (
         <div className="rounded-2xl bg-white border border-zinc-200/90 shadow-sm p-4 sm:p-5 space-y-4">
-          {telemetry && (
+          {isAdmin && telemetry && (
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-zinc-100 pb-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span
@@ -1019,13 +1045,13 @@ export function FlightSearchExperience({
             </div>
           )}
 
-          {/* Banner de Inteligência de Histórico de Preços (EconoMilha API) */}
+          {/* Banner de Inteligência de Preços Sing (contadores técnicos apenas para Admin) */}
           {priceHistory && (
             <div className="rounded-xl bg-gradient-to-r from-[#09090B] via-[#172C3B] to-[#0E1B24] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 border border-[#BD9472]/30">
               <div className="flex items-center gap-2.5">
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#BD9472]/20 text-[#BD9472] text-[10px] font-bold uppercase tracking-wider">
                   <TrendingDown className="w-3 h-3" />
-                  EconoMilha Histórico
+                  Inteligência de Preços Sing
                 </span>
                 <span className="text-xs font-semibold text-white">
                   {priceHistory.recommendationBadge}
@@ -1055,7 +1081,7 @@ export function FlightSearchExperience({
                 >
                   {priceHistory.trendLabel}
                 </span>
-                {gatewaySummary && (
+                {isAdmin && gatewaySummary && (
                   <span className="text-[10px] text-zinc-400">
                     APIVIAGENS: {gatewaySummary.apiViagensOffersCount} • EconoMilha:{" "}
                     {gatewaySummary.economilhaOffersCount}
@@ -1072,20 +1098,20 @@ export function FlightSearchExperience({
                   <span className="font-semibold text-[#172C3B]">
                     Melhores tarifas na janela de 7 dias (3 antes e 3 depois da sua data):
                   </span>
-                  {monthlyCalendarSummary && (
+                  {isAdmin && monthlyCalendarSummary && (
                     <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#172C3B]/10 text-[#172C3B]">
                       Mês {monthlyCalendarSummary.yearMonth}: {monthlyCalendarSummary.daysIndexed} dias indexados
                       {monthlyCalendarSummary.fromCache ? " (Cache 0 créd.)" : " (1 chamada mensal)"}
                     </span>
                   )}
-                  {routeIntelligence && routeIntelligence.activeAirlines?.length > 0 && (
+                  {isAdmin && routeIntelligence && routeIntelligence.activeAirlines?.length > 0 && (
                     <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
                       Rota aprendida ({routeIntelligence.routeKey}):{" "}
                       {routeIntelligence.activeAirlines.join(", ")}
                     </span>
                   )}
                 </div>
-                {telemetry && (
+                {isAdmin && telemetry && (
                   <span className="font-mono text-emerald-700 font-bold">
                     Economia na Sessão: {telemetry.totalSessionCreditsSaved} créd. (R${" "}
                     {((telemetry.totalSessionCreditsSaved || 0) * 0.01)
@@ -1283,7 +1309,7 @@ export function FlightSearchExperience({
                             <span className="font-mono text-xs text-zinc-500">
                               Voo {displayedFlightNo}
                             </span>
-                            {offer.sourceGateway && (
+                            {isAdmin && offer.sourceGateway && (
                               <span
                                 className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md ${
                                   offer.sourceGateway === "ECONOMILHA"

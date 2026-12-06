@@ -3,7 +3,11 @@ import {
   CREDITS_PER_PROVIDER_SEARCH,
   type PreSearchCalendarDay,
 } from "@/lib/apiViagensService";
-import { SUPABASE_KEY, SUPABASE_URL, logExternalApiTestToSupabase } from "@/lib/db";
+import {
+  buildSupabaseServerHeaders,
+  SUPABASE_URL,
+  logExternalApiTestToSupabase,
+} from "@/lib/db";
 
 export interface MonthlySyncResult {
   origin: string;
@@ -180,12 +184,9 @@ export async function crawlAndPopulateMonthlyCalendar(params: {
 
   await fetch(`${SUPABASE_URL}/rest/v1/monthly_fare_calendar?on_conflict=id`, {
     method: "POST",
-    headers: {
-      apikey: SUPABASE_KEY,
-      Authorization: `Bearer ${SUPABASE_KEY}`,
-      "Content-Type": "application/json",
+    headers: buildSupabaseServerHeaders({
       Prefer: "resolution=merge-duplicates,return=minimal",
-    },
+    }),
     body: JSON.stringify(rows),
   });
 
@@ -222,10 +223,7 @@ export async function getMonthlyCalendarFromSupabase(params: {
 
     const url = `${SUPABASE_URL}/rest/v1/monthly_fare_calendar?origin=eq.${origin}&destination=eq.${destination}&year_month=eq.${yearMonth}&cabin_class=eq.${cabinClass}&order=flight_date.asc`;
     const res = await fetch(url, {
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-      },
+      headers: buildSupabaseServerHeaders(),
       cache: "no-store",
     });
 

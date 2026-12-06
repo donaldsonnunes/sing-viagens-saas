@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/authSession";
-import { SUPABASE_SERVER_KEY, SUPABASE_URL } from "@/lib/db";
+import { buildSupabaseServerHeaders, SUPABASE_URL } from "@/lib/db";
 
 /**
  * GET /api/admin/quote-audit (Admin)
@@ -15,10 +15,7 @@ export async function GET(request: Request) {
     const res = await fetch(
       `${SUPABASE_URL}/rest/v1/external_api_logs?provider_name=eq.QUOTE_AUDIT_SUMMARY&select=id,notes,created_at,request_payload,response_payload&order=created_at.desc&limit=10`,
       {
-        headers: {
-          apikey: SUPABASE_SERVER_KEY,
-          Authorization: `Bearer ${SUPABASE_SERVER_KEY}`,
-        },
+        headers: buildSupabaseServerHeaders(),
         cache: "no-store",
       }
     );
