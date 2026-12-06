@@ -920,90 +920,118 @@ export async function searchFlightsOnEconomilha(params: {
   let quotaNote: string | undefined;
 
   if (creds.isConfigured && params.allowLiveApi) {
-    // Dispara 1 programa por requisição em paralelo (máximo 2 programas por busca para economizar quota)
-    const targetPrograms = programs.slice(0, 2);
-    const liveCalls = await Promise.all(
-      targetPrograms.map(async (program) => {
-        const body = {
-          airlineLoyalty: [program],
-          tripType: searchParams.tripType,
-          cabinType: mapCabinToEconomilha(searchParams.cabinClass),
-          origin: orig.iata,
-          destination: dest.iata,
-          departureDate: searchParams.departureDate,
-          ...(searchParams.tripType === "ROUND_TRIP" && searchParams.returnDate
-            ? { returnDate: searchParams.returnDate }
-            : {}),
-          passengers: {
-            adults: searchParams.adults,
-            children: searchParams.childrenAges.filter((a) => a >= 2).length,
-            infants: searchParams.childrenAges.filter((a) => a < 2).length,
-          },
-          priceType: "MILES",
-          responseFormat: "PARSED",
-          includeTaxes: false,
-        };
+    // Validação prévia (Boas Práticas docs.economilha.com) para evitar 422
+    const validIata = /^[A-Z]{3}$/.test(orig.iata) && /^[A-Z]{3}$/.test(dest.iata);
+    const validRoundTripDates =
+      searchParams.tripType !== "ROUND_TRIP" ||
+      Boolean(searchParams.returnDate && searchParams.returnDate >= searchParams.departureDate);
 
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 60000);
-          const res = await fetch(`${ECONOMILHA_BASE_URL}${ECONOMILHA_SEARCH_PATH}`, {
-            method: "POST",
-            headers: buildEconomilhaHeaders(creds.apiKey, true),
-            body: JSON.stringify(body),
-            cache: "no-store",
-            signal: controller.signal,
-          });
-          clearTimeout(timeoutId);
-
-          if (res.status === 402) {
-            metrics.quotaExceeded = true;
-            quotaNote = "Quota EconoMilha esgotada (HTTP 402) — adicione créditos no painel EconoMilha.";
-            metrics.lastError = quotaNote;
-            return null;
-          }
-
-          if (!res.ok) {
-            metrics.lastError = `EconoMilha ${program}: HTTP ${res.status}`;
-            return null;
-          }
-
-          metrics.quotaExceeded = false;
-          const json = await res.json();
-          await logExternalApiTestToSupabase({
-            providerName: `ECONOMILHA_LIVE_${program}`,
-            endpoint: ECONOMILHA_SEARCH_PATH,
-            requestPayload: body,
-            responsePayload: {
-              summary: json?.summary,
-              flightsCount: Array.isArray(json?.results?.[0]?.flights)
-                ? json.results[0].flights.length
-                : 0,
+    if (validIata && validRoundTripDates) {
+      // Dispara 1 programa por requisição em paralelo via Promise.allSettled (timeout > 60s)
+      const targetPrograms = programs.slice(0, 2);
+      const settledCalls = await Promise.allSettled(
+        targetPrograms.map(async (program) => {
+          const body = {
+            airlineLoyalty: [program],
+            tripType: searchParams.tripType,
+            cabinType: mapCabinToEconomilha(searchParams.cabinClass),
+            origin: orig.iata,
+            destination: dest.iata,
+            departureDate: searchParams.departureDate,
+            ...(searchParams.tripType === "ROUND_TRIP" && searchParams.returnDate
+              ? { returnDate: searchParams.returnDate }
+              : {}),
+            passengers: {
+              adults: Math.min(9, Math.max(1, searchParams.adults)),
+              children: Math.min(
+                8,
+                searchParams.childrenAges.filter((a) => a >= 2).length
+              ),
+              infants: Math.min(
+                4,
+                searchParams.childrenAges.filter((a) => a < 2).length
+              ),
             },
-            httpStatus: res.status,
-            latencyMs: Date.now() - startMs,
-            notes: `Busca Live EconoMilha ${program} (${orig.iata}->${dest.iata})`,
-          });
+            priceType: program === "GOL" ? "CASH" : "MILES",
+            responseFormat: "PARSED",
+            includeTaxes: false,
+          };
 
-          return json;
-        } catch (err) {
-          metrics.lastError = err instanceof Error ? err.message : String(err);
-          return null;
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 65000);
+          try {
+            const res = await fetch(`${ECONOMILHA_BASE_URL}${ECONOMILHA_SEARCH_PATH}`, {
+              method: "POST",
+              headers: buildEconomilhaHeaders(creds.apiKey, true),
+              body: JSON.stringify(body),
+              cache: "no-store",
+              signal: controller.signal,
+            });
+            clearTimeout(timeoutId);
+
+            if (res.status === 402) {
+              const errJson = await res.json().catch(() => ({}));
+              metrics.quotaExceeded = true;
+              quotaNote = `Quota EconoMilha esgotada (HTTP 402${
+                errJson?.error?.correlationId
+                  ? ` • correlationId: ${errJson.error.correlationId}`
+                  : ""
+              }) — adicione créditos no painel EconoMilha.`;
+              metrics.lastError = quotaNote;
+              return null;
+            }
+
+            if (!res.ok) {
+              const errJson = await res.json().catch(() => ({}));
+              const corr = errJson?.error?.correlationId
+                ? ` [${errJson.error.correlationId}]`
+                : "";
+              metrics.lastError = `EconoMilha ${program}: HTTP ${res.status}${corr}`;
+              return null;
+            }
+
+            metrics.quotaExceeded = false;
+            const json = await res.json();
+            await logExternalApiTestToSupabase({
+              providerName: `ECONOMILHA_LIVE_${program}`,
+              endpoint: ECONOMILHA_SEARCH_PATH,
+              requestPayload: body,
+              responsePayload: {
+                summary: json?.summary,
+                flightsCount: Array.isArray(json?.results?.[0]?.flights)
+                  ? json.results[0].flights.length
+                  : 0,
+              },
+              httpStatus: res.status,
+              latencyMs: Date.now() - startMs,
+              notes: `Busca Live EconoMilha ${program} (${orig.iata}->${dest.iata})`,
+            });
+
+            return json;
+          } catch (err) {
+            clearTimeout(timeoutId);
+            metrics.lastError = err instanceof Error ? err.message : String(err);
+            return null;
+          }
+        })
+      );
+
+      metrics.lastLatencyMs = Date.now() - startMs;
+
+      for (const settled of settledCalls) {
+        if (settled.status === "fulfilled" && settled.value && Array.isArray(settled.value.results)) {
+          mergedLiveResults.push(...settled.value.results);
         }
-      })
-    );
-
-    metrics.lastLatencyMs = Date.now() - startMs;
-
-    for (const json of liveCalls) {
-      if (json && Array.isArray(json.results)) {
-        mergedLiveResults.push(...json.results);
       }
-    }
 
-    if (mergedLiveResults.some((r) => r?.success && Array.isArray(r?.flights) && r.flights.length > 0)) {
-      mode = "ECONOMILHA_LIVE";
-      metrics.liveSearches += 1;
+      if (
+        mergedLiveResults.some(
+          (r) => r?.success && Array.isArray(r?.flights) && r.flights.length > 0
+        )
+      ) {
+        mode = "ECONOMILHA_LIVE";
+        metrics.liveSearches += 1;
+      }
     }
   }
 

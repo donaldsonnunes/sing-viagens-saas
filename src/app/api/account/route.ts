@@ -809,7 +809,15 @@ export async function POST(request: Request) {
         }
       }
 
-      if (body.offerId) {
+      const verifiedOfferEarly = findVerifiedOfferForCheckout(
+        String(body.offerId || body.flightOfferId || "")
+      );
+      const isApiViagensBookableOffer =
+        Boolean(body.offerId) &&
+        verifiedOfferEarly?.sourceGateway !== "ECONOMILHA" &&
+        !String(body.offerId).startsWith("eco");
+
+      if (isApiViagensBookableOffer) {
         try {
           const nameParts = String(body.customerName || "CLIENTE SING")
             .trim()
