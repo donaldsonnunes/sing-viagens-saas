@@ -83,23 +83,32 @@ export function FlightSearchExperience({
   const [routeIntelligence, setRouteIntelligence] = useState<any>(null);
   const [preSearchCalendar, setPreSearchCalendar] = useState<any[]>([]);
   const [useLiveApi, setUseLiveApi] = useState(true);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [authRequiredPrompt, setAuthRequiredPrompt] = useState(false);
 
   useEffect(() => {
     const syncRole = () => {
       try {
         const raw = localStorage.getItem("sing_user");
         if (!raw) {
+          setIsLoggedIn(false);
           setIsAdmin(false);
           return;
         }
         const parsed = JSON.parse(raw);
+        const logged = Boolean(parsed?.email);
+        setIsLoggedIn(logged);
+        if (logged) {
+          setAuthRequiredPrompt(false);
+        }
         setIsAdmin(
           parsed?.role === "ADMIN" ||
             parsed?.email?.toLowerCase() === "donaldson.nunes@gmail.com" ||
             parsed?.email?.toLowerCase() === "admin@singviagens.com.br"
         );
       } catch {
+        setIsLoggedIn(false);
         setIsAdmin(false);
       }
     };
@@ -160,6 +169,15 @@ export function FlightSearchExperience({
       return;
     }
     setSearchError("");
+    setAuthRequiredPrompt(false);
+
+    // Pesquisas em APIs/sites cobrados exigem autenticação do usuário
+    const willCallPaidApi = saveHistory && useLiveApi;
+    if (willCallPaidApi && !isLoggedIn) {
+      setAuthRequiredPrompt(true);
+      return;
+    }
+
     setLoading(true);
     setSelectedOutboundOffer(null);
     setSelectedReturnOffer(null);
@@ -184,13 +202,27 @@ export function FlightSearchExperience({
           cabinClass,
           providerMode: overrideProviderMode || providerMode,
           strategy: overrideStrategy || searchStrategy,
-          allowLiveCreditSpend: saveHistory && useLiveApi,
+          allowLiveCreditSpend: willCallPaidApi,
           saveToHistory: saveHistory,
           userId: parsedUser?.id,
           userEmail: parsedUser?.email,
         }),
       });
       const data = await res.json();
+      if (res.status === 401 && data?.requiresAuth) {
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("sing_user");
+          window.dispatchEvent(new Event("sing-auth-change"));
+        }
+        setIsLoggedIn(false);
+        setIsAdmin(false);
+        setAuthRequiredPrompt(true);
+        return;
+      }
+      if (!res.ok) {
+        setSearchError(data?.error || "Não foi possível concluir a pesquisa.");
+        return;
+      }
       if (data.offers) {
         setOffers(data.offers);
       }
@@ -911,6 +943,40 @@ export function FlightSearchExperience({
           {searchError && (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
               {searchError}
+            </div>
+          )}
+
+          {authRequiredPrompt && (
+            <div className="p-5 rounded-2xl bg-gradient-to-r from-[#09090B] via-[#172C3B] to-[#0E1B24] border border-[#BD9472]/50 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
+              <div className="space-y-1">
+                <div className="text-xs font-mono uppercase tracking-wider text-[#BD9472] font-bold">
+                  Autenticação Necessária
+                </div>
+                <div className="font-display text-sm sm:text-base font-extrabold text-white">
+                  Faça login ou crie sua conta gratuita para pesquisar passagens em tempo real
+                </div>
+                <p className="text-xs text-[#E8E2D9]/80">
+                  As buscas em tempo real nas companhias aéreas estão disponíveis exclusivamente para clientes autenticados. Seu trecho ({originIata || "Origem"} → {destinationIata || "Destino"}) ficará salvo para continuar logo após o login.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const qs = new URLSearchParams();
+                  if (originIata) qs.set("origin", originIata);
+                  if (destinationIata) qs.set("destination", destinationIata);
+                  if (departureDate) qs.set("departureDate", departureDate);
+                  if (tripType === "ROUND_TRIP" && returnDate) {
+                    qs.set("returnDate", returnDate);
+                  }
+                  const returnPath = `/pesquisa${qs.toString() ? `?${qs.toString()}` : ""}`;
+                  router.push(`/conta?redirect=${encodeURIComponent(returnPath)}`);
+                }}
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#BD9472] text-[#09090B] font-extrabold text-xs hover:bg-[#D4AF8E] transition shadow-md"
+              >
+                <span>Acessar Página de Autenticação</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
           )}
         </div>

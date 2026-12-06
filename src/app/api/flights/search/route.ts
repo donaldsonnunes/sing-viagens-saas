@@ -14,11 +14,28 @@ import {
   FlightProviderMode,
   searchFlightsUnifiedGateway,
 } from "@/lib/flightGateway";
+import { getSessionFromRequest } from "@/lib/authSession";
 
 export async function POST(request: Request) {
   const startMs = Date.now();
   try {
     const body = await request.json();
+    const session = getSessionFromRequest(request);
+    const wantsPaidLiveSearch = Boolean(body.allowLiveCreditSpend);
+
+    // Regra de proteção de créditos: buscas em APIs/sites cobrados exigem usuário autenticado
+    if (wantsPaidLiveSearch && !session) {
+      return NextResponse.json(
+        {
+          requiresAuth: true,
+          loginUrl: "/conta?redirect=/pesquisa",
+          error:
+            "Faça login ou crie sua conta gratuita para pesquisar passagens em tempo real.",
+        },
+        { status: 401 }
+      );
+    }
+
     const db = await fetchDatabaseFromSupabase();
 
     const searchParams: FlightSearchParams = {
