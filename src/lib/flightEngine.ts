@@ -48,6 +48,8 @@ export interface FlightOfferResult {
   offerExpiresAt?: string;
   sourceGateway?: "APIVIAGENS" | "ECONOMILHA" | "SING_HYBRID";
   loyaltyProgram?: string;
+  legDirection?: "OUTBOUND" | "RETURN";
+  priceScope?: "PER_LEG" | "ROUND_TRIP_COMBINED";
   priceHistorySignal?: "BELOW_AVERAGE" | "AT_AVERAGE" | "ABOVE_AVERAGE";
   operatingAirlineCode: AirlineKey;
   operatingAirlineName: string;

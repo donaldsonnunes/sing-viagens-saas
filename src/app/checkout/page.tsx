@@ -581,6 +581,10 @@ export default function CheckoutPage() {
         action: "CREATE_ORDER",
         offerId: offer?.offerId || offer?.id,
         flightOfferId: offer?.id,
+        returnOfferId:
+          selectedData?.returnOffer?.offerId ||
+          selectedData?.returnOffer?.id ||
+          undefined,
         userEmail: customerEmail,
         customerName,
         customerPhone,
@@ -1218,8 +1222,15 @@ export default function CheckoutPage() {
 
                 {/* Trecho de Ida */}
                 <div className="p-3.5 rounded-xl bg-white/10 border border-white/15 space-y-1">
-                  <div className="text-[11px] font-mono font-bold text-[#BD9472] uppercase">
-                    Voo de Ida • {selectedData?.searchParams?.departureDate || "2026-12-10"}
+                  <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#BD9472] uppercase">
+                    <span>
+                      Voo de Ida • {selectedData?.searchParams?.departureDate || "2026-12-10"}
+                    </span>
+                    {typeof selectedData?.outboundPrice === "number" && (
+                      <span className="text-emerald-300">
+                        R$ {selectedData.outboundPrice.toLocaleString("pt-BR")}
+                      </span>
+                    )}
                   </div>
                   <div className="text-base font-extrabold text-white">
                     {selectedData?.offer
@@ -1234,26 +1245,44 @@ export default function CheckoutPage() {
                 </div>
 
                 {/* Trecho de Volta (quando Ida e Volta) */}
-                {selectedData?.returnOffer && (
-                  <div className="p-3.5 rounded-xl bg-white/10 border border-white/15 space-y-1">
-                    <div className="text-[11px] font-mono font-bold text-[#BD9472] uppercase">
-                      Voo de Volta • {selectedData?.searchParams?.returnDate || ""}
+                {selectedData?.returnOffer && (() => {
+                  const retFrom =
+                    selectedData.returnOffer.legDirection === "RETURN"
+                      ? selectedData.returnOffer.originAirport
+                      : selectedData.returnOffer.destinationAirport;
+                  const retTo =
+                    selectedData.returnOffer.legDirection === "RETURN"
+                      ? selectedData.returnOffer.destinationAirport
+                      : selectedData.returnOffer.originAirport;
+                  const retFlightCode =
+                    selectedData.returnOffer.legDirection === "RETURN"
+                      ? selectedData.returnOffer.flightNumber
+                      : selectedData.returnOffer.returnFlightNumber ||
+                        selectedData.returnOffer.flightNumber;
+                  return (
+                    <div className="p-3.5 rounded-xl bg-white/10 border border-white/15 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#BD9472] uppercase">
+                        <span>
+                          Voo de Volta • {selectedData?.searchParams?.returnDate || ""}
+                        </span>
+                        {typeof selectedData?.returnPrice === "number" &&
+                          selectedData.returnPrice > 0 && (
+                            <span className="text-emerald-300">
+                              R$ {selectedData.returnPrice.toLocaleString("pt-BR")}
+                            </span>
+                          )}
+                      </div>
+                      <div className="text-base font-extrabold text-white">
+                        {retFrom.city} ({retFrom.iata}) → {retTo.city} ({retTo.iata})
+                      </div>
+                      <div className="text-xs text-[#E8E2D9]/80">
+                        {selectedData.returnOffer.operatingAirlineName} • Voo{" "}
+                        {retFlightCode} • {selectedData.returnOffer.departureTime} -{" "}
+                        {selectedData.returnOffer.arrivalTime}
+                      </div>
                     </div>
-                    <div className="text-base font-extrabold text-white">
-                      {selectedData.returnOffer.destinationAirport.city} (
-                      {selectedData.returnOffer.destinationAirport.iata}) →{" "}
-                      {selectedData.returnOffer.originAirport.city} (
-                      {selectedData.returnOffer.originAirport.iata})
-                    </div>
-                    <div className="text-xs text-[#E8E2D9]/80">
-                      {selectedData.returnOffer.operatingAirlineName} • Voo{" "}
-                      {selectedData.returnOffer.returnFlightNumber ||
-                        selectedData.returnOffer.flightNumber}{" "}
-                      • {selectedData.returnOffer.departureTime} -{" "}
-                      {selectedData.returnOffer.arrivalTime}
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 <div className="text-xs text-[#BD9472] font-semibold">
                   Passageiros no bilhete: {passengersDetails.length} viajante(s)

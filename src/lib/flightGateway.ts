@@ -99,6 +99,7 @@ export async function searchFlightsUnifiedGateway(params: {
   allowLiveCreditSpend?: boolean;
 }): Promise<{
   offers: FlightOfferResult[];
+  returnOffers: FlightOfferResult[];
   telemetry: ApiViagensOptimizationTelemetry;
   preSearchCalendar: PreSearchCalendarDay[];
   priceHistory: EconomilhaPriceHistory;
@@ -149,106 +150,146 @@ export async function searchFlightsUnifiedGateway(params: {
   const priceHistory = (economilhaRes?.priceHistory ||
     fallbackHistory) as EconomilhaPriceHistory;
 
-  const apiOffers: FlightOfferResult[] = (apiViagensRes?.offers || []).map((o) => {
-    const price = o.pricingBreakdown.singFinalSalePriceTotal;
-    const signal: FlightOfferResult["priceHistorySignal"] =
-      price <= priceHistory.averageBrl * 0.95
-        ? "BELOW_AVERAGE"
-        : price >= priceHistory.averageBrl * 1.1
-        ? "ABOVE_AVERAGE"
-        : "AT_AVERAGE";
-    return {
-      ...o,
-      sourceGateway: o.sourceGateway || "APIVIAGENS",
-      offerExpiresAt:
-        o.offerExpiresAt || new Date(Date.now() + 50 * 60 * 1000).toISOString(),
-      priceHistorySignal: signal,
-    };
-  });
+  const enrichApiOffers = (
+    list: FlightOfferResult[],
+    legDirection: "OUTBOUND" | "RETURN"
+  ): FlightOfferResult[] =>
+    list.map((o) => {
+      const price = o.pricingBreakdown.singFinalSalePriceTotal;
+      const signal: FlightOfferResult["priceHistorySignal"] =
+        price <= priceHistory.averageBrl * 0.95
+          ? "BELOW_AVERAGE"
+          : price >= priceHistory.averageBrl * 1.1
+          ? "ABOVE_AVERAGE"
+          : "AT_AVERAGE";
+      return {
+        ...o,
+        legDirection: o.legDirection || legDirection,
+        priceScope: "PER_LEG",
+        sourceGateway: o.sourceGateway || "APIVIAGENS",
+        offerExpiresAt:
+          o.offerExpiresAt || new Date(Date.now() + 50 * 60 * 1000).toISOString(),
+        priceHistorySignal: signal,
+      };
+    });
 
-  const rawEcoOffers: FlightOfferResult[] = economilhaRes?.offers || [];
+  const apiOutbound = enrichApiOffers(apiViagensRes?.offers || [], "OUTBOUND");
+  const apiReturn = enrichApiOffers(apiViagensRes?.returnOffers || [], "RETURN");
+  const rawEcoOutbound: FlightOfferResult[] = economilhaRes?.offers || [];
+  const rawEcoReturn: FlightOfferResult[] = economilhaRes?.returnOffers || [];
 
-  // No modo Híbrido, extrai os preços comerciais REAIS em R$ das Cias Aéreas vindos
-  // do tarifado da APIVIAGENS e recalcula os voos da EconoMilha aplicando a margem
-  // parametrizada do /admin (ex.: 50% do spread entre Cia Real e Custo em Milhas).
-  const realCashByFlight = new Map<string, number>();
-  const realCashByAirline: Partial<Record<AirlineKey, number>> = {};
-  let lowestRouteRealCash = 0;
+  const crossPriceAndMergeLeg = (
+    apiLegOffers: FlightOfferResult[],
+    rawEcoLegOffers: FlightOfferResult[],
+    fallbackApiOffers: FlightOfferResult[]
+  ): { merged: FlightOfferResult[]; ecoRepriced: FlightOfferResult[] } => {
+    const refPool = apiLegOffers.length > 0 ? apiLegOffers : fallbackApiOffers;
+    const realCashByFlight = new Map<string, number>();
+    const realCashByAirline: Partial<Record<AirlineKey, number>> = {};
+    const realFlightByAirline: Partial<Record<AirlineKey, string>> = {};
+    let lowestRouteRealCash = 0;
 
-  for (const offer of apiOffers) {
-    const cashVal = Number(offer.pricingBreakdown.airlineDirectCashPriceTotal || 0);
-    if (cashVal <= 0) continue;
+    for (const offer of refPool) {
+      const cashVal = Number(offer.pricingBreakdown.airlineDirectCashPriceTotal || 0);
+      if (cashVal <= 0) continue;
 
-    if (lowestRouteRealCash === 0 || cashVal < lowestRouteRealCash) {
-      lowestRouteRealCash = cashVal;
-    }
+      if (lowestRouteRealCash === 0 || cashVal < lowestRouteRealCash) {
+        lowestRouteRealCash = cashVal;
+      }
 
-    const flKey = `${offer.operatingAirlineCode}|${offer.flightNumber}`;
-    const prevFl = realCashByFlight.get(flKey);
-    if (!prevFl || cashVal < prevFl) {
-      realCashByFlight.set(flKey, cashVal);
-    }
+      const flKey = `${offer.operatingAirlineCode}|${offer.flightNumber}`;
+      const prevFl = realCashByFlight.get(flKey);
+      if (!prevFl || cashVal < prevFl) {
+        realCashByFlight.set(flKey, cashVal);
+      }
 
-    const prevAir = realCashByAirline[offer.operatingAirlineCode];
-    if (!prevAir || cashVal < prevAir) {
-      realCashByAirline[offer.operatingAirlineCode] = cashVal;
-    }
+      const prevAir = realCashByAirline[offer.operatingAirlineCode];
+      if (!prevAir || cashVal < prevAir) {
+        realCashByAirline[offer.operatingAirlineCode] = cashVal;
+        if (offer.flightNumber && !offer.flightNumber.endsWith("—")) {
+          realFlightByAirline[offer.operatingAirlineCode] = offer.flightNumber;
+        }
+      }
 
-    for (const comp of offer.airlineDirectComparison || []) {
-      const code = comp.airlineCode as AirlineKey;
-      const cPrice = Number(comp.directWebsitePriceTotal || 0);
-      if (cPrice > 0) {
-        const existingComp = realCashByAirline[code];
-        if (!existingComp || cPrice < existingComp) {
-          realCashByAirline[code] = cPrice;
+      for (const comp of offer.airlineDirectComparison || []) {
+        const code = comp.airlineCode as AirlineKey;
+        const cPrice = Number(comp.directWebsitePriceTotal || 0);
+        if (cPrice > 0) {
+          const existingComp = realCashByAirline[code];
+          if (!existingComp || cPrice < existingComp) {
+            realCashByAirline[code] = cPrice;
+            if (comp.flightNumber && !comp.flightNumber.endsWith("—")) {
+              realFlightByAirline[code] = comp.flightNumber;
+            }
+          }
         }
       }
     }
-  }
 
-  const ecoOffers: FlightOfferResult[] = rawEcoOffers.map((eco) => {
-    const flKey = `${eco.operatingAirlineCode}|${eco.flightNumber}`;
-    const matchedRealCash =
-      realCashByFlight.get(flKey) ||
-      realCashByAirline[eco.operatingAirlineCode] ||
-      lowestRouteRealCash;
+    const ecoRepriced: FlightOfferResult[] = rawEcoLegOffers.map((eco) => {
+      const flKey = `${eco.operatingAirlineCode}|${eco.flightNumber}`;
+      const matchedRealCash =
+        realCashByFlight.get(flKey) ||
+        realCashByAirline[eco.operatingAirlineCode] ||
+        lowestRouteRealCash;
 
-    if (matchedRealCash > 0) {
-      return repriceOfferWithRealAirlineCash(
-        eco,
-        matchedRealCash,
-        params.pricingConfig,
-        realCashByAirline
-      );
+      if (matchedRealCash > 0) {
+        return repriceOfferWithRealAirlineCash(
+          eco,
+          matchedRealCash,
+          params.pricingConfig,
+          realCashByAirline,
+          realFlightByAirline
+        );
+      }
+      return eco;
+    });
+
+    const dedupMap = new Map<string, FlightOfferResult>();
+    for (const offer of [...apiLegOffers, ...ecoRepriced]) {
+      const key = `${offer.operatingAirlineCode}|${offer.flightNumber}|${offer.departureTime}|${offer.stops}`;
+      const existing = dedupMap.get(key);
+      if (!existing) {
+        dedupMap.set(key, offer);
+      } else if (
+        offer.pricingBreakdown.singFinalSalePriceTotal <
+        existing.pricingBreakdown.singFinalSalePriceTotal
+      ) {
+        dedupMap.set(key, {
+          ...offer,
+          offerId: offer.offerId || existing.offerId,
+        });
+      }
     }
-    return eco;
-  });
 
-  // Mesclagem inteligente sem duplicatas: prioriza menor preço e preserva offer_id da APIVIAGENS
-  const dedupMap = new Map<string, FlightOfferResult>();
-  for (const offer of [...apiOffers, ...ecoOffers]) {
-    const key = `${offer.operatingAirlineCode}|${offer.flightNumber}|${offer.departureTime}|${offer.stops}`;
-    const existing = dedupMap.get(key);
-    if (!existing) {
-      dedupMap.set(key, offer);
-    } else if (
-      offer.pricingBreakdown.singFinalSalePriceTotal <
-      existing.pricingBreakdown.singFinalSalePriceTotal
-    ) {
-      dedupMap.set(key, {
-        ...offer,
-        offerId: offer.offerId || existing.offerId,
-      });
-    }
-  }
+    const merged = Array.from(dedupMap.values()).sort(
+      (a, b) =>
+        a.pricingBreakdown.singFinalSalePriceTotal -
+        b.pricingBreakdown.singFinalSalePriceTotal
+    );
 
-  const mergedOffers = Array.from(dedupMap.values()).sort(
-    (a, b) =>
-      a.pricingBreakdown.singFinalSalePriceTotal -
-      b.pricingBreakdown.singFinalSalePriceTotal
+    return { merged, ecoRepriced };
+  };
+
+  const outboundMergedRes = crossPriceAndMergeLeg(
+    apiOutbound,
+    rawEcoOutbound,
+    apiOutbound
   );
+  const returnMergedRes =
+    params.searchParams.tripType === "ROUND_TRIP"
+      ? crossPriceAndMergeLeg(apiReturn, rawEcoReturn, apiOutbound)
+      : { merged: [], ecoRepriced: [] };
 
-  registerOffersForCheckoutVerification(mergedOffers);
+  const mergedOffers = outboundMergedRes.merged;
+  const mergedReturnOffers = returnMergedRes.merged;
+  const apiOffers = apiOutbound;
+  const ecoOffers = outboundMergedRes.ecoRepriced;
+
+  registerOffersForCheckoutVerification([
+    ...mergedOffers,
+    ...mergedReturnOffers,
+  ]);
 
   // Grava auditoria detalhada das cotações + margens reais no Supabase (e inventário EconoMilha)
   if (mergedOffers.length > 0 && params.allowLiveCreditSpend) {
@@ -391,15 +432,16 @@ export async function searchFlightsUnifiedGateway(params: {
 
   return {
     offers: mergedOffers,
+    returnOffers: mergedReturnOffers,
     telemetry: defaultTelemetry,
     preSearchCalendar,
     priceHistory,
     gatewaySummary: {
       providerMode,
       sourcesUsed,
-      apiViagensOffersCount: apiOffers.length,
-      economilhaOffersCount: ecoOffers.length,
-      mergedUniqueOffersCount: mergedOffers.length,
+      apiViagensOffersCount: apiOffers.length + apiReturn.length,
+      economilhaOffersCount: ecoOffers.length + returnMergedRes.ecoRepriced.length,
+      mergedUniqueOffersCount: mergedOffers.length + mergedReturnOffers.length,
       economilhaMode: economilhaRes?.mode || "SKIPPED",
     },
     monthlyCalendarSummary: monthlyIndexed.summary,

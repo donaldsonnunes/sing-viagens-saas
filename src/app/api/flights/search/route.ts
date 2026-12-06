@@ -73,6 +73,7 @@ export async function POST(request: Request) {
 
     const {
       offers,
+      returnOffers,
       telemetry,
       preSearchCalendar,
       priceHistory,
@@ -86,14 +87,22 @@ export async function POST(request: Request) {
         strategy,
         customProviders,
         forceRefresh: Boolean(body.forceRefresh),
-        allowLiveCreditSpend: Boolean(body.allowLiveCreditSpend),
+        allowLiveCreditSpend: Boolean(wantsPaidLiveSearch && session),
       });
 
-    if (offers.length > 0 && body.saveToHistory !== false) {
-      const lowestSingPrice = Math.min(
+    if (offers.length > 0 && body.saveToHistory !== false && session) {
+      const lowestOutboundSing = Math.min(
         ...offers.map((o) => o.pricingBreakdown.singFinalSalePriceTotal)
       );
-      const lowestAirlineDirectPrice = Math.min(
+      const lowestReturnSing =
+        searchParams.tripType === "ROUND_TRIP" && returnOffers.length > 0
+          ? Math.min(
+              ...returnOffers.map((o) => o.pricingBreakdown.singFinalSalePriceTotal)
+            )
+          : 0;
+      const lowestSingPrice = lowestOutboundSing + lowestReturnSing;
+
+      const lowestOutboundAirlineDirect = Math.min(
         ...offers.map(
           (o) =>
             o.airlineDirectComparison.find((c) => c.isSameOperatedFlight)
@@ -101,11 +110,24 @@ export async function POST(request: Request) {
             o.pricingBreakdown.singFinalSalePriceTotal
         )
       );
+      const lowestReturnAirlineDirect =
+        searchParams.tripType === "ROUND_TRIP" && returnOffers.length > 0
+          ? Math.min(
+              ...returnOffers.map(
+                (o) =>
+                  o.airlineDirectComparison.find((c) => c.isSameOperatedFlight)
+                    ?.directWebsitePriceTotal ||
+                  o.pricingBreakdown.singFinalSalePriceTotal
+              )
+            )
+          : 0;
+      const lowestAirlineDirectPrice =
+        lowestOutboundAirlineDirect + lowestReturnAirlineDirect;
 
       const newHistoryItem = {
         id: `sch-${Date.now()}`,
-        userId: body.userId || "usr-demo-1",
-        userEmail: body.userEmail || "cliente@singviagens.com.br",
+        userId: session.userId,
+        userEmail: session.email,
         origin: searchParams.origin,
         destination: searchParams.destination,
         departureDate: searchParams.departureDate,
@@ -157,6 +179,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       offers,
+      returnOffers,
+      priceScope: "PER_LEG",
       pricingConfig: db.pricingConfig,
       searchParams,
       telemetry,

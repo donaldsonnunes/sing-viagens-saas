@@ -63,6 +63,7 @@ export function FlightSearchExperience({
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [offers, setOffers] = useState<FlightOfferResult[]>([]);
+  const [returnOffers, setReturnOffers] = useState<FlightOfferResult[]>([]);
   const [expandedOfferId, setExpandedOfferId] = useState<string | null>(null);
   const [selectedOutboundOffer, setSelectedOutboundOffer] =
     useState<FlightOfferResult | null>(null);
@@ -226,6 +227,11 @@ export function FlightSearchExperience({
       if (data.offers) {
         setOffers(data.offers);
       }
+      if (Array.isArray(data.returnOffers)) {
+        setReturnOffers(data.returnOffers);
+      } else {
+        setReturnOffers([]);
+      }
       if (data.telemetry) {
         setTelemetry(data.telemetry);
       }
@@ -284,6 +290,9 @@ export function FlightSearchExperience({
             if (Array.isArray(parsed.childrenAges)) setChildrenAges(parsed.childrenAges);
             if (parsed.cabinClass) setCabinClass(parsed.cabinClass);
             setOffers(parsed.offers);
+            if (Array.isArray(parsed.returnOffers)) {
+              setReturnOffers(parsed.returnOffers);
+            }
             if (parsed.telemetry) setTelemetry(parsed.telemetry);
             if (Array.isArray(parsed.preSearchCalendar)) {
               setPreSearchCalendar(parsed.preSearchCalendar);
@@ -329,6 +338,7 @@ export function FlightSearchExperience({
           childrenAges,
           cabinClass,
           offers,
+          returnOffers,
           telemetry,
           preSearchCalendar,
           selectedOutboundOffer,
@@ -350,6 +360,7 @@ export function FlightSearchExperience({
     childrenAges,
     cabinClass,
     offers,
+    returnOffers,
     telemetry,
     preSearchCalendar,
     selectedOutboundOffer,
@@ -435,25 +446,64 @@ export function FlightSearchExperience({
       specialBags * outboundPolicy.specialBaggagePricePerWay * legsCount;
     const baggageExtraTotal = extraCheckedTotal + specialBagTotal;
 
-    const baseFlightPrice = selectedOutboundOffer.pricingBreakdown.singFinalSalePriceTotal;
-    const baseAirlineRef =
-      selectedOutboundOffer.airlineDirectComparison?.[0]?.directWebsitePriceTotal ||
+    const isSplitPerLeg =
+      tripType === "ROUND_TRIP" &&
+      Boolean(selectedReturnOffer) &&
+      (selectedOutboundOffer.priceScope === "PER_LEG" ||
+        selectedReturnOffer?.priceScope === "PER_LEG" ||
+        selectedReturnOffer?.legDirection === "RETURN");
+
+    const outboundSingPrice =
+      selectedOutboundOffer.pricingBreakdown.singFinalSalePriceTotal;
+    const returnSingPrice =
+      isSplitPerLeg && selectedReturnOffer
+        ? selectedReturnOffer.pricingBreakdown.singFinalSalePriceTotal
+        : 0;
+    const baseFlightPrice = outboundSingPrice + returnSingPrice;
+
+    const outboundAirlineRef =
+      selectedOutboundOffer.airlineDirectComparison?.[0]
+        ?.directWebsitePriceTotal ||
       selectedOutboundOffer.pricingBreakdown.airlineDirectCashPriceTotal;
+    const returnAirlineRef =
+      isSplitPerLeg && selectedReturnOffer
+        ? selectedReturnOffer.airlineDirectComparison?.[0]
+            ?.directWebsitePriceTotal ||
+          selectedReturnOffer.pricingBreakdown.airlineDirectCashPriceTotal
+        : 0;
+    const baseAirlineRef = outboundAirlineRef + returnAirlineRef;
+
+    const combinedMilesCostWithTaxes =
+      selectedOutboundOffer.pricingBreakdown.totalMilesCostWithTaxes +
+      (isSplitPerLeg && selectedReturnOffer
+        ? selectedReturnOffer.pricingBreakdown.totalMilesCostWithTaxes
+        : 0);
+    const combinedSingProfit =
+      selectedOutboundOffer.pricingBreakdown.singProfitAmount +
+      (isSplitPerLeg && selectedReturnOffer
+        ? selectedReturnOffer.pricingBreakdown.singProfitAmount
+        : 0);
+    const combinedBestSavings =
+      selectedOutboundOffer.bestSavingsVsOperatingAirline +
+      (isSplitPerLeg && selectedReturnOffer
+        ? selectedReturnOffer.bestSavingsVsOperatingAirline
+        : 0);
 
     const checkoutPayload = {
       offer: {
         ...selectedOutboundOffer,
         returnFlightNumber:
-          selectedReturnOffer?.returnFlightNumber ||
           selectedReturnOffer?.flightNumber ||
+          selectedReturnOffer?.returnFlightNumber ||
           selectedOutboundOffer.returnFlightNumber,
         pricingBreakdown: {
           ...selectedOutboundOffer.pricingBreakdown,
+          totalMilesCostWithTaxes: combinedMilesCostWithTaxes,
+          singProfitAmount: combinedSingProfit,
           singFinalSalePriceTotal: baseFlightPrice + baggageExtraTotal,
-          airlineDirectCashPriceTotal:
-            (selectedOutboundOffer.pricingBreakdown.airlineDirectCashPriceTotal ||
-              baseAirlineRef) + baggageExtraTotal,
+          airlineDirectCashPriceTotal: baseAirlineRef + baggageExtraTotal,
         },
+        bestSavingsVsOperatingAirline: combinedBestSavings,
         airlineDirectComparison: Array.isArray(
           selectedOutboundOffer.airlineDirectComparison
         )
@@ -461,9 +511,7 @@ export function FlightSearchExperience({
               idx === 0
                 ? {
                     ...comp,
-                    directWebsitePriceTotal:
-                      Number(comp.directWebsitePriceTotal || baseAirlineRef) +
-                      baggageExtraTotal,
+                    directWebsitePriceTotal: baseAirlineRef + baggageExtraTotal,
                   }
                 : comp
             )
@@ -471,6 +519,8 @@ export function FlightSearchExperience({
       },
       outboundOffer: selectedOutboundOffer,
       returnOffer: selectedReturnOffer,
+      outboundPrice: outboundSingPrice,
+      returnPrice: returnSingPrice,
       baggageExtras: {
         extraCheckedBags,
         specialBags,
@@ -520,13 +570,23 @@ export function FlightSearchExperience({
     return `${adultLabel}, ${minorLabel}`;
   };
 
+  const isSelectingReturnStep =
+    tripType === "ROUND_TRIP" && Boolean(selectedOutboundOffer);
+
+  const displayedOffers = useMemo(() => {
+    if (isSelectingReturnStep && returnOffers.length > 0) {
+      return returnOffers;
+    }
+    return offers;
+  }, [isSelectingReturnStep, returnOffers, offers]);
+
   const recommendedOfferId = useMemo(() => {
-    if (offers.length === 0) return null;
-    const sorted = [...offers].sort(
+    if (displayedOffers.length === 0) return null;
+    const sorted = [...displayedOffers].sort(
       (a, b) => b.bestSavingsVsOperatingAirline - a.bestSavingsVsOperatingAirline
     );
     return sorted[0]?.id;
-  }, [offers]);
+  }, [displayedOffers]);
 
   return (
     <div className="space-y-8">
@@ -1275,17 +1335,21 @@ export function FlightSearchExperience({
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-[#172C3B] text-[#E8E2D9]">
-                {offers.length} VOOS DISPONÍVEIS
+                {displayedOffers.length} VOOS{" "}
+                {isSelectingReturnStep ? "DE VOLTA" : tripType === "ROUND_TRIP" ? "DE IDA" : "DISPONÍVEIS"}
               </span>
               <h3 className="font-display text-base sm:text-lg font-bold text-[#09090B]">
                 {tripType === "ROUND_TRIP"
                   ? !selectedOutboundOffer
-                    ? `1º Passo: Escolha o voo de Ida (${originIata} → ${destinationIata})`
+                    ? `1º Passo: Escolha o voo de Ida (${originIata} → ${destinationIata} • ${departureDate})`
                     : !selectedReturnOffer
-                    ? `2º Passo: Escolha o voo de Volta (${destinationIata} → ${originIata})`
-                    : "Ida e Volta Selecionadas — Revise na Lateral e Inclua Bagagens se Desejar"
+                    ? `2º Passo: Escolha o voo de Volta (${destinationIata} → ${originIata} • ${returnDate})`
+                    : "Ida e Volta Selecionadas — Revise a Soma na Lateral e Inclua Bagagens"
                   : "Valor Sing Turismo vs. Preço Direto nas Companhias Aéreas"}
               </h3>
+              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#BD9472]/15 text-[#172C3B] border border-[#BD9472]/40">
+                Valores exibidos por trecho e por passageiro
+              </span>
             </div>
             {selectedOutboundOffer && (
               <button
@@ -1314,30 +1378,53 @@ export function FlightSearchExperience({
                 selectedOutboundOffer ? "lg:col-span-8" : "w-full"
               }`}
             >
-              {offers.map((offer) => {
+              {displayedOffers.map((offer) => {
                 const isExpanded = expandedOfferId === offer.id;
                 const isRecommended = offer.id === recommendedOfferId;
                 const bagPolicy = resolveBaggagePolicy(offer);
-                const isSelectingReturn =
-                  tripType === "ROUND_TRIP" && Boolean(selectedOutboundOffer);
-                const isSelectedOutbound = selectedOutboundOffer?.id === offer.id;
-                const isSelectedReturn = selectedReturnOffer?.id === offer.id;
+                const isSelectingReturn = isSelectingReturnStep;
+                const isDedicatedReturnOffer = offer.legDirection === "RETURN";
+                const isSelectedOutbound =
+                  !isSelectingReturn && selectedOutboundOffer?.id === offer.id;
+                const isSelectedReturn =
+                  isSelectingReturn && selectedReturnOffer?.id === offer.id;
 
-                const displayedFromCity = isSelectingReturn
-                  ? offer.destinationAirport.city
-                  : offer.originAirport.city;
-                const displayedFromIata = isSelectingReturn
-                  ? offer.destinationAirport.iata
-                  : offer.originAirport.iata;
-                const displayedToCity = isSelectingReturn
-                  ? offer.originAirport.city
-                  : offer.destinationAirport.city;
-                const displayedToIata = isSelectingReturn
-                  ? offer.originAirport.iata
-                  : offer.destinationAirport.iata;
-                const displayedFlightNo = isSelectingReturn
+                const displayedFromCity =
+                  isDedicatedReturnOffer || !isSelectingReturn
+                    ? offer.originAirport.city
+                    : offer.destinationAirport.city;
+                const displayedFromIata =
+                  isDedicatedReturnOffer || !isSelectingReturn
+                    ? offer.originAirport.iata
+                    : offer.destinationAirport.iata;
+                const displayedToCity =
+                  isDedicatedReturnOffer || !isSelectingReturn
+                    ? offer.destinationAirport.city
+                    : offer.originAirport.city;
+                const displayedToIata =
+                  isDedicatedReturnOffer || !isSelectingReturn
+                    ? offer.destinationAirport.iata
+                    : offer.originAirport.iata;
+                const displayedFlightNo = isDedicatedReturnOffer
+                  ? offer.flightNumber
+                  : isSelectingReturn
                   ? offer.returnFlightNumber || offer.flightNumber
                   : offer.flightNumber;
+                const paidPaxCount = Math.max(
+                  1,
+                  adults + childrenAges.filter((age) => age >= 2).length
+                );
+                const totalPaxCount = Math.max(1, adults + childrenAges.length);
+                const perPassengerLegPrice =
+                  offer.pricingBreakdown.singPricePerPersonAvg ||
+                  Math.round(
+                    offer.pricingBreakdown.singFinalSalePriceTotal / paidPaxCount
+                  );
+                const legLabel = isSelectingReturn
+                  ? "Trecho de Volta"
+                  : tripType === "ROUND_TRIP"
+                  ? "Trecho de Ida"
+                  : "Trecho Único (Só Ida)";
 
                 return (
                   <div
@@ -1396,7 +1483,16 @@ export function FlightSearchExperience({
                           </div>
                           {offer.bestSavingsVsOperatingAirline > 0 && (
                             <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                              Economize {formatBRL(offer.bestSavingsVsOperatingAirline)}
+                              Economize{" "}
+                              {formatBRL(
+                                totalPaxCount > 1
+                                  ? Math.round(
+                                      offer.bestSavingsVsOperatingAirline /
+                                        paidPaxCount
+                                    )
+                                  : offer.bestSavingsVsOperatingAirline
+                              )}
+                              {totalPaxCount > 1 ? "/pax" : ""}
                             </span>
                           )}
                         </div>
@@ -1561,12 +1657,19 @@ export function FlightSearchExperience({
                         {/* Rodapé da Coluna Sing */}
                         <div className="pt-4 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-4">
                           <div>
-                            <div className="text-[11px] font-medium text-zinc-500">
-                              Valor Total na Sing ({formatPassengersLabel(adults, childrenAges.length)})
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-zinc-500">
+                              <span className="font-bold text-[#172C3B]">
+                                {legLabel}
+                              </span>
+                              <span>•</span>
+                              <span>por passageiro (com taxas)</span>
                             </div>
                             <div className="flex items-baseline gap-3 mt-0.5">
                               <span className="font-mono text-2xl sm:text-3xl font-bold text-[#09090B]">
-                                {formatBRL(offer.pricingBreakdown.singFinalSalePriceTotal)}
+                                {formatBRL(perPassengerLegPrice)}
+                              </span>
+                              <span className="text-[11px] font-semibold text-zinc-500">
+                                / passageiro
                               </span>
                               <button
                                 type="button"
@@ -1583,6 +1686,14 @@ export function FlightSearchExperience({
                                 )}
                               </button>
                             </div>
+                            {totalPaxCount > 1 && (
+                              <div className="text-[11px] text-zinc-500 mt-0.5">
+                                Total deste trecho ({formatPassengersLabel(adults, childrenAges.length)}):{" "}
+                                <strong className="font-mono text-[#09090B]">
+                                  {formatBRL(offer.pricingBreakdown.singFinalSalePriceTotal)}
+                                </strong>
+                              </div>
+                            )}
                           </div>
 
                           <button
@@ -1646,39 +1757,57 @@ export function FlightSearchExperience({
                             <TrendingDown className="w-3.5 h-3.5 text-[#BD9472]" />
                             Preço nas Companhias Aéreas
                           </span>
-                          <span>Mesmo Voo</span>
+                          <span>Este trecho</span>
                         </div>
 
                         <div className="space-y-2">
-                          {offer.airlineDirectComparison.slice(0, 3).map((comp, idx) => (
-                            <div
-                              key={idx}
-                              className={`rounded-xl px-3.5 py-2.5 border flex items-center justify-between text-xs ${
-                                comp.isSameOperatedFlight
-                                  ? "bg-white border-zinc-300 shadow-2xs"
-                                  : "bg-white/60 border-zinc-200/60"
-                              }`}
-                            >
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-[#09090B]">
-                                  {comp.airlineCode}
-                                </span>
-                                <span className="font-mono text-[11px] text-zinc-400">
-                                  {comp.flightNumber}
-                                </span>
-                                {comp.isSameOperatedFlight && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-medium">
-                                    Mesmo Voo
+                          {offer.airlineDirectComparison.slice(0, 3).map((comp, idx) => {
+                            const compFlight = comp.isSameOperatedFlight
+                              ? displayedFlightNo
+                              : comp.flightNumber && !comp.flightNumber.endsWith("—")
+                              ? comp.flightNumber
+                              : "";
+                            const compDisplayPrice =
+                              totalPaxCount > 1
+                                ? Math.round(
+                                    comp.directWebsitePriceTotal / paidPaxCount
+                                  )
+                                : comp.directWebsitePriceTotal;
+                            return (
+                              <div
+                                key={idx}
+                                className={`rounded-xl px-3.5 py-2.5 border flex items-center justify-between text-xs ${
+                                  comp.isSameOperatedFlight
+                                    ? "bg-white border-zinc-300 shadow-2xs"
+                                    : "bg-white/60 border-zinc-200/60"
+                                }`}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <span className="font-bold text-[#09090B]">
+                                    {comp.airlineCode}
                                   </span>
-                                )}
+                                  {compFlight && (
+                                    <span className="font-mono text-[11px] text-zinc-400">
+                                      {compFlight}
+                                    </span>
+                                  )}
+                                  {comp.isSameOperatedFlight && (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-medium">
+                                      Mesmo Voo
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-right flex items-center gap-1.5">
+                                  <span className="font-mono font-semibold text-zinc-400 line-through">
+                                    {formatBRL(compDisplayPrice)}
+                                  </span>
+                                  {totalPaxCount > 1 && (
+                                    <span className="text-[10px] text-zinc-400">/pax</span>
+                                  )}
+                                </div>
                               </div>
-                              <div className="text-right flex items-center gap-2">
-                                <span className="font-mono font-semibold text-zinc-400 line-through">
-                                  {formatBRL(comp.directWebsitePriceTotal)}
-                                </span>
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     </div>
@@ -1687,7 +1816,7 @@ export function FlightSearchExperience({
               })}
             </div>
 
-            {/* PAINEL LATERAL DIREITO: Resumo da Compra (Ida, Volta, Bagagens Extras/Especiais e Valor Final) */}
+            {/* PAINEL LATERAL DIREITO: Resumo da Compra (Ida, Volta, Soma Real dos Trechos, Bagagens e Valor Final) */}
             {selectedOutboundOffer && (() => {
               const outBag = resolveBaggagePolicy(selectedOutboundOffer);
               const legsCount = tripType === "ROUND_TRIP" ? 2 : 1;
@@ -1697,18 +1826,45 @@ export function FlightSearchExperience({
                 extraCheckedBags * outBag.extraCheckedBagPricePerWay * legsCount;
               const specialBagTotal =
                 specialBags * outBag.specialBaggagePricePerWay * legsCount;
-              const baseTotal =
-                tripType === "ROUND_TRIP" &&
-                selectedReturnOffer &&
-                selectedReturnOffer.id !== selectedOutboundOffer.id
-                  ? Math.round(
-                      (selectedOutboundOffer.pricingBreakdown.singFinalSalePriceTotal +
-                        selectedReturnOffer.pricingBreakdown.singFinalSalePriceTotal) /
-                        2
-                    )
-                  : selectedOutboundOffer.pricingBreakdown.singFinalSalePriceTotal;
+
+              const outboundLegTotal =
+                selectedOutboundOffer.pricingBreakdown.singFinalSalePriceTotal;
+              const isSplitPerLeg =
+                selectedOutboundOffer.priceScope === "PER_LEG" ||
+                selectedReturnOffer?.priceScope === "PER_LEG" ||
+                selectedReturnOffer?.legDirection === "RETURN";
+              const returnLegTotal =
+                tripType === "ROUND_TRIP" && selectedReturnOffer
+                  ? isSplitPerLeg
+                    ? selectedReturnOffer.pricingBreakdown.singFinalSalePriceTotal
+                    : 0
+                  : 0;
+              const baseTotal = outboundLegTotal + returnLegTotal;
               const finalPurchaseTotal =
                 baseTotal + extraCheckedTotal + specialBagTotal;
+
+              const totalPaxSidebar = Math.max(1, adults + childrenAges.length);
+              const paidPaxSidebar = Math.max(
+                1,
+                adults + childrenAges.filter((a) => a >= 2).length
+              );
+
+              const retOriginAirport = selectedReturnOffer
+                ? selectedReturnOffer.legDirection === "RETURN"
+                  ? selectedReturnOffer.originAirport
+                  : selectedReturnOffer.destinationAirport
+                : null;
+              const retDestAirport = selectedReturnOffer
+                ? selectedReturnOffer.legDirection === "RETURN"
+                  ? selectedReturnOffer.destinationAirport
+                  : selectedReturnOffer.originAirport
+                : null;
+              const retFlightNo = selectedReturnOffer
+                ? selectedReturnOffer.legDirection === "RETURN"
+                  ? selectedReturnOffer.flightNumber
+                  : selectedReturnOffer.returnFlightNumber ||
+                    selectedReturnOffer.flightNumber
+                : "";
 
               return (
                 <aside className="lg:col-span-4 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto rounded-2xl bg-[#172C3B] text-[#E8E2D9] p-4 sm:p-5 border-2 border-[#BD9472]/60 shadow-2xl space-y-3.5 animate-fade-up">
@@ -1730,8 +1886,8 @@ export function FlightSearchExperience({
                       <span className="font-mono font-bold text-[#BD9472] uppercase">
                         1. Voo de Ida • {departureDate}
                       </span>
-                      <span className="text-emerald-300 font-bold">
-                        Selecionado ✓
+                      <span className="font-mono font-bold text-emerald-300">
+                        {formatBRL(outboundLegTotal)}
                       </span>
                     </div>
                     <div className="text-xs sm:text-sm font-extrabold text-white">
@@ -1766,7 +1922,7 @@ export function FlightSearchExperience({
                           : "bg-[#BD9472]/15 border-dashed border-[#BD9472]"
                       }`}
                     >
-                      {selectedReturnOffer ? (
+                      {selectedReturnOffer && retOriginAirport && retDestAirport ? (
                         <>
                           <div className="flex items-center justify-between text-[11px]">
                             <span className="font-mono font-bold text-[#BD9472] uppercase flex items-center gap-1.5">
@@ -1779,26 +1935,34 @@ export function FlightSearchExperience({
                                   </span>
                                 )}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedReturnOffer(null)}
-                              className="text-[11px] text-white/75 hover:text-white underline"
-                            >
-                              Trocar Volta
-                            </button>
+                            <div className="flex items-center gap-2">
+                              {returnLegTotal > 0 && (
+                                <span className="font-mono font-bold text-emerald-300">
+                                  {formatBRL(returnLegTotal)}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReturnOffer(null)}
+                                className="text-[11px] text-white/75 hover:text-white underline"
+                              >
+                                Trocar
+                              </button>
+                            </div>
                           </div>
                           <div className="text-xs sm:text-sm font-extrabold text-white">
-                            {selectedReturnOffer.destinationAirport.city} (
-                            {selectedReturnOffer.destinationAirport.iata}) →{" "}
-                            {selectedReturnOffer.originAirport.city} (
-                            {selectedReturnOffer.originAirport.iata})
+                            {retOriginAirport.city} ({retOriginAirport.iata}) →{" "}
+                            {retDestAirport.city} ({retDestAirport.iata})
                           </div>
                           <div className="text-[11px] text-[#E8E2D9]/80">
                             {selectedReturnOffer.operatingAirlineName} • Voo{" "}
-                            {selectedReturnOffer.returnFlightNumber ||
-                              selectedReturnOffer.flightNumber}{" "}
-                            • {selectedReturnOffer.departureTime} -{" "}
+                            {retFlightNo} • {selectedReturnOffer.departureTime} -{" "}
                             {selectedReturnOffer.arrivalTime}
+                          </div>
+                          <div className="text-[10px] text-[#E8E2D9]/70">
+                            {selectedReturnOffer.stops === 0
+                              ? "Voo Direto"
+                              : `${selectedReturnOffer.stops} conexão(ões)`}
                           </div>
                         </>
                       ) : (
@@ -1807,7 +1971,7 @@ export function FlightSearchExperience({
                             2. Selecione agora o Voo de Volta
                           </div>
                           <p className="text-[11px] text-[#E8E2D9]/80">
-                            Escolha um voo ao lado para fechar ida e volta antes de informar os passageiros.
+                            Escolha um voo ao lado para somar Ida + Volta antes de informar os passageiros.
                           </p>
                         </div>
                       )}
@@ -1896,16 +2060,44 @@ export function FlightSearchExperience({
                     </div>
                   )}
 
-                  {/* Valor Final Consolidado da Compra */}
-                  <div className="pt-3 border-t border-white/15 space-y-2 text-xs">
+                  {/* Valor Final Consolidado da Compra (Soma Ida + Volta + Bagagens) */}
+                  <div className="pt-3 border-t border-white/15 space-y-1.5 text-xs">
                     <div className="flex justify-between text-[#E8E2D9]/80">
                       <span>
-                        Passagens ({formatPassengersLabel(adults, childrenAges.length)}):
+                        Voo de Ida ({formatPassengersLabel(adults, childrenAges.length)}):
                       </span>
                       <span className="font-mono font-bold">
-                        {formatBRL(baseTotal)}
+                        {formatBRL(outboundLegTotal)}
                       </span>
                     </div>
+                    {tripType === "ROUND_TRIP" && (
+                      <div className="flex justify-between text-[#E8E2D9]/80">
+                        <span>
+                          Voo de Volta ({formatPassengersLabel(adults, childrenAges.length)}):
+                        </span>
+                        <span className="font-mono font-bold">
+                          {selectedReturnOffer
+                            ? formatBRL(returnLegTotal)
+                            : "A selecionar"}
+                        </span>
+                      </div>
+                    )}
+                    {tripType === "ROUND_TRIP" && selectedReturnOffer && (
+                      <div className="flex justify-between text-white font-semibold pt-1 border-t border-white/10">
+                        <span>Soma das Passagens (Ida + Volta):</span>
+                        <span className="font-mono font-bold">
+                          {formatBRL(baseTotal)}
+                        </span>
+                      </div>
+                    )}
+                    {totalPaxSidebar > 1 && (
+                      <div className="flex justify-between text-[11px] text-[#E8E2D9]/70">
+                        <span>Média por passageiro ({paidPaxSidebar} pagante{paidPaxSidebar > 1 ? "s" : ""}):</span>
+                        <span className="font-mono">
+                          {formatBRL(Math.round(baseTotal / paidPaxSidebar))}/pax
+                        </span>
+                      </div>
+                    )}
                     {(extraCheckedTotal > 0 || specialBagTotal > 0) && (
                       <div className="flex justify-between text-[#BD9472]">
                         <span>Bagagens Extras / Especiais:</span>
@@ -1914,8 +2106,12 @@ export function FlightSearchExperience({
                         </span>
                       </div>
                     )}
-                    <div className="flex justify-between items-baseline text-base font-extrabold text-white pt-1">
-                      <span>Valor Final da Compra:</span>
+                    <div className="flex justify-between items-baseline text-base font-extrabold text-white pt-1.5 border-t border-white/15">
+                      <span>
+                        {isAllLegsClosed
+                          ? "Valor Final da Compra:"
+                          : "Subtotal (somente Ida):"}
+                      </span>
                       <span className="font-mono text-2xl text-[#BD9472]">
                         {formatBRL(finalPurchaseTotal)}
                       </span>

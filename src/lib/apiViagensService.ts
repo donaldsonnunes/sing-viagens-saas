@@ -158,6 +158,7 @@ export interface ApiViagensBookResponse {
 interface CacheEntry<T> {
   key: string;
   data: T;
+  returnData?: FlightOfferResult[];
   createdAtMs: number;
   expiresAtMs: number;
   providers: ApiViagensProvider[];
@@ -166,10 +167,13 @@ interface CacheEntry<T> {
 
 // Estado global persistido no processo Node.js (evita perda em HMR no Next.js dev)
 const globalForApiViagens = globalThis as unknown as {
-  __singApiViagensCache?: Map<string, CacheEntry<any>>;
-  __singApiViagensLegIndex?: Map<string, CacheEntry<FlightOfferResult[]>>;
+  __singApiViagensCacheV2?: Map<string, CacheEntry<FlightOfferResult[]>>;
+  __singApiViagensLegIndexV2?: Map<string, CacheEntry<FlightOfferResult[]>>;
   __singApiViagensMonthlyIndex?: Map<string, PreSearchCalendarDay[]>;
-  __singApiViagensInFlight?: Map<string, Promise<any>>;
+  __singApiViagensInFlightV2?: Map<
+    string,
+    Promise<{ offers: FlightOfferResult[]; returnOffers: FlightOfferResult[] }>
+  >;
   __singApiViagensMetrics?: {
     creditsConsumed: number;
     creditsSaved: number;
@@ -180,13 +184,13 @@ const globalForApiViagens = globalThis as unknown as {
 };
 
 const searchCache =
-  globalForApiViagens.__singApiViagensCache ||
-  (globalForApiViagens.__singApiViagensCache = new Map());
+  globalForApiViagens.__singApiViagensCacheV2 ||
+  (globalForApiViagens.__singApiViagensCacheV2 = new Map());
 
 // Índice Atômico por Trecho Direcional: (origin|destination|date|cabin) -> permite interseção entre buscas diferentes!
 const legInventoryIndex =
-  globalForApiViagens.__singApiViagensLegIndex ||
-  (globalForApiViagens.__singApiViagensLegIndex = new Map());
+  globalForApiViagens.__singApiViagensLegIndexV2 ||
+  (globalForApiViagens.__singApiViagensLegIndexV2 = new Map());
 
 // Índice Mensal Completo (30/31 dias): (origin|destination|YYYY-MM|cabin) -> armazena o mês inteiro da rota!
 const monthlyRouteIndex =
@@ -194,8 +198,8 @@ const monthlyRouteIndex =
   (globalForApiViagens.__singApiViagensMonthlyIndex = new Map());
 
 const inFlightRequests =
-  globalForApiViagens.__singApiViagensInFlight ||
-  (globalForApiViagens.__singApiViagensInFlight = new Map());
+  globalForApiViagens.__singApiViagensInFlightV2 ||
+  (globalForApiViagens.__singApiViagensInFlightV2 = new Map());
 
 const sessionMetrics =
   globalForApiViagens.__singApiViagensMetrics ||
@@ -550,6 +554,96 @@ function extractFlightsArrayFromPayload(
   return [];
 }
 
+function extractReturnFlightsArrayFromPayload(
+  payload: any,
+  provider: ApiViagensProvider
+): any[] {
+  const nested = payload?.providers?.[provider]?.list_flights;
+  if (Array.isArray(nested?.return)) return nested.return;
+  if (Array.isArray(nested?.back)) return nested.back;
+  if (Array.isArray(nested?.inbound)) return nested.inbound;
+  if (Array.isArray(payload?.list_flights?.return)) return payload.list_flights.return;
+  if (Array.isArray(payload?.list_flights?.back)) return payload.list_flights.back;
+  if (Array.isArray(payload?.list_flights?.inbound)) return payload.list_flights.inbound;
+  if (Array.isArray(payload?.inbound)) return payload.inbound;
+  if (Array.isArray(payload?.return)) return payload.return;
+  return [];
+}
+
+function buildConnectionsFromSegments(segments: any[]) {
+  if (!Array.isArray(segments) || segments.length <= 1) return [];
+  const conns = [];
+  for (let i = 0; i < segments.length - 1; i++) {
+    const segA = segments[i];
+    const segB = segments[i + 1];
+    const code = String(
+      segA?.destination || segA?.arrival?.airport || segB?.origin || segB?.departure?.airport || ""
+    ).toUpperCase();
+    if (!code) continue;
+    const airportInfo = findAirportInfo(code);
+    const arrIso = segA?.arrive_at || segA?.arrival?.date;
+    const depIso = segB?.depart_at || segB?.departure?.date;
+    const arrMs = arrIso ? new Date(arrIso).getTime() : NaN;
+    const depMs = depIso ? new Date(depIso).getTime() : NaN;
+    const layoverMins =
+      !isNaN(arrMs) && !isNaN(depMs) && depMs > arrMs
+        ? Math.round((depMs - arrMs) / 60000)
+        : 75;
+    conns.push({
+      airportCode: code,
+      city: airportInfo?.city || code,
+      airportName: airportInfo?.name || `Aeroporto ${code}`,
+      layoverDuration: formatDurationMinutes(layoverMins),
+      arrivalAtConnection: formatIsoTime(arrIso),
+      departureFromConnection: formatIsoTime(depIso),
+      changeAircraft: true,
+    });
+  }
+  return conns;
+}
+
+function buildSimulatedSplitOffers(
+  searchParams: FlightSearchParams,
+  pricingConfig: PricingRuleConfig
+): { outboundOffers: FlightOfferResult[]; returnOffers: FlightOfferResult[] } {
+  const oneWayOut = searchAndCompareFlights(
+    { ...searchParams, tripType: "ONE_WAY" },
+    pricingConfig
+  ).map((offer, idx) => ({
+    ...offer,
+    id: `af_out_${offer.operatingAirlineCode.toLowerCase()}_${searchParams.origin}${
+      searchParams.destination
+    }_${idx + 1}`,
+    legDirection: "OUTBOUND" as const,
+    priceScope: "PER_LEG" as const,
+  }));
+
+  if (searchParams.tripType !== "ROUND_TRIP") {
+    return { outboundOffers: oneWayOut, returnOffers: [] };
+  }
+
+  const oneWayRet = searchAndCompareFlights(
+    {
+      ...searchParams,
+      origin: searchParams.destination,
+      destination: searchParams.origin,
+      departureDate: searchParams.returnDate || searchParams.departureDate,
+      returnDate: undefined,
+      tripType: "ONE_WAY",
+    },
+    pricingConfig
+  ).map((offer, idx) => ({
+    ...offer,
+    id: `af_ret_${offer.operatingAirlineCode.toLowerCase()}_${searchParams.destination}${
+      searchParams.origin
+    }_${idx + 1}`,
+    legDirection: "RETURN" as const,
+    priceScope: "PER_LEG" as const,
+  }));
+
+  return { outboundOffers: oneWayOut, returnOffers: oneWayRet };
+}
+
 function mapIataAirlineToKey(iataCode?: string, fallback: AirlineKey = "LATAM"): AirlineKey {
   switch ((iataCode || "").toUpperCase()) {
     case "LA":
@@ -578,175 +672,310 @@ function formatDurationMinutes(minutes?: number): string {
 }
 
 /**
- * Normaliza os retornos reais da APIVIAGENS (/v1/flights + /v1/airfares) para o formato FlightOfferResult
- * aplicando a regra de precificação e Spread da Sing Viagens.
+ * Normaliza os retornos reais da APIVIAGENS (/v1/flights + /v1/airfares) separando
+ * trechos individuais de IDA (`outboundOffers`) e VOLTA (`returnOffers`), com preço
+ * POR TRECHO (`priceScope: "PER_LEG"`) e comparativo exato daquele voo.
  */
-function normalizeLiveApiViagensToOffers(
+function normalizeLiveApiViagensToSplitOffers(
   providerResults: { provider: ApiViagensProvider; endpoint: string; payload: any }[],
   searchParams: FlightSearchParams,
   pricingConfig: PricingRuleConfig
-): FlightOfferResult[] {
-  const baseSimulated = searchAndCompareFlights(searchParams, pricingConfig);
-  const originAirport =
-    findAirportInfo(searchParams.origin) || baseSimulated[0].originAirport;
+): { outboundOffers: FlightOfferResult[]; returnOffers: FlightOfferResult[] } {
+  const simulatedSplit = buildSimulatedSplitOffers(searchParams, pricingConfig);
+  const baseOut = simulatedSplit.outboundOffers[0];
+  const baseRet = simulatedSplit.returnOffers[0] || baseOut;
+  const originAirport = findAirportInfo(searchParams.origin) || baseOut.originAirport;
   const destinationAirport =
-    findAirportInfo(searchParams.destination) || baseSimulated[0].destinationAirport;
+    findAirportInfo(searchParams.destination) || baseOut.destinationAirport;
 
-  // Extrai menor tarifa em dinheiro do provider 'tarifado' (/v1/airfares) como referência de comparação
+  const paidSeatsCount = Math.max(
+    1,
+    searchParams.adults +
+      searchParams.childrenAges.filter((a) => a >= 2).length
+  );
+
+  // Extrai menor tarifa comercial do 'tarifado' (/v1/airfares) já normalizada POR TRECHO
   const tarifadoEntry = providerResults.find((r) => r.provider === "tarifado");
   const airfareList: any[] = tarifadoEntry
     ? extractFlightsArrayFromPayload(tarifadoEntry.payload, "tarifado")
     : [];
-
   const lowestCashOffer = airfareList[0];
-  const referenceCashTotal = Number(
+  const isTarifadoCombinedRt =
+    searchParams.tripType === "ROUND_TRIP" &&
+    Array.isArray(lowestCashOffer?.legs) &&
+    lowestCashOffer.legs.length >= 2;
+  const rawLowestCash = Number(
     lowestCashOffer?.price?.total ||
       lowestCashOffer?.raw_pricing?.money ||
       lowestCashOffer?.raw_pricing?.total ||
-      baseSimulated[0]?.pricingBreakdown.airlineDirectCashPriceTotal ||
-      1500
+      0
   );
+  const referencePerLegCash =
+    rawLowestCash > 0
+      ? Math.round(isTarifadoCombinedRt ? rawLowestCash / 2 : rawLowestCash)
+      : baseOut.pricingBreakdown.airlineDirectCashPriceTotal;
 
-  const normalizedOffers: FlightOfferResult[] = [];
+  const outboundOffers: FlightOfferResult[] = [];
+  const returnOffers: FlightOfferResult[] = [];
+
+  const buildOfferFromRaw = (params: {
+    f: any;
+    legObj?: any;
+    provider: ApiViagensProvider;
+    legDirection: "OUTBOUND" | "RETURN";
+    idx: number;
+    splitHalfPrice?: boolean;
+  }): FlightOfferResult => {
+    const { f, legObj, provider, legDirection, idx, splitHalfPrice } = params;
+    const baseTemplate = legDirection === "RETURN" ? baseRet : baseOut;
+    const legOrigin = legDirection === "RETURN" ? destinationAirport : originAirport;
+    const legDestination =
+      legDirection === "RETURN" ? originAirport : destinationAirport;
+
+    const airfareLeg = legObj || f?.legs?.[0];
+    const airfareSeg = airfareLeg?.segments?.[0];
+    const firstSegment = f?.complete_path?.[0] || airfareSeg || airfareLeg;
+    const segmentsList = Array.isArray(airfareLeg?.segments)
+      ? airfareLeg.segments
+      : Array.isArray(f?.complete_path)
+      ? f.complete_path
+      : [];
+
+    const airlineKey = mapIataAirlineToKey(
+      airfareSeg?.airline || f?.airlines?.[0] || firstSegment?.airline_code,
+      mapProviderToAirlineKey(provider)
+    );
+
+    const rawMiles = Number(
+      f?.raw_pricing?.miles ||
+        f?.raw_pricing?.points ||
+        f?.miles ||
+        baseTemplate.pricingBreakdown.totalMilesRequired
+    );
+    const milesRequired = Math.round(
+      splitHalfPrice ? rawMiles / 2 : rawMiles
+    );
+
+    const rawTaxes = Number(
+      f?.raw_pricing?.tax_amount ??
+        f?.raw_pricing?.taxes ??
+        f?.price?.taxes ??
+        baseTemplate.pricingBreakdown.boardingTaxesTotal
+    );
+    const boardingTaxesTotal = Math.round(
+      splitHalfPrice ? rawTaxes / 2 : rawTaxes
+    );
+
+    const mileRate = pricingConfig.mileCostPerThousand[airlineKey] ?? 22.0;
+    const milesMonetaryCost = Math.round((milesRequired / 1000) * mileRate);
+
+    const rawCashVal = Number(
+      f?.price?.total ||
+        f?.raw_pricing?.money ||
+        f?.raw_pricing?.total ||
+        referencePerLegCash
+    );
+    const perLegCashVal = Math.round(
+      splitHalfPrice ? rawCashVal / 2 : rawCashVal
+    );
+
+    const totalMilesCostWithTaxes =
+      provider === "tarifado"
+        ? perLegCashVal
+        : milesMonetaryCost + boardingTaxesTotal;
+
+    const airlineDirectCashPriceTotal =
+      provider === "tarifado"
+        ? perLegCashVal
+        : Math.max(
+            referencePerLegCash,
+            Math.round(totalMilesCostWithTaxes * 1.35)
+          );
+
+    const grossSpreadDifference = Math.max(
+      0,
+      airlineDirectCashPriceTotal - totalMilesCostWithTaxes
+    );
+    const singProfitAmount =
+      provider === "tarifado"
+        ? 0
+        : Math.round(
+            grossSpreadDifference *
+              (pricingConfig.profitShareOnSavingsPercent / 100)
+          );
+    const singFinalSalePriceTotal = totalMilesCostWithTaxes + singProfitAmount;
+
+    const rawId =
+      f?.offer_id ||
+      f?.id ||
+      lowestCashOffer?.id ||
+      `af_${provider}_${Date.now()}_${idx}`;
+    const offerId =
+      legDirection === "RETURN" ? `${String(rawId)}_ret` : String(rawId);
+
+    const depIso =
+      airfareLeg?.depart_at ||
+      f?.main_path?.departure?.date ||
+      firstSegment?.departure?.date;
+    const arrIso =
+      airfareLeg?.arrive_at ||
+      f?.main_path?.arrival?.date ||
+      firstSegment?.arrival?.date;
+    const connections = buildConnectionsFromSegments(segmentsList);
+    const stopsCount = Number(
+      airfareLeg?.stops ??
+        f?.stops_number ??
+        f?.stops ??
+        Math.max(0, segmentsList.length - 1)
+    );
+    const airlineNames: Record<AirlineKey, string> = {
+      LATAM: "LATAM Airlines",
+      GOL: "GOL Linhas Aéreas",
+      AZUL: "Azul Linhas Aéreas",
+      TAP: "TAP Air Portugal",
+      AMERICAN: "American Airlines",
+      AIRFRANCE: "Air France / KLM",
+    };
+    const companyName = airlineNames[airlineKey] || `${airlineKey}`;
+    const flightCode =
+      airfareSeg?.airline && airfareSeg?.flight_number
+        ? `${airfareSeg.airline}${airfareSeg.flight_number}`
+        : firstSegment?.airline_code && firstSegment?.flight_number
+        ? `${firstSegment.airline_code}${firstSegment.flight_number}`
+        : f?.flight_number || `${airlineKey.slice(0, 2)}${3378 + idx}`;
+
+    const durationStr = airfareLeg?.duration_minutes
+      ? formatDurationMinutes(airfareLeg.duration_minutes)
+      : formatDurationObj(f?.duration);
+
+    const baggageObj = airfareSeg?.baggage;
+    const baggageIncluded = baggageObj
+      ? baggageObj.included && baggageObj.quantity > 0
+        ? `${baggageObj.quantity} Bagagem(ns) Despachada(s) + Mão 10kg`
+        : "1 Bagagem de Mão 10kg + Item Pessoal (Sem mala despachada)"
+      : baseTemplate.baggageIncluded;
+
+    return {
+      ...baseTemplate,
+      id: offerId,
+      offerId: String(rawId),
+      legDirection,
+      priceScope: "PER_LEG",
+      operatingAirlineCode: airlineKey,
+      operatingAirlineName: companyName,
+      flightNumber: flightCode,
+      returnFlightNumber: undefined,
+      originAirport: legOrigin,
+      destinationAirport: legDestination,
+      departureTime: formatIsoTime(depIso),
+      arrivalTime: formatIsoTime(arrIso, depIso),
+      duration: durationStr,
+      stops: stopsCount,
+      stopsDescription:
+        stopsCount === 0
+          ? "Voo Direto"
+          : connections.length > 0
+          ? `${stopsCount} conexão em ${connections[0].city} (${connections[0].airportCode}) • ${connections[0].layoverDuration}`
+          : `${stopsCount} conexão (${formatDurationObj(f?.stops_duration)})`,
+      connections,
+      baggageIncluded,
+      eventRecommendationBadge: "Tarifa Otimizada Sing",
+      pricingBreakdown: {
+        totalMilesRequired: milesRequired,
+        mileCostPerThousandApplied: mileRate,
+        milesMonetaryCost,
+        boardingTaxesTotal,
+        totalMilesCostWithTaxes,
+        airlineDirectCashPriceTotal,
+        grossSpreadDifference,
+        profitSharePercentApplied: pricingConfig.profitShareOnSavingsPercent,
+        singProfitAmount,
+        singFinalSalePriceTotal,
+        singPricePerPersonAvg: Math.round(
+          singFinalSalePriceTotal / paidSeatsCount
+        ),
+      },
+      airlineDirectComparison: [
+        {
+          airlineCode: airlineKey,
+          airlineName: `${companyName} (Tarifa Comercial Cia)`,
+          flightNumber: flightCode,
+          directWebsitePriceTotal: airlineDirectCashPriceTotal,
+          differenceVsSing:
+            airlineDirectCashPriceTotal - singFinalSalePriceTotal,
+          isSameOperatedFlight: true,
+          baggageNote: "Comparativo direto neste trecho",
+        },
+      ],
+      bestSavingsVsOperatingAirline: Math.max(
+        0,
+        airlineDirectCashPriceTotal - singFinalSalePriceTotal
+      ),
+    };
+  };
 
   for (const res of providerResults) {
-    const flightsList = extractFlightsArrayFromPayload(res.payload, res.provider);
+    const outList = extractFlightsArrayFromPayload(res.payload, res.provider);
+    const retList = extractReturnFlightsArrayFromPayload(res.payload, res.provider);
 
-    for (let i = 0; i < Math.min(flightsList.length, 4); i++) {
-      const f = flightsList[i];
-      const airfareLeg = f?.legs?.[0];
-      const airfareSeg = airfareLeg?.segments?.[0];
-      const firstSegment = f?.complete_path?.[0] || airfareSeg || airfareLeg;
+    for (let i = 0; i < Math.min(outList.length, 6); i++) {
+      const f = outList[i];
+      const hasCombinedTwoLegs =
+        res.provider === "tarifado" &&
+        searchParams.tripType === "ROUND_TRIP" &&
+        Array.isArray(f?.legs) &&
+        f.legs.length >= 2;
 
-      const airlineKey = mapIataAirlineToKey(
-        f?.airlines?.[0] || airfareSeg?.airline || firstSegment?.airline_code,
-        mapProviderToAirlineKey(res.provider)
+      outboundOffers.push(
+        buildOfferFromRaw({
+          f,
+          legObj: hasCombinedTwoLegs ? f.legs[0] : undefined,
+          provider: res.provider,
+          legDirection: "OUTBOUND",
+          idx: i,
+          splitHalfPrice: hasCombinedTwoLegs,
+        })
       );
 
-      const milesRequired = Math.round(
-        Number(
-          f?.raw_pricing?.miles ||
-            f?.raw_pricing?.points ||
-            f?.miles ||
-            baseSimulated[0].pricingBreakdown.totalMilesRequired
-        )
-      );
-      const boardingTaxesTotal = Math.round(
-        Number(
-          f?.raw_pricing?.tax_amount ??
-            f?.raw_pricing?.taxes ??
-            f?.price?.taxes ??
-            baseSimulated[0].pricingBreakdown.boardingTaxesTotal
-        )
-      );
-      const mileRate = pricingConfig.mileCostPerThousand[airlineKey] ?? 22.0;
-      const milesMonetaryCost = Math.round((milesRequired / 1000) * mileRate);
-      const totalMilesCostWithTaxes =
-        res.provider === "tarifado"
-          ? Math.round(
-              Number(
-                f?.price?.total ||
-                  f?.raw_pricing?.money ||
-                  f?.raw_pricing?.total ||
-                  referenceCashTotal
-              )
-            )
-          : milesMonetaryCost + boardingTaxesTotal;
+      if (hasCombinedTwoLegs) {
+        returnOffers.push(
+          buildOfferFromRaw({
+            f,
+            legObj: f.legs[1],
+            provider: res.provider,
+            legDirection: "RETURN",
+            idx: i,
+            splitHalfPrice: true,
+          })
+        );
+      }
+    }
 
-      const airlineDirectCashPriceTotal = Math.max(
-        referenceCashTotal,
-        Math.round(totalMilesCostWithTaxes * 1.35)
-      );
-      const grossSpreadDifference = Math.max(
-        0,
-        airlineDirectCashPriceTotal - totalMilesCostWithTaxes
-      );
-      const singProfitAmount = Math.round(
-        grossSpreadDifference * (pricingConfig.profitShareOnSavingsPercent / 100)
-      );
-      const singFinalSalePriceTotal = totalMilesCostWithTaxes + singProfitAmount;
-
-      const offerId =
-        f?.offer_id || f?.id || lowestCashOffer?.id || `af_${res.provider}_${Date.now()}_${i}`;
-
-      const depIso =
-        f?.main_path?.departure?.date ||
-        airfareLeg?.depart_at ||
-        firstSegment?.departure?.date;
-      const arrIso =
-        f?.main_path?.arrival?.date ||
-        airfareLeg?.arrive_at ||
-        firstSegment?.arrival?.date;
-      const stopsCount = Number(f?.stops_number ?? airfareLeg?.stops ?? f?.stops ?? 0);
-      const companyName = Array.isArray(f?.company)
-        ? f.company[0]
-        : f?.fare_family ||
-          firstSegment?.company ||
-          f?.airline_name ||
-          `${airlineKey} (${res.provider.toUpperCase()})`;
-      const flightCode =
-        airfareSeg?.airline && airfareSeg?.flight_number
-          ? `${airfareSeg.airline}${airfareSeg.flight_number}`
-          : firstSegment?.airline_code && firstSegment?.flight_number
-          ? `${firstSegment.airline_code}${firstSegment.flight_number}`
-          : f?.flight_number || `${airlineKey.slice(0, 2)}3378`;
-
-      const durationStr = airfareLeg?.duration_minutes
-        ? formatDurationMinutes(airfareLeg.duration_minutes)
-        : formatDurationObj(f?.duration);
-
-      const baggageObj = airfareSeg?.baggage;
-      const baggageIncluded = baggageObj
-        ? baggageObj.included && baggageObj.quantity > 0
-          ? `${baggageObj.quantity} Bagagem(ns) Despachada(s) + Mão 10kg`
-          : "1 Bagagem de Mão 10kg + Item Pessoal (Tarifa Light)"
-        : baseSimulated[0].baggageIncluded;
-
-      normalizedOffers.push({
-        ...baseSimulated[0],
-        id: String(offerId),
-        operatingAirlineCode: airlineKey,
-        operatingAirlineName: companyName,
-        flightNumber: flightCode,
-        originAirport,
-        destinationAirport,
-        departureTime: formatIsoTime(depIso),
-        arrivalTime: formatIsoTime(arrIso, depIso),
-        duration: durationStr,
-        stops: stopsCount,
-        stopsDescription:
-          stopsCount === 0
-            ? "Voo Direto"
-            : `${stopsCount} conexão (${formatDurationObj(f?.stops_duration)})`,
-        baggageIncluded,
-        eventRecommendationBadge:
-          res.provider === "tarifado"
-            ? `Tarifado Real APIVIAGENS • ID ${String(offerId)} (Reserva Grátis)`
-            : `Oferta Real APIVIAGENS (${res.provider.toUpperCase()}) • ${milesRequired.toLocaleString(
-                "pt-BR"
-              )} mi`,
-        pricingBreakdown: {
-          totalMilesRequired: milesRequired,
-          mileCostPerThousandApplied: mileRate,
-          milesMonetaryCost,
-          boardingTaxesTotal,
-          totalMilesCostWithTaxes,
-          airlineDirectCashPriceTotal,
-          grossSpreadDifference,
-          profitSharePercentApplied: pricingConfig.profitShareOnSavingsPercent,
-          singProfitAmount,
-          singFinalSalePriceTotal,
-          singPricePerPersonAvg: Math.round(
-            singFinalSalePriceTotal / Math.max(1, searchParams.adults)
-          ),
-        },
-        bestSavingsVsOperatingAirline:
-          airlineDirectCashPriceTotal - singFinalSalePriceTotal,
-      });
+    if (searchParams.tripType === "ROUND_TRIP" && retList.length > 0) {
+      for (let i = 0; i < Math.min(retList.length, 6); i++) {
+        returnOffers.push(
+          buildOfferFromRaw({
+            f: retList[i],
+            provider: res.provider,
+            legDirection: "RETURN",
+            idx: i,
+            splitHalfPrice: false,
+          })
+        );
+      }
     }
   }
 
-  return normalizedOffers.length > 0 ? normalizedOffers : baseSimulated;
+  return {
+    outboundOffers:
+      outboundOffers.length > 0 ? outboundOffers : simulatedSplit.outboundOffers,
+    returnOffers:
+      searchParams.tripType === "ROUND_TRIP"
+        ? returnOffers.length > 0
+          ? returnOffers
+          : simulatedSplit.returnOffers
+        : [],
+  };
 }
 
 /**
@@ -765,6 +994,7 @@ export async function searchFlightsWithApiViagensOptimization(params: {
   apiSecretOverride?: string;
 }): Promise<{
   offers: FlightOfferResult[];
+  returnOffers: FlightOfferResult[];
   telemetry: ApiViagensOptimizationTelemetry;
   preSearchCalendar: PreSearchCalendarDay[];
 }> {
@@ -933,8 +1163,28 @@ export async function searchFlightsWithApiViagensOptimization(params: {
       hitEntry.data
     );
 
+    const inboundLegKeyForHit =
+      params.searchParams.tripType === "ROUND_TRIP" && params.searchParams.returnDate
+        ? `leg_${params.searchParams.destination.toUpperCase()}_${params.searchParams.origin.toUpperCase()}_${
+            params.searchParams.returnDate
+          }_${params.searchParams.cabinClass}_${paxSignature}`
+        : null;
+    const cachedInboundLeg = inboundLegKeyForHit
+      ? legInventoryIndex.get(inboundLegKeyForHit)
+      : undefined;
+    const resolvedReturnOffers: FlightOfferResult[] =
+      params.searchParams.tripType === "ROUND_TRIP"
+        ? hitEntry.returnData && hitEntry.returnData.length > 0
+          ? hitEntry.returnData
+          : cachedInboundLeg && cachedInboundLeg.expiresAtMs > nowMs
+          ? cachedInboundLeg.data
+          : buildSimulatedSplitOffers(params.searchParams, params.pricingConfig)
+              .returnOffers
+        : [];
+
     return {
       offers: hitEntry.data,
+      returnOffers: resolvedReturnOffers,
       telemetry,
       preSearchCalendar,
     };
@@ -943,7 +1193,7 @@ export async function searchFlightsWithApiViagensOptimization(params: {
   // 4. Desduplicação de Requisições Concorrentes (Request Coalescing)
   if (inFlightRequests.has(cacheKey)) {
     sessionMetrics.requestsCoalesced += 1;
-    const coalescedOffers = await inFlightRequests.get(cacheKey)!;
+    const coalesced = await inFlightRequests.get(cacheKey)!;
     const telemetry: ApiViagensOptimizationTelemetry = {
       cacheKey,
       cacheHit: true,
@@ -963,18 +1213,23 @@ export async function searchFlightsWithApiViagensOptimization(params: {
     };
 
     return {
-      offers: coalescedOffers,
+      offers: coalesced.offers,
+      returnOffers: coalesced.returnOffers,
       telemetry,
       preSearchCalendar: generateZeroCreditDateMatrix(
         params.searchParams,
-        coalescedOffers
+        coalesced.offers
       ),
     };
   }
 
-  // 5. Executa a busca (Real na APIVIAGENS apenas quando allowLiveCreditSpend === true, protegendo os 1.000 créditos de teste)
-  const executionPromise = (async () => {
+  // 5. Executa a busca (Real na APIVIAGENS apenas quando allowLiveCreditSpend === true, protegendo os créditos de teste)
+  const executionPromise = (async (): Promise<{
+    offers: FlightOfferResult[];
+    returnOffers: FlightOfferResult[];
+  }> => {
     let offers: FlightOfferResult[] = [];
+    let returnOffers: FlightOfferResult[] = [];
     let actualProviderCalls = providersToQuery.length;
 
     if (shouldCallLiveApi) {
@@ -1024,11 +1279,13 @@ export async function searchFlightsWithApiViagensOptimization(params: {
             (r) => extractFlightsArrayFromPayload(r.payload, r.provider).length > 0
           );
           actualProviderCalls = billableResults.length;
-          offers = normalizeLiveApiViagensToOffers(
+          const liveSplit = normalizeLiveApiViagensToSplitOffers(
             successfulResults,
             params.searchParams,
             params.pricingConfig
           );
+          offers = liveSplit.outboundOffers;
+          returnOffers = liveSplit.returnOffers;
 
           // Alimenta a Inteligência de Rotas com quais provedores/cias retornaram voos vs vazios
           const providersWithResults = billableResults.map((r) => ({
@@ -1039,7 +1296,7 @@ export async function searchFlightsWithApiViagensOptimization(params: {
             .filter((r) => extractFlightsArrayFromPayload(r.payload, r.provider).length === 0)
             .map((r) => r.provider);
           const airlinesObserved = Array.from(
-            new Set(offers.map((o) => o.operatingAirlineCode))
+            new Set([...offers, ...returnOffers].map((o) => o.operatingAirlineCode))
           );
           void recordRouteSearchOutcome({
             origin: params.searchParams.origin,
@@ -1060,7 +1317,8 @@ export async function searchFlightsWithApiViagensOptimization(params: {
               skippedProviders: routeSelection.skippedProviders.map((s) => s.provider),
             },
             responsePayload: {
-              offersReturned: offers.length,
+              outboundOffersReturned: offers.length,
+              returnOffersReturned: returnOffers.length,
               providerCalls: actualProviderCalls,
               creditsConsumed: actualProviderCalls * CREDITS_PER_PROVIDER_SEARCH,
               creditsSaved:
@@ -1099,17 +1357,36 @@ export async function searchFlightsWithApiViagensOptimization(params: {
           a.pricingBreakdown.singFinalSalePriceTotal -
           b.pricingBreakdown.singFinalSalePriceTotal
       );
+      if (partialEntry.returnData && partialEntry.returnData.length > 0) {
+        const mergedRetMap = new Map<string, FlightOfferResult>();
+        for (const item of [...partialEntry.returnData, ...returnOffers]) {
+          if (!mergedRetMap.has(item.id)) {
+            mergedRetMap.set(item.id, item);
+          }
+        }
+        returnOffers = Array.from(mergedRetMap.values()).sort(
+          (a, b) =>
+            a.pricingBreakdown.singFinalSalePriceTotal -
+            b.pricingBreakdown.singFinalSalePriceTotal
+        );
+      }
     }
 
     if (offers.length === 0) {
-      const simulated = searchAndCompareFlights(params.searchParams, params.pricingConfig);
-      // Filtra e injeta o offer_id compatível com POST /v1/airfares/book (af_XXXX)
-      offers = simulated.map((offer, idx) => ({
-        ...offer,
-        id: `af_${offer.operatingAirlineCode.toLowerCase()}_${params.searchParams.origin}${
-          params.searchParams.destination
-        }_${idx + 1}`,
-      }));
+      const simulatedSplit = buildSimulatedSplitOffers(
+        params.searchParams,
+        params.pricingConfig
+      );
+      offers = simulatedSplit.outboundOffers;
+      returnOffers = simulatedSplit.returnOffers;
+    } else if (
+      params.searchParams.tripType === "ROUND_TRIP" &&
+      returnOffers.length === 0
+    ) {
+      returnOffers = buildSimulatedSplitOffers(
+        params.searchParams,
+        params.pricingConfig
+      ).returnOffers;
     }
 
     const mergedProviders = partialEntry
@@ -1123,13 +1400,14 @@ export async function searchFlightsWithApiViagensOptimization(params: {
     searchCache.set(cacheKey, {
       key: cacheKey,
       data: offers,
+      returnData: returnOffers,
       createdAtMs: Date.now(),
       expiresAtMs: Date.now() + ttl,
       providers: mergedProviders,
       isLiveData: isLiveDataResult,
     });
 
-    // Indexação Atômica por Trecho (Ida e Volta separadas para permitir interseção futura!)
+    // Indexação Atômica por Trecho (Ida e Volta separadas com ofertas reais de cada direção!)
     legInventoryIndex.set(outboundLegKey, {
       key: outboundLegKey,
       data: offers,
@@ -1139,13 +1417,17 @@ export async function searchFlightsWithApiViagensOptimization(params: {
       isLiveData: isLiveDataResult,
     });
 
-    if (params.searchParams.tripType === "ROUND_TRIP" && params.searchParams.returnDate) {
+    if (
+      params.searchParams.tripType === "ROUND_TRIP" &&
+      params.searchParams.returnDate &&
+      returnOffers.length > 0
+    ) {
       const inboundLegKey = `leg_${params.searchParams.destination.toUpperCase()}_${params.searchParams.origin.toUpperCase()}_${
         params.searchParams.returnDate
       }_${params.searchParams.cabinClass}_${paxSignature}`;
       legInventoryIndex.set(inboundLegKey, {
         key: inboundLegKey,
-        data: offers,
+        data: returnOffers,
         createdAtMs: Date.now(),
         expiresAtMs: Date.now() + ttl,
         providers: mergedProviders,
@@ -1183,13 +1465,13 @@ export async function searchFlightsWithApiViagensOptimization(params: {
       CREDITS_PER_PROVIDER_SEARCH;
     sessionMetrics.creditsSaved += totalSavedThisCall;
 
-    return offers;
+    return { offers, returnOffers };
   })();
 
   inFlightRequests.set(cacheKey, executionPromise);
 
   try {
-    const offers = await executionPromise;
+    const { offers, returnOffers } = await executionPromise;
     const incrementalReusedProviders = Math.max(
       0,
       routeSelection.creditsUsedEstimate - providersToQuery.length
@@ -1227,6 +1509,7 @@ export async function searchFlightsWithApiViagensOptimization(params: {
 
     return {
       offers,
+      returnOffers,
       telemetry,
       preSearchCalendar: generateZeroCreditDateMatrix(params.searchParams, offers),
     };

@@ -15,6 +15,7 @@ import { DEFAULT_DB, calculateCouponDiscount, type CouponItem } from "@/lib/db";
 import {
   mapEconomilhaProgramToAirline,
   normalizeEconomilhaResponseToOffers,
+  normalizeEconomilhaResponseToSplitOffers,
   repriceOfferWithRealAirlineCash,
 } from "@/lib/economilhaService";
 import { slugifyShowTitle } from "@/lib/showsHelper";
@@ -533,4 +534,111 @@ test("EconoMilha Smiles & Money: soma fare.money no custo real e escolhe menor c
   // Voo 2 somou os R$ 290 do Smiles & Money: 2.6k * 17 = 44.2 + 290 = 334 + 55 = R$ 389
   assert.equal(offers[1].flightNumber, "G31312");
   assert.equal(offers[1].pricingBreakdown.totalMilesCostWithTaxes, 389);
+});
+
+test("Ida e Volta separadas: precifica por trecho/passageiro, compara Mesmo Voo exato e soma na lateral", () => {
+  const pricing = {
+    ...DEFAULT_DB.pricingConfig,
+    profitShareOnSavingsPercent: 50,
+    fixedEmissionFeePerPassenger: 0,
+    mileCostPerThousand: {
+      ...DEFAULT_DB.pricingConfig.mileCostPerThousand,
+      GOL: 17,
+      LATAM: 24,
+    },
+  };
+
+  const split = normalizeEconomilhaResponseToSplitOffers(
+    {
+      results: [
+        {
+          airline: "SMILES",
+          success: true,
+          flights: [
+            {
+              id: "out-g3",
+              airlineLoyalty: "SMILES",
+              origin: "FLN",
+              destination: "CNF",
+              departureDate: "2027-02-17T12:15:00",
+              arrivalDate: "2027-02-17T17:20:00",
+              direction: "OUTBOUND",
+              stops: 1,
+              durationMinutes: 305,
+              flightCode: "G31259",
+              fares: [{ fareType: "SMILES", miles: 10000, money: 0, taxes: 50, fees: 0 }],
+              legs: [],
+            },
+            {
+              id: "ret-g3",
+              airlineLoyalty: "SMILES",
+              origin: "CNF",
+              destination: "FLN",
+              departureDate: "2027-02-22T09:50:00",
+              arrivalDate: "2027-02-22T13:50:00",
+              direction: "RETURN",
+              stops: 1,
+              durationMinutes: 240,
+              flightCode: "G31311",
+              fares: [{ fareType: "SMILES", miles: 12000, money: 0, taxes: 50, fees: 0 }],
+              legs: [],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      origin: "FLN",
+      destination: "CNF",
+      departureDate: "2027-02-17",
+      returnDate: "2027-02-22",
+      tripType: "ROUND_TRIP",
+      adults: 2,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    pricing,
+    "ECONOMILHA_LIVE"
+  );
+
+  assert.equal(split.outboundOffers.length, 1);
+  assert.equal(split.returnOffers.length, 1);
+
+  const outOffer = split.outboundOffers[0];
+  const retOffer = split.returnOffers[0];
+
+  assert.equal(outOffer.legDirection, "OUTBOUND");
+  assert.equal(outOffer.priceScope, "PER_LEG");
+  assert.equal(outOffer.originAirport.iata, "FLN");
+  assert.equal(outOffer.destinationAirport.iata, "CNF");
+  assert.equal(outOffer.flightNumber, "G31259");
+  assert.equal(outOffer.departureTime, "12:15");
+  // 2 adultos: (20k * 17) + (50 * 2) = 340 + 100 = R$ 440 custo do trecho de ida
+  assert.equal(outOffer.pricingBreakdown.totalMilesCostWithTaxes, 440);
+
+  assert.equal(retOffer.legDirection, "RETURN");
+  assert.equal(retOffer.priceScope, "PER_LEG");
+  assert.equal(retOffer.originAirport.iata, "CNF");
+  assert.equal(retOffer.destinationAirport.iata, "FLN");
+  assert.equal(retOffer.flightNumber, "G31311");
+  assert.equal(retOffer.departureTime, "09:50");
+  // 2 adultos: (24k * 17) + (50 * 2) = 408 + 100 = R$ 508 custo do trecho de volta
+  assert.equal(retOffer.pricingBreakdown.totalMilesCostWithTaxes, 508);
+
+  // Re-precifica a volta com preço comercial real do trecho de volta (R$ 708 para 2 pax -> spread 200 -> lucro 100 -> venda 608 / 304 por pax)
+  const repricedRet = repriceOfferWithRealAirlineCash(
+    retOffer,
+    708,
+    pricing,
+    { GOL: 708, LATAM: 740 },
+    { LATAM: "LA3410" }
+  );
+  assert.equal(repricedRet.pricingBreakdown.singFinalSalePriceTotal, 608);
+  assert.equal(repricedRet.pricingBreakdown.singPricePerPersonAvg, 304);
+  assert.equal(repricedRet.airlineDirectComparison[0].flightNumber, "G31311");
+  assert.equal(repricedRet.airlineDirectComparison[0].isSameOperatedFlight, true);
+  assert.equal(repricedRet.airlineDirectComparison[1].flightNumber, "LA3410");
+  assert.ok(
+    !repricedRet.airlineDirectComparison.some((c) => c.flightNumber.endsWith("—"))
+  );
 });

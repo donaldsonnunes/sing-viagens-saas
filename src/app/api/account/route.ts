@@ -910,23 +910,50 @@ export async function POST(request: Request) {
         }
       }
 
-      // Validação server-side do valor da oferta em cache (impede adulteração de preço no navegador)
+      // Validação server-side do valor das ofertas em cache (Ida + Volta separadas; impede adulteração no navegador)
       const verifiedOffer = findVerifiedOfferForCheckout(
         String(body.offerId || body.flightOfferId || "")
       );
+      const verifiedReturnOffer = body.returnOfferId
+        ? findVerifiedOfferForCheckout(String(body.returnOfferId))
+        : null;
+      const hasDistinctVerifiedReturn = Boolean(
+        verifiedOffer &&
+          verifiedReturnOffer &&
+          verifiedReturnOffer.id !== verifiedOffer.id
+      );
+
       const clientSingTotal = Number(body.singTotalPrice) || 1290;
       const singTotalPrice = verifiedOffer
-        ? verifiedOffer.pricingBreakdown.singFinalSalePriceTotal
+        ? verifiedOffer.pricingBreakdown.singFinalSalePriceTotal +
+          (hasDistinctVerifiedReturn && verifiedReturnOffer
+            ? verifiedReturnOffer.pricingBreakdown.singFinalSalePriceTotal
+            : 0)
         : Math.max(100, clientSingTotal);
       const savingsAmount = verifiedOffer
-        ? verifiedOffer.bestSavingsVsOperatingAirline
+        ? verifiedOffer.bestSavingsVsOperatingAirline +
+          (hasDistinctVerifiedReturn && verifiedReturnOffer
+            ? verifiedReturnOffer.bestSavingsVsOperatingAirline
+            : 0)
         : Number(body.savingsAmount) || 300;
       const singProfitAmount = verifiedOffer
-        ? verifiedOffer.pricingBreakdown.singProfitAmount
+        ? verifiedOffer.pricingBreakdown.singProfitAmount +
+          (hasDistinctVerifiedReturn && verifiedReturnOffer
+            ? verifiedReturnOffer.pricingBreakdown.singProfitAmount
+            : 0)
         : Number(body.singProfitAmount ?? savingsAmount);
       const milesCostTotal = verifiedOffer
-        ? verifiedOffer.pricingBreakdown.totalMilesCostWithTaxes
+        ? verifiedOffer.pricingBreakdown.totalMilesCostWithTaxes +
+          (hasDistinctVerifiedReturn && verifiedReturnOffer
+            ? verifiedReturnOffer.pricingBreakdown.totalMilesCostWithTaxes
+            : 0)
         : Number(body.milesCostTotal ?? Math.max(0, singTotalPrice - singProfitAmount));
+      const verifiedAirlineDirectTotal = verifiedOffer
+        ? verifiedOffer.pricingBreakdown.airlineDirectCashPriceTotal +
+          (hasDistinctVerifiedReturn && verifiedReturnOffer
+            ? verifiedReturnOffer.pricingBreakdown.airlineDirectCashPriceTotal
+            : 0)
+        : 0;
 
       // Recalcula extras de bagagem se informados
       const waysCount = body.returnDate ? 2 : 1;
@@ -1022,7 +1049,7 @@ export async function POST(request: Request) {
         passengersDetails,
         singTotalPrice: totalChargeAmount,
         airlineDirectReferencePrice:
-          verifiedOffer?.pricingBreakdown.airlineDirectCashPriceTotal ||
+          verifiedAirlineDirectTotal ||
           Number(body.airlineDirectReferencePrice) ||
           1590,
         savingsAmount: savingsAmount + couponDiscountAmount,
