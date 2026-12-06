@@ -308,47 +308,96 @@ export async function fetchEconomilhaQuota(
   }
 }
 
-function getLowestFareFromFlight(item: any): {
-  fare: any;
+function computeFareTrueCostBrl(
+  fare: any,
+  mileCostPerThousand: number
+): {
   miles: number;
+  money: number;
+  fees: number;
   taxes: number;
+  fareType: string;
+  trueCostBrl: number;
 } {
-  const faresList: any[] = Array.isArray(item?.fares) ? item.fares : [];
-  const bestFare =
-    faresList.length > 0
-      ? faresList.reduce((min, cur) => {
-          const curMiles = Number(cur?.miles ?? cur?.baseMiles ?? 0);
-          const minMiles = Number(min?.miles ?? min?.baseMiles ?? 0);
-          if (curMiles > 0 && (minMiles === 0 || curMiles < minMiles)) return cur;
-          return min;
-        }, faresList[0])
-      : null;
-
-  const miles = Number(
-    bestFare?.miles ??
-      bestFare?.baseMiles ??
-      item?.milesClubPrice ??
-      item?.basePrice ??
-      item?.miles ??
-      0
-  );
+  const miles = Math.max(0, Number(fare?.miles ?? fare?.baseMiles ?? 0));
+  const money = Math.max(0, Number(fare?.money ?? 0));
+  const fees = Math.max(0, Number(fare?.fees ?? 0));
+  const fareType = String(fare?.fareType || fare?.productClass || "AWARD");
 
   const eurRate = 6.2;
-  let taxes = Number(
-    bestFare?.taxes ?? bestFare?.totalMoney ?? item?.taxes ?? 0
-  );
+  let taxes = Math.max(0, Number(fare?.taxes ?? 0));
   if (
     taxes === 0 &&
-    bestFare?.taxDetails &&
-    bestFare.taxDetails.currency === "EUR"
+    fare?.taxDetails &&
+    fare.taxDetails.currency === "EUR"
   ) {
     const eurSum =
-      Number(bestFare.taxDetails.boardingTaxMoney || 0) +
-      Number(bestFare.taxDetails.airlineTaxMoney || 0);
+      Number(fare.taxDetails.boardingTaxMoney || 0) +
+      Number(fare.taxDetails.airlineTaxMoney || 0);
     taxes = Math.round(eurSum * eurRate);
+  } else if (taxes === 0 && money === 0 && Number(fare?.totalMoney || 0) > 0) {
+    // Em tarifas puramente em milhas (`money === 0`), `totalMoney` representa taxas + encargos
+    taxes = Number(fare.totalMoney);
   }
 
-  return { fare: bestFare, miles, taxes };
+  const trueCostBrl =
+    (miles / 1000) * mileCostPerThousand + money + fees + taxes;
+
+  return { miles, money, fees, taxes, fareType, trueCostBrl };
+}
+
+function getLowestFareFromFlight(
+  item: any,
+  mileCostPerThousand = 20
+): {
+  fare: any;
+  miles: number;
+  money: number;
+  fees: number;
+  taxes: number;
+  fareType: string;
+  trueCostBrl: number;
+} {
+  const faresList: any[] = Array.isArray(item?.fares) ? item.fares : [];
+  if (faresList.length > 0) {
+    let bestComputed = computeFareTrueCostBrl(faresList[0], mileCostPerThousand);
+    let bestFareObj = faresList[0];
+
+    for (let i = 1; i < faresList.length; i++) {
+      const candidate = computeFareTrueCostBrl(faresList[i], mileCostPerThousand);
+      const candHasPrice = candidate.miles > 0 || candidate.money > 0;
+      const bestHasPrice = bestComputed.miles > 0 || bestComputed.money > 0;
+      if (
+        candHasPrice &&
+        (!bestHasPrice || candidate.trueCostBrl < bestComputed.trueCostBrl)
+      ) {
+        bestComputed = candidate;
+        bestFareObj = faresList[i];
+      }
+    }
+
+    return {
+      fare: bestFareObj,
+      ...bestComputed,
+    };
+  }
+
+  const fallbackMiles = Math.max(
+    0,
+    Number(item?.milesClubPrice ?? item?.basePrice ?? item?.miles ?? 0)
+  );
+  const fallbackMoney = Math.max(0, Number(item?.money ?? 0));
+  const fallbackTaxes = Math.max(0, Number(item?.taxes ?? 0));
+  return {
+    fare: null,
+    miles: fallbackMiles,
+    money: fallbackMoney,
+    fees: 0,
+    taxes: fallbackTaxes,
+    fareType: String(item?.fareType || "AWARD"),
+    trueCostBrl:
+      (fallbackMiles / 1000) * mileCostPerThousand + fallbackMoney + fallbackTaxes,
+  };
 }
 
 /**
@@ -510,34 +559,51 @@ export function normalizeEconomilhaResponseToOffers(
 
   if (outboundByProgram.size === 0) return [];
 
-  // Seleciona os TOP 5 voos mais baratos de CADA programa (priorizando menor milhagem e voo direto)
+  // Seleciona os TOP 5 voos mais baratos de CADA programa pelo CUSTO REAL EM R$ (milhas*milheiro + money + taxas)
   const MAX_PER_PROGRAM = 5;
   const balancedFlights: Array<{
     item: any;
-    cheapestReturn: { miles: number; taxes: number; flightCode?: string } | null;
+    cheapestReturn: {
+      miles: number;
+      money: number;
+      fees: number;
+      taxes: number;
+      flightCode?: string;
+    } | null;
     isSingleLegNeedingRoundTripDouble: boolean;
   }> = [];
 
   for (const [prog, outList] of outboundByProgram.entries()) {
+    const progAirline = mapEconomilhaProgramToAirline(prog);
+    const progMileCost = pricingConfig.mileCostPerThousand[progAirline.code] ?? 22.0;
+
     const sortedOut = [...outList].sort((a, b) => {
-      const fa = getLowestFareFromFlight(a);
-      const fb = getLowestFareFromFlight(b);
-      if (fa.miles !== fb.miles) return fa.miles - fb.miles;
+      const fa = getLowestFareFromFlight(a, progMileCost);
+      const fb = getLowestFareFromFlight(b, progMileCost);
+      if (fa.trueCostBrl !== fb.trueCostBrl) return fa.trueCostBrl - fb.trueCostBrl;
       return Number(a.stops ?? 0) - Number(b.stops ?? 0);
     });
 
     const retList = returnByProgram.get(prog) || [];
-    let cheapestReturn: { miles: number; taxes: number; flightCode?: string } | null = null;
+    let cheapestReturn: {
+      miles: number;
+      money: number;
+      fees: number;
+      taxes: number;
+      flightCode?: string;
+    } | null = null;
     if (searchParams.tripType === "ROUND_TRIP" && retList.length > 0) {
       const sortedRet = [...retList].sort((a, b) => {
-        const fa = getLowestFareFromFlight(a);
-        const fb = getLowestFareFromFlight(b);
-        return fa.miles - fb.miles;
+        const fa = getLowestFareFromFlight(a, progMileCost);
+        const fb = getLowestFareFromFlight(b, progMileCost);
+        return fa.trueCostBrl - fb.trueCostBrl;
       });
       const bestRet = sortedRet[0];
-      const bestRetFare = getLowestFareFromFlight(bestRet);
+      const bestRetFare = getLowestFareFromFlight(bestRet, progMileCost);
       cheapestReturn = {
         miles: bestRetFare.miles,
+        money: bestRetFare.money,
+        fees: bestRetFare.fees,
         taxes: bestRetFare.taxes,
         flightCode: bestRet.flightCode || bestRet.flightNumber,
       };
@@ -578,8 +644,10 @@ export function normalizeEconomilhaResponseToOffers(
         "SMILES"
     );
     const airlineInfo = mapEconomilhaProgramToAirline(programRaw);
+    const mileCostPerThousandApplied =
+      pricingConfig.mileCostPerThousand[airlineInfo.code] ?? 22.0;
 
-    const outFareInfo = getLowestFareFromFlight(item);
+    const outFareInfo = getLowestFareFromFlight(item, mileCostPerThousandApplied);
     const bestFare = outFareInfo.fare;
 
     // Soma Ida + Volta real quando ROUND_TRIP com RETURN retornado pela EconoMilha
@@ -591,14 +659,31 @@ export function normalizeEconomilhaResponseToOffers(
         : outFareInfo.miles;
 
     const totalMilesRequired = Math.max(
-      1000,
+      0,
       Math.round(
         combinedMilesPerPax > 0
           ? item.isTotalMiles
             ? combinedMilesPerPax
             : combinedMilesPerPax * equivalentAdultMultiplier
+          : outFareInfo.money > 0
+          ? 0
           : (isInternational ? 52000 : 12500) * equivalentAdultMultiplier
       )
+    );
+
+    // Soma parcela em dinheiro de tarifas híbridas (ex.: Smiles & Money `fare.money` + `fare.fees`)
+    const combinedMoneyAndFeesPerPax =
+      cheapestReturn
+        ? outFareInfo.money +
+          outFareInfo.fees +
+          cheapestReturn.money +
+          cheapestReturn.fees
+        : isSingleLegNeedingRoundTripDouble
+        ? (outFareInfo.money + outFareInfo.fees) * 2
+        : outFareInfo.money + outFareInfo.fees;
+
+    const fareMoneyAndFeesTotal = Math.round(
+      combinedMoneyAndFeesPerPax * equivalentAdultMultiplier
     );
 
     const combinedTaxPerPax =
@@ -617,17 +702,15 @@ export function normalizeEconomilhaResponseToOffers(
           paidSeatsCount
     );
 
-    const mileCostPerThousandApplied =
-      pricingConfig.mileCostPerThousand[airlineInfo.code] ?? 22.0;
+    // Custo real da emissão = (milhas * milheiro) + parcela em dinheiro (ex.: Smiles & Money) + taxas
     const milesMonetaryCost = Math.round(
-      (totalMilesRequired / 1000) * mileCostPerThousandApplied
+      (totalMilesRequired / 1000) * mileCostPerThousandApplied +
+        fareMoneyAndFeesTotal
     );
     const totalMilesCostWithTaxes = milesMonetaryCost + boardingTaxesTotal;
 
     const rawCashPrice = Number(
-      bestFare?.money && Number(bestFare.money) > totalMilesCostWithTaxes
-        ? bestFare.money
-        : item.cashPrice || item.airlineCashPrice || 0
+      item.cashPrice || item.airlineCashPrice || 0
     );
     // Caso não venha valor em dinheiro neste payload, estima referência inicial
     // (será substituída pelo preço REAL do tarifado da APIVIAGENS no modo Híbrido!)
@@ -1201,19 +1284,38 @@ export async function searchFlightsOnEconomilha(params: {
 
             metrics.quotaExceeded = false;
             const json = await res.json();
+            const rawReturnedFlights: any[] = Array.isArray(json?.results?.[0]?.flights)
+              ? json.results[0].flights
+              : [];
+            const sampleFlights = rawReturnedFlights.slice(0, 6).map((fl: any) => ({
+              flightCode: fl.flightCode,
+              direction: fl.direction,
+              departureDate: fl.departureDate,
+              stops: fl.stops,
+              fares: Array.isArray(fl.fares)
+                ? fl.fares.map((f: any) => ({
+                    fareType: f.fareType,
+                    miles: f.miles,
+                    money: f.money,
+                    taxes: f.taxes,
+                    fees: f.fees,
+                    totalMoney: f.totalMoney,
+                  }))
+                : [],
+            }));
+
             await logExternalApiTestToSupabase({
               providerName: `ECONOMILHA_LIVE_${program}`,
               endpoint: ECONOMILHA_SEARCH_PATH,
               requestPayload: body,
               responsePayload: {
                 summary: json?.summary,
-                flightsCount: Array.isArray(json?.results?.[0]?.flights)
-                  ? json.results[0].flights.length
-                  : 0,
+                flightsCount: rawReturnedFlights.length,
+                sampleFlights,
               },
               httpStatus: res.status,
               latencyMs: Date.now() - startMs,
-              notes: `Busca Live EconoMilha ${program} (${orig.iata}->${dest.iata})`,
+              notes: `Busca Live EconoMilha ${program} (${orig.iata}->${dest.iata}) • ${rawReturnedFlights.length} voos`,
             });
 
             return json;

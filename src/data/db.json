@@ -95,6 +95,22 @@
   ],
   "searchHistory": [
     {
+      "id": "sch-1796590208684",
+      "userId": "usr-donaldson-admin",
+      "userEmail": "donaldson.nunes@gmail.com",
+      "origin": "FLN",
+      "destination": "CNF",
+      "departureDate": "2027-02-17",
+      "returnDate": "2027-02-22",
+      "tripType": "ROUND_TRIP",
+      "adults": 1,
+      "childrenAges": [],
+      "cabinClass": "ECONOMY",
+      "lowestSingPrice": 421,
+      "lowestAirlineDirectPrice": 682,
+      "createdAt": "2026-12-06T20:50:08.684Z"
+    },
+    {
       "id": "sch-1796588942184",
       "userId": "usr-donaldson-admin",
       "userEmail": "donaldson.nunes@gmail.com",
@@ -108,7 +124,7 @@
       "cabinClass": "ECONOMY",
       "lowestSingPrice": 319,
       "lowestAirlineDirectPrice": 367,
-      "createdAt": "2026-12-06T20:29:02.184Z"
+      "createdAt": "2026-12-06T20:29:02.184+00:00"
     },
     {
       "id": "sch-1794759616502",
@@ -601,24 +617,6 @@
       "lowestSingPrice": 1550,
       "lowestAirlineDirectPrice": 1878,
       "createdAt": "2026-11-15T10:40:56.544+00:00"
-    },
-    {
-      "id": "sch-1794731846733",
-      "userId": "usr-donaldson-admin",
-      "userEmail": "donaldson.nunes@gmail.com",
-      "origin": "BSB",
-      "destination": "GIG",
-      "departureDate": "2026-12-09",
-      "returnDate": "2026-12-15",
-      "tripType": "ROUND_TRIP",
-      "adults": 2,
-      "childrenAges": [
-        8
-      ],
-      "cabinClass": "ECONOMY",
-      "lowestSingPrice": 1550,
-      "lowestAirlineDirectPrice": 1878,
-      "createdAt": "2026-11-15T08:37:26.733+00:00"
     }
   ],
   "orders": [

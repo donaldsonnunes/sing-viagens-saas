@@ -30,14 +30,16 @@ export function AdminV3ModulesPanel() {
 
   const [groupQuotes, setGroupQuotes] = useState<any[]>([]);
   const [learnedRoutes, setLearnedRoutes] = useState<any[]>([]);
+  const [quoteAudits, setQuoteAudits] = useState<any[]>([]);
 
   const loadAll = async () => {
     try {
-      const [ecoRes, cpnRes, portalRes, intelRes] = await Promise.all([
+      const [ecoRes, cpnRes, portalRes, intelRes, auditRes] = await Promise.all([
         fetch("/api/economilha/status", { cache: "no-store" }),
         fetch("/api/coupons", { cache: "no-store" }),
         fetch("/api/portal", { cache: "no-store" }),
         fetch("/api/intelligence/routes", { cache: "no-store" }),
+        fetch("/api/admin/quote-audit", { cache: "no-store" }),
       ]);
       if (ecoRes.ok) setEcoStatus(await ecoRes.json());
       if (cpnRes.ok) {
@@ -51,6 +53,10 @@ export function AdminV3ModulesPanel() {
       if (intelRes.ok) {
         const ri = await intelRes.json();
         if (Array.isArray(ri.routes)) setLearnedRoutes(ri.routes);
+      }
+      if (auditRes.ok) {
+        const qa = await auditRes.json();
+        if (Array.isArray(qa.audits)) setQuoteAudits(qa.audits);
       }
     } catch {
       // ignore network error
@@ -528,6 +534,102 @@ export function AdminV3ModulesPanel() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+      </div>
+
+      {/* 9. Auditoria de Cotações & Margem Real das APIs (APIVIAGENS + EconoMilha) */}
+      <div className="rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-[#BD9472]" />
+            <div>
+              <h2 className="font-display text-lg font-extrabold text-[#09090B]">
+                9. Auditoria de Cotações & Margem Real das APIs
+              </h2>
+              <p className="text-xs text-zinc-500">
+                Detalhamento gravado no Supabase de cada busca real: milhas, custo total (milhas + money + taxas), preço na Cia, lucro Sing e preço final.
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-[#172C3B] text-[#BD9472] font-mono text-xs font-bold">
+            {quoteAudits.length} auditoria(s)
+          </span>
+        </div>
+
+        {quoteAudits.length === 0 ? (
+          <div className="p-6 rounded-xl bg-zinc-50 border border-dashed border-zinc-300 text-center text-xs text-zinc-500">
+            Nenhuma auditoria detalhada registrada ainda. Faça uma pesquisa real em <code>/pesquisa</code> para ver a composição completa de custos e margem aqui.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {quoteAudits.slice(0, 4).map((audit) => {
+              const req = audit.request_payload || {};
+              const offers = Array.isArray(audit.response_payload?.offers)
+                ? audit.response_payload.offers
+                : [];
+              return (
+                <div
+                  key={audit.id}
+                  className="rounded-xl border border-zinc-200 overflow-hidden"
+                >
+                  <div className="bg-zinc-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-b border-zinc-200">
+                    <span className="font-mono font-extrabold text-[#172C3B]">
+                      {req.origin} → {req.destination} ({req.departureDate}
+                      {req.returnDate ? ` a ${req.returnDate}` : ""}) • Margem{" "}
+                      {req.profitSharePercent ?? 50}%
+                    </span>
+                    <span className="text-[11px] text-zinc-500 font-mono">
+                      {new Date(audit.created_at).toLocaleString("pt-BR")}
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[11px] text-left">
+                      <thead className="bg-zinc-100/70 text-zinc-500 font-mono uppercase">
+                        <tr>
+                          <th className="px-3 py-2">Fonte</th>
+                          <th className="px-3 py-2">Cia / Voo</th>
+                          <th className="px-3 py-2">Milhas (Milheiro)</th>
+                          <th className="px-3 py-2">Custo Total</th>
+                          <th className="px-3 py-2">Cia (R$)</th>
+                          <th className="px-3 py-2">Lucro Sing</th>
+                          <th className="px-3 py-2">Venda Sing</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-100 font-mono">
+                        {offers.map((o: any, i: number) => (
+                          <tr key={i} className="hover:bg-zinc-50">
+                            <td className="px-3 py-2 font-bold">
+                              {o.sourceGateway}
+                            </td>
+                            <td className="px-3 py-2">
+                              {o.airline} {o.flightNumber}
+                            </td>
+                            <td className="px-3 py-2">
+                              {Number(o.totalMilesRequired || 0).toLocaleString("pt-BR")} (R${" "}
+                              {o.mileCostPerThousand})
+                            </td>
+                            <td className="px-3 py-2 text-zinc-700">
+                              R$ {Number(o.totalCostWithTaxes || 0).toLocaleString("pt-BR")}
+                            </td>
+                            <td className="px-3 py-2 text-zinc-500 line-through">
+                              R$ {Number(o.airlineDirectCashPrice || 0).toLocaleString("pt-BR")}
+                            </td>
+                            <td className="px-3 py-2 font-extrabold text-emerald-700">
+                              R$ {Number(o.singProfitAmount || 0).toLocaleString("pt-BR")} (
+                              {o.profitSharePercent}%)
+                            </td>
+                            <td className="px-3 py-2 font-extrabold text-[#172C3B]">
+                              R$ {Number(o.singFinalSalePrice || 0).toLocaleString("pt-BR")}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

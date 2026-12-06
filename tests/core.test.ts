@@ -456,3 +456,81 @@ test("Calendário Mensal: extrai janela de 7 dias próximos e top 3 datas mais b
   assert.equal(cheapestMonthDays[0].date, "2026-12-03");
   assert.equal(cheapestMonthDays[0].estimatedLowestSingBRL, 410);
 });
+
+test("EconoMilha Smiles & Money: soma fare.money no custo real e escolhe menor custo total em R$", () => {
+  const pricing = {
+    ...DEFAULT_DB.pricingConfig,
+    mileCostPerThousand: { ...DEFAULT_DB.pricingConfig.mileCostPerThousand, GOL: 17 },
+    profitShareOnSavingsPercent: 50,
+  };
+
+  // Voo 1 tem SMILES (18.000 mi + R$ 0 = R$ 306 + 55 = R$ 361) e SMILES_AND_MONEY (2.600 mi + R$ 290 = R$ 334 + 55 = R$ 389)
+  // Deve escolher SMILES (R$ 361) e NÃO SMILES_AND_MONEY!
+  // Voo 2 só tem SMILES_AND_MONEY (2.600 mi + R$ 290 + 55 taxas = R$ 389) — deve somar os R$ 290!
+  const offers = normalizeEconomilhaResponseToOffers(
+    {
+      results: [
+        {
+          airline: "SMILES",
+          success: true,
+          flights: [
+            {
+              id: "g3-1",
+              airlineLoyalty: "SMILES",
+              origin: "FLN",
+              destination: "CNF",
+              departureDate: "2027-02-17T09:50:00",
+              arrivalDate: "2027-02-17T13:50:00",
+              direction: "OUTBOUND",
+              stops: 1,
+              durationMinutes: 240,
+              flightCode: "G31311",
+              fares: [
+                { fareType: "SMILES", miles: 18000, money: 0, taxes: 55, fees: 0 },
+                { fareType: "SMILES_AND_MONEY", miles: 2600, money: 290, taxes: 55, fees: 0 },
+              ],
+              legs: [],
+            },
+            {
+              id: "g3-2",
+              airlineLoyalty: "SMILES",
+              origin: "FLN",
+              destination: "CNF",
+              departureDate: "2027-02-17T14:00:00",
+              arrivalDate: "2027-02-17T18:00:00",
+              direction: "OUTBOUND",
+              stops: 1,
+              durationMinutes: 240,
+              flightCode: "G31312",
+              fares: [
+                { fareType: "SMILES_AND_MONEY", miles: 2600, money: 290, taxes: 55, fees: 0 },
+              ],
+              legs: [],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      origin: "FLN",
+      destination: "CNF",
+      departureDate: "2027-02-17",
+      tripType: "ONE_WAY",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    pricing,
+    "ECONOMILHA_LIVE"
+  );
+
+  assert.equal(offers.length, 2);
+  // Voo 1 (mais barato) escolheu SMILES: 18k * 17 = 306 + 55 = R$ 361
+  assert.equal(offers[0].flightNumber, "G31311");
+  assert.equal(offers[0].pricingBreakdown.totalMilesRequired, 18000);
+  assert.equal(offers[0].pricingBreakdown.totalMilesCostWithTaxes, 361);
+
+  // Voo 2 somou os R$ 290 do Smiles & Money: 2.6k * 17 = 44.2 + 290 = 334 + 55 = R$ 389
+  assert.equal(offers[1].flightNumber, "G31312");
+  assert.equal(offers[1].pricingBreakdown.totalMilesCostWithTaxes, 389);
+});

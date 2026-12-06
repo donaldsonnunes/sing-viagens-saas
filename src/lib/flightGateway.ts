@@ -1,4 +1,10 @@
-import type { AirlineKey, PricingRuleConfig } from "@/lib/db";
+import {
+  type AirlineKey,
+  type PricingRuleConfig,
+  SUPABASE_SERVER_KEY,
+  SUPABASE_URL,
+  logExternalApiTestToSupabase,
+} from "@/lib/db";
 import type { FlightOfferResult, FlightSearchParams } from "@/lib/flightEngine";
 import {
   type ApiViagensOptimizationTelemetry,
@@ -243,6 +249,98 @@ export async function searchFlightsUnifiedGateway(params: {
   );
 
   registerOffersForCheckoutVerification(mergedOffers);
+
+  // Grava auditoria detalhada das cotações + margens reais no Supabase (e inventário EconoMilha)
+  if (mergedOffers.length > 0 && params.allowLiveCreditSpend) {
+    const auditOffers = mergedOffers.slice(0, 8).map((o) => ({
+      sourceGateway: o.sourceGateway || "APIVIAGENS",
+      airline: o.operatingAirlineCode,
+      flightNumber: o.flightNumber,
+      returnFlightNumber: o.returnFlightNumber || null,
+      loyaltyProgram: o.loyaltyProgram || o.operatingAirlineCode.toLowerCase(),
+      stops: o.stops,
+      totalMilesRequired: o.pricingBreakdown.totalMilesRequired,
+      mileCostPerThousand: o.pricingBreakdown.mileCostPerThousandApplied,
+      milesAndMoneyCost: o.pricingBreakdown.milesMonetaryCost,
+      boardingTaxesTotal: o.pricingBreakdown.boardingTaxesTotal,
+      totalCostWithTaxes: o.pricingBreakdown.totalMilesCostWithTaxes,
+      airlineDirectCashPrice: o.pricingBreakdown.airlineDirectCashPriceTotal,
+      grossSpread: o.pricingBreakdown.grossSpreadDifference,
+      profitSharePercent: o.pricingBreakdown.profitSharePercentApplied,
+      singProfitAmount: o.pricingBreakdown.singProfitAmount,
+      singFinalSalePrice: o.pricingBreakdown.singFinalSalePriceTotal,
+      customerSavings: o.bestSavingsVsOperatingAirline,
+    }));
+
+    void logExternalApiTestToSupabase({
+      providerName: "QUOTE_AUDIT_SUMMARY",
+      endpoint: "/api/flights/search",
+      requestPayload: {
+        origin: params.searchParams.origin,
+        destination: params.searchParams.destination,
+        departureDate: params.searchParams.departureDate,
+        returnDate: params.searchParams.returnDate || null,
+        tripType: params.searchParams.tripType,
+        adults: params.searchParams.adults,
+        providerMode,
+        profitSharePercent: params.pricingConfig.profitShareOnSavingsPercent,
+      },
+      responsePayload: {
+        offersCount: mergedOffers.length,
+        apiViagensCount: apiOffers.length,
+        economilhaCount: ecoOffers.length,
+        offers: auditOffers,
+      },
+      httpStatus: 200,
+      notes: `Auditoria ${params.searchParams.origin}->${params.searchParams.destination} (${params.searchParams.departureDate}) • Margem ${params.pricingConfig.profitShareOnSavingsPercent}% • Menor Sing R$ ${mergedOffers[0].pricingBreakdown.singFinalSalePriceTotal} (Lucro R$ ${mergedOffers[0].pricingBreakdown.singProfitAmount})`,
+    });
+
+    if (ecoOffers.length > 0 && economilhaRes?.mode === "ECONOMILHA_LIVE") {
+      const orig = params.searchParams.origin.trim().toUpperCase();
+      const dest = params.searchParams.destination.trim().toUpperCase();
+      const cabin = (params.searchParams.cabinClass || "ECONOMY").toUpperCase();
+      const nowIso = new Date().toISOString();
+      const ecoRow = {
+        id: `leg_${orig}_${dest}_${params.searchParams.departureDate}_economilha_${cabin}`,
+        origin: orig,
+        destination: dest,
+        flight_date: params.searchParams.departureDate,
+        year_month: params.searchParams.departureDate.slice(0, 7),
+        provider: "economilha",
+        cabin_class: cabin,
+        lowest_miles: Math.min(
+          ...ecoOffers.map((o) => o.pricingBreakdown.totalMilesRequired)
+        ),
+        lowest_tax_brl: Math.min(
+          ...ecoOffers.map((o) => o.pricingBreakdown.boardingTaxesTotal)
+        ),
+        lowest_cash_brl: Math.min(
+          ...ecoOffers.map((o) => o.pricingBreakdown.airlineDirectCashPriceTotal)
+        ),
+        lowest_sing_brl: Math.min(
+          ...ecoOffers.map((o) => o.pricingBreakdown.singFinalSalePriceTotal)
+        ),
+        flights_count: ecoOffers.length,
+        path_airports: [orig, dest],
+        offers_payload: ecoOffers,
+        source_type: "ECONOMILHA_LIVE",
+        fetched_at: nowIso,
+        offer_expires_at: new Date(Date.now() + 50 * 60 * 1000).toISOString(),
+        cache_expires_at: new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString(),
+      };
+
+      void fetch(`${SUPABASE_URL}/rest/v1/flight_leg_inventory?on_conflict=id`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_SERVER_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVER_KEY}`,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify([ecoRow]),
+      }).catch(() => {});
+    }
+  }
 
   const defaultTelemetry: ApiViagensOptimizationTelemetry =
     apiViagensRes?.telemetry || {
