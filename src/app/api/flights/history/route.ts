@@ -1,16 +1,21 @@
 import { NextResponse } from "next/server";
 import { fetchDatabaseFromSupabase } from "@/lib/db";
 import { fetchRoutePriceHistoryFromEconomilha } from "@/lib/economilhaService";
+import { getSessionFromRequest } from "@/lib/authSession";
 
 /**
- * GET /api/flights/history?origin=GRU&destination=LIS&cabinClass=ECONOMY
- * Consulta o histórico de preços da rota via EconoMilha API (menor preço, média e tendência).
+ * GET /api/flights/history?origin=GRU&destination=LIS&cabinClass=ECONOMY&lookbackDays=30&month=2027-03
+ * Consulta o histórico de preços da rota (preço de referência, datas mais baratas e ranking por Cia)
+ * sem consumir créditos de busca em tempo real.
  */
 export async function GET(request: Request) {
   try {
+    const session = getSessionFromRequest(request);
+    const isAdmin = session?.role === "ADMIN";
+
     const { searchParams } = new URL(request.url);
     const origin = (searchParams.get("origin") || "GRU").trim().toUpperCase();
-    const destination = (searchParams.get("destination") || "GIG")
+    const destination = (searchParams.get("destination") || "LIS")
       .trim()
       .toUpperCase();
     const cabinClassParam = (searchParams.get("cabinClass") || "ECONOMY").toUpperCase();
@@ -18,7 +23,13 @@ export async function GET(request: Request) {
       cabinClassParam === "BUSINESS" || cabinClassParam === "PREMIUM_ECONOMY"
         ? cabinClassParam
         : "ECONOMY";
+    const lookbackDays = Math.max(
+      1,
+      Math.min(30, Number(searchParams.get("lookbackDays") || 30))
+    );
+    const targetMonth = (searchParams.get("month") || "").trim();
     const allowLiveApi = searchParams.get("live") !== "false";
+    const forceRefresh = searchParams.get("refresh") === "true";
 
     const db = await fetchDatabaseFromSupabase();
     const history = await fetchRoutePriceHistoryFromEconomilha({
@@ -27,11 +38,24 @@ export async function GET(request: Request) {
       cabinClass,
       pricingConfig: db.pricingConfig,
       allowLiveApi,
+      lookbackDays,
+      targetMonth: /^\d{4}-\d{2}$/.test(targetMonth) ? targetMonth : undefined,
+      forceRefresh,
     });
+
+    // Para usuários comuns, não expõe nomes técnicos de fornecedor externo
+    const publicHistory = isAdmin
+      ? history
+      : {
+          ...history,
+          source: history.source === "ECONOMILHA_LIVE" ? "LIVE" : "ESTIMATED",
+          accessStatus: undefined,
+        };
 
     return NextResponse.json({
       success: true,
-      history,
+      history: publicHistory,
+      isLiveData: history.source === "ECONOMILHA_LIVE",
     });
   } catch (err: any) {
     console.error("Error in GET /api/flights/history:", err);

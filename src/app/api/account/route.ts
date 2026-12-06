@@ -187,11 +187,19 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2. Cadastro de Nova Conta por E-mail e Senha (com Confirmação de E-mail + Replicação para Passageiro Frequente)
+    // 2. Cadastro de Nova Conta por E-mail e Senha (qualquer provedor — ativação imediata + Passageiro Frequente)
     if (body.action === "REGISTER") {
       const normalizedEmail = (body.email || "").trim().toLowerCase();
-      if (!normalizedEmail) {
+      if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
         return NextResponse.json({ error: "Informe um e-mail válido." }, { status: 400 });
+      }
+
+      const rawPassword = String(body.password || "");
+      if (rawPassword.length < 6) {
+        return NextResponse.json(
+          { error: "A senha deve ter pelo menos 6 caracteres." },
+          { status: 400 }
+        );
       }
 
       const fullParts = String(body.name || "")
@@ -242,65 +250,13 @@ export async function POST(request: Request) {
       const role = isSuperAdminEmail(normalizedEmail) ? "ADMIN" : "CUSTOMER";
 
       if (existing) {
-        if (existing.emailVerified === false && !isSuperAdminEmail(normalizedEmail)) {
-          return NextResponse.json({
-            requiresEmailConfirmation: true,
-            email: existing.email,
-            ...(process.env.NODE_ENV !== "production"
-              ? { verificationCodeHint: existing.verificationCode || "" }
-              : {}),
-            message:
-              "Este e-mail já iniciou o cadastro e aguarda confirmação. Verifique seu e-mail ou digite o código de 6 dígitos.",
-          });
-        }
-
         return NextResponse.json(
           { error: "Este e-mail já está cadastrado. Use a aba Entrar (Login)." },
           { status: 400 }
         );
       }
 
-      const verificationCode = String(Math.floor(100000 + Math.random() * 900000));
-      const originUrl =
-        request.headers.get("origin") || "https://www.singviagens.com.br";
-      const redirectConfirmUrl = `${originUrl}/conta?confirm_email=${encodeURIComponent(
-        normalizedEmail
-      )}&code=${verificationCode}`;
-
-      // Dispara o e-mail real de confirmação via Supabase Auth (/auth/v1/signup)
-      let emailDispatched = false;
-      try {
-        const supaSignupRes = await fetch(
-          `${SUPABASE_URL}/auth/v1/signup?redirect_to=${encodeURIComponent(
-            redirectConfirmUrl
-          )}`,
-          {
-            method: "POST",
-            headers: {
-              apikey: SUPABASE_KEY,
-              Authorization: `Bearer ${SUPABASE_KEY}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              email: normalizedEmail,
-              password:
-                String(body.password || "").length >= 6
-                  ? body.password
-                  : `${body.password || "123456"}_sing`,
-              data: {
-                full_name: fullName,
-                first_name: firstName,
-                last_name: lastName,
-                verification_code: verificationCode,
-              },
-            }),
-          }
-        );
-        emailDispatched = supaSignupRes.ok;
-      } catch (e) {
-        console.warn("Aviso no disparo Supabase Auth signup email:", e);
-      }
-
+      const nowIso = new Date().toISOString();
       const newUser = {
         id: `usr-${Date.now()}`,
         name: fullName || "Viajante Sing",
@@ -311,13 +267,14 @@ export async function POST(request: Request) {
         passport,
         passportExpiry: passport ? passportExpiry : "",
         email: normalizedEmail,
-        passwordHash: hashPassword(String(body.password || "123456")),
+        passwordHash: hashPassword(rawPassword),
         phone: phone || "",
         role: role as "CUSTOMER" | "ADMIN",
         authProvider: "EMAIL" as const,
-        emailVerified: false,
-        verificationCode,
-        createdAt: new Date().toISOString(),
+        emailVerified: true,
+        verificationCode: "",
+        verifiedAt: nowIso,
+        createdAt: nowIso,
       };
       db.users.push(newUser);
       await insertUserToSupabase(newUser);
@@ -338,14 +295,30 @@ export async function POST(request: Request) {
       });
 
       writeDb(db);
-      return NextResponse.json({
-        requiresEmailConfirmation: true,
-        email: normalizedEmail,
-        emailDispatched,
-        ...(process.env.NODE_ENV !== "production" && !emailDispatched
-          ? { verificationCodeHint: verificationCode }
-          : {}),
-        message: `Enviamos um e-mail de confirmação para ${normalizedEmail}. Clique no link enviado ao seu e-mail ou informe o código de confirmação de 6 dígitos para validar e ativar sua conta.`,
+
+      const res = NextResponse.json({
+        user: {
+          id: newUser.id,
+          name: newUser.name,
+          firstName: newUser.firstName,
+          lastName: newUser.lastName,
+          birthDate: newUser.birthDate,
+          cpf: newUser.cpf,
+          passport: newUser.passport,
+          passportExpiry: newUser.passportExpiry,
+          email: newUser.email,
+          phone: newUser.phone,
+          role: newUser.role,
+          emailVerified: true,
+          authProvider: "EMAIL",
+        },
+        message: "Conta criada com sucesso! Bem-vindo à Sing Viagens.",
+      });
+      return attachSessionCookie(res, {
+        userId: newUser.id,
+        email: newUser.email,
+        name: newUser.name,
+        role: newUser.role,
       });
     }
 

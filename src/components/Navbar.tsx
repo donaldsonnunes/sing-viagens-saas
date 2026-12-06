@@ -148,6 +148,7 @@ export function Navbar() {
 
   const navLinks = [
     { href: "/", label: "Início" },
+    { href: "/radar", label: "Melhores Datas" },
     { href: "/servicos", label: "Shows & Destinos" },
     { href: "/sobre", label: "Sobre a Sing" },
     { href: "/faq", label: "Dúvidas" },

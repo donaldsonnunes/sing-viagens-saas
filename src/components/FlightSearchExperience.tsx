@@ -1019,24 +1019,45 @@ export function FlightSearchExperience({
                   As buscas em tempo real nas companhias aéreas estão disponíveis exclusivamente para clientes autenticados. Seu trecho ({originIata || "Origem"} → {destinationIata || "Destino"}) ficará salvo para continuar logo após o login.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const qs = new URLSearchParams();
-                  if (originIata) qs.set("origin", originIata);
-                  if (destinationIata) qs.set("destination", destinationIata);
-                  if (departureDate) qs.set("departureDate", departureDate);
-                  if (tripType === "ROUND_TRIP" && returnDate) {
-                    qs.set("returnDate", returnDate);
-                  }
-                  const returnPath = `/pesquisa${qs.toString() ? `?${qs.toString()}` : ""}`;
-                  router.push(`/conta?redirect=${encodeURIComponent(returnPath)}`);
-                }}
-                className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#BD9472] text-[#09090B] font-extrabold text-xs hover:bg-[#D4AF8E] transition shadow-md"
-              >
-                <span>Acessar Página de Autenticação</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const qs = new URLSearchParams();
+                    if (originIata) qs.set("origin", originIata);
+                    if (destinationIata) qs.set("destination", destinationIata);
+                    if (departureDate) qs.set("departureDate", departureDate);
+                    if (tripType === "ROUND_TRIP" && returnDate) {
+                      qs.set("returnDate", returnDate);
+                    }
+                    const returnPath = `/pesquisa${qs.toString() ? `?${qs.toString()}` : ""}`;
+                    router.push(`/conta?redirect=${encodeURIComponent(returnPath)}`);
+                  }}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs transition"
+                >
+                  <span>Entrar na Minha Conta</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const qs = new URLSearchParams();
+                    if (originIata) qs.set("origin", originIata);
+                    if (destinationIata) qs.set("destination", destinationIata);
+                    if (departureDate) qs.set("departureDate", departureDate);
+                    if (tripType === "ROUND_TRIP" && returnDate) {
+                      qs.set("returnDate", returnDate);
+                    }
+                    const returnPath = `/pesquisa${qs.toString() ? `?${qs.toString()}` : ""}`;
+                    router.push(
+                      `/conta?mode=register&redirect=${encodeURIComponent(returnPath)}`
+                    );
+                  }}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#BD9472] text-[#09090B] font-extrabold text-xs hover:bg-[#D4AF8E] transition shadow-md"
+                >
+                  <span>Criar Conta Gratuita</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           )}
         </div>

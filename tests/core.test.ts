@@ -20,6 +20,7 @@ import {
   mapEconomilhaProgramToAirline,
   normalizeEconomilhaResponseToOffers,
   normalizeEconomilhaResponseToSplitOffers,
+  parseEconomilhaHistoryPayloadToSummary,
   repriceOfferWithRealAirlineCash,
 } from "@/lib/economilhaService";
 import { slugifyShowTitle } from "@/lib/showsHelper";
@@ -732,4 +733,82 @@ test("Disponibilidade de assentos: filtra trechos sem vagas suficientes para o g
   const for4Seats = filterOffersBySeatAvailability(split.outboundOffers, 4);
   assert.equal(for4Seats.length, 1);
   assert.equal(for4Seats[0].flightNumber, "LA3003");
+});
+
+test("Histórico de Voos (/radar): agrupa datas mais baratas, filtra por mês e ranqueia por Companhia", () => {
+  const pricing = {
+    ...DEFAULT_DB.pricingConfig,
+    mileCostPerThousand: {
+      ...DEFAULT_DB.pricingConfig.mileCostPerThousand,
+      GOL: 17,
+      LATAM: 24,
+    },
+  };
+
+  const parsed = parseEconomilhaHistoryPayloadToSummary(
+    {
+      total: 3,
+      lookbackDays: 30,
+      flights: [
+        {
+          id: "h1",
+          airlineLoyalty: "SMILES_GOL",
+          departureDate: "2027-03-10T10:30:00",
+          flightCode: "G3-8001",
+          basePrice: 45000,
+          milesClubPrice: 38000,
+          availableSeats: 3,
+          createdAt: "2026-12-05T14:22:00Z",
+          fares: [{ miles: 38000, money: 0, taxes: 195, fees: 0 }],
+          legs: [{ airlineCode: "G3" }],
+        },
+        {
+          id: "h2",
+          airlineLoyalty: "LATAM",
+          departureDate: "2027-03-10T22:00:00",
+          flightCode: "LA8100",
+          basePrice: 35000,
+          milesClubPrice: 35000,
+          availableSeats: 5,
+          createdAt: "2026-12-06T10:00:00Z",
+          fares: [{ miles: 35000, money: 0, taxes: 195, fees: 0 }],
+          legs: [{ airlineCode: "LA" }],
+        },
+        {
+          id: "h3",
+          airlineLoyalty: "SMILES_GOL",
+          departureDate: "2027-04-12T08:15:00",
+          flightCode: "G3-8002",
+          basePrice: 30000,
+          milesClubPrice: 30000,
+          availableSeats: 4,
+          createdAt: "2026-12-06T12:00:00Z",
+          fares: [{ miles: 30000, money: 0, taxes: 195, fees: 0 }],
+          legs: [{ airlineCode: "G3" }],
+        },
+      ],
+    },
+    {
+      origin: "GRU",
+      destination: "MIA",
+      cabinType: "ECONOMY",
+      lookbackDays: 30,
+      isInternational: true,
+      pricingConfig: pricing,
+    }
+  );
+
+  assert.ok(parsed);
+  assert.equal(parsed.totalSamples, 3);
+  assert.deepEqual(parsed.availableMonths, ["2027-03", "2027-04"]);
+  // 2 datas únicas: 2027-03-10 (menor foi GOL 38k*17+195 = 841 vs LATAM 35k*24+195 = 1035) e 2027-04-12 (30k*17+195 = 705)
+  assert.equal(parsed.cheapestByDate.length, 2);
+  assert.equal(parsed.cheapestByDate[0].departureDate, "2027-03-10");
+  assert.equal(parsed.cheapestByDate[0].airlineCode, "GOL");
+  assert.equal(parsed.cheapestByDate[0].estimatedBrl, 841);
+  assert.equal(parsed.cheapestByDate[1].departureDate, "2027-04-12");
+  assert.equal(parsed.cheapestByDate[1].estimatedBrl, 705);
+  assert.equal(parsed.cheapestByDate[1].isCheapestOverall, true);
+  assert.equal(parsed.byAirline[0].airlineCode, "GOL");
+  assert.equal(parsed.byAirline[1].airlineCode, "LATAM");
 });

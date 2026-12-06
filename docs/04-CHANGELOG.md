@@ -14,7 +14,12 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 - **Disponibilidade de Assentos & Isolamento por Passageiros (`src/lib/flightEngine.ts`, `src/lib/economilhaService.ts`, `src/lib/apiViagensService.ts`, `src/lib/flightGateway.ts`)**:
   - Leitura de `availableSeats` (EconoMilha) e `available_seats`/`seats_available`/`seats` (APIVIAGENS), descartando trechos com menos vagas do que `adultos + crianças` (bebês de colo 0–1 ano não ocupam assento).
   - Interseção persistente no Supabase (`flight_leg_inventory`) agora valida composição exata de passageiros (`ADT/CHD/INF`) e grava o trecho de volta separadamente.
-  - Selo visual **"Restam X assentos nesta tarifa"** quando a Cia reporta até 5 vagas; cobertura ampliada para **14 testes unitários** em `tests/core.test.ts`.
+  - Selo visual **"Restam X assentos nesta tarifa"** quando a Cia reporta até 5 vagas; cobertura ampliada para **15 testes unitários** em `tests/core.test.ts`.
+- **Nova Página Radar de Preços & Melhores Datas (`/radar`) + Consumo Real no Admin (`src/app/radar/page.tsx`, `src/components/PriceRadarExperience.tsx`, `src/app/api/flights/history/route.ts`, `src/components/AdminV3ModulesPanel.tsx`)**:
+  - Página dedicada `/radar` (acessível no menu como **"Melhores Datas"**) integrada ao contrato oficial `GET /intelligence/flights/history` (suportando chave dedicada `ECONOMILHA_HISTORY_API_KEY` ou a mesma `ECONOMILHA_API_KEY`), com preço de referência por trecho/passageiro, avaliador "Vale a pena emitir agora?", Top 5 datas mais baratas com filtro por mês, ranking por companhia e evolução mensal — sem expor nomes de fornecedores externos ao cliente final.
+  - Seção 5 do `/admin` atualizada para exibir **Créditos Consumidos (Real)** e **Consumo real por companhia** (`usageByCompany`) vindos diretamente de `GET /quota`.
+- **Cadastro Manual Prioritário com Qualquer E-mail (`src/app/conta/page.tsx`, `src/app/api/account/route.ts`, `src/components/FlightSearchExperience.tsx`)**:
+  - Formulário de login e criação de conta por e-mail/senha + dados pessoais (Nome, Sobrenome, Data de Nascimento, CPF com máscara, Celular, Senha + Confirmar Senha e Passaporte opcional) movido para destaque principal em `/conta`, aceitando qualquer provedor de e-mail (`Outlook`, `Hotmail`, `UOL`, `Yahoo`, corporativo, `Gmail`) com ativação e sessão `HttpOnly` imediatas; Google e ID Apple mantidos como opção secundária sem dados pré-preenchidos, e atalhos com senha de teste removidos da tela pública.
 
 ---
 

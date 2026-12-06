@@ -75,6 +75,7 @@ export default function ContaPage() {
   const [authMode, setAuthMode] = useState<"LOGIN" | "REGISTER">("LOGIN");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [regFirstName, setRegFirstName] = useState("");
   const [regLastName, setRegLastName] = useState("");
   const [regBirthDate, setRegBirthDate] = useState("");
@@ -98,14 +99,14 @@ export default function ContaPage() {
   const [socialModalProvider, setSocialModalProvider] = useState<
     "GOOGLE" | "APPLE" | null
   >(null);
-  const [socialEmail, setSocialEmail] = useState("donaldson.nunes@gmail.com");
-  const [socialFirstName, setSocialFirstName] = useState("Donaldson");
-  const [socialLastName, setSocialLastName] = useState("Nunes");
-  const [socialBirthDate, setSocialBirthDate] = useState("1985-04-12");
-  const [socialCpf, setSocialCpf] = useState("284.910.378-02");
-  const [socialPhone, setSocialPhone] = useState("(11) 99999-0000");
-  const [socialPassport, setSocialPassport] = useState("FP892341");
-  const [socialPassportExpiry, setSocialPassportExpiry] = useState("2032-06-15");
+  const [socialEmail, setSocialEmail] = useState("");
+  const [socialFirstName, setSocialFirstName] = useState("");
+  const [socialLastName, setSocialLastName] = useState("");
+  const [socialBirthDate, setSocialBirthDate] = useState("");
+  const [socialCpf, setSocialCpf] = useState("");
+  const [socialPhone, setSocialPhone] = useState("");
+  const [socialPassport, setSocialPassport] = useState("");
+  const [socialPassportExpiry, setSocialPassportExpiry] = useState("");
 
   const [searchHistory, setSearchHistory] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
@@ -403,6 +404,14 @@ export default function ContaPage() {
     setAuthError("");
     setVerificationNotice("");
     if (authMode === "REGISTER") {
+      if (password.length < 6) {
+        setAuthError("A senha deve ter pelo menos 6 caracteres.");
+        return;
+      }
+      if (password !== confirmPassword) {
+        setAuthError("As senhas não coincidem. Confira e digite novamente.");
+        return;
+      }
       if (!isValidCpf(regCpf)) {
         setAuthError(
           "CPF inválido. Informe um CPF válido (para testes internos, dígitos repetidos como 111.111.111-11 são aceitos)."
@@ -855,62 +864,16 @@ export default function ContaPage() {
                 </div>
               )}
 
-              {/* Botões de Login Social: Google e Apple ID */}
-              <div className="space-y-2.5">
+              {/* Abas Principais: Entrar ou Criar Conta com Qualquer E-mail */}
+              <div className="space-y-1.5">
                 <div className="text-xs font-bold text-[#172C3B] uppercase tracking-wider">
-                  Acesso Rápido com 1 Clique
+                  Acesse ou Crie Sua Conta Gratuita
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSocialModalProvider("GOOGLE");
-                    setAuthError("");
-                    setSocialEmail("donaldson.nunes@gmail.com");
-                    setSocialFirstName("Donaldson");
-                    setSocialLastName("Nunes");
-                    setSocialBirthDate("1985-04-12");
-                    setSocialCpf("284.910.378-02");
-                    setSocialPhone("(11) 99999-0000");
-                    setSocialPassport("FP892341");
-                    setSocialPassportExpiry("2032-06-15");
-                  }}
-                  className="w-full flex items-center justify-center gap-3 py-3 px-4 rounded-xl bg-white border border-gray-300 hover:border-[#172C3B] hover:bg-gray-50 text-[#09090B] font-bold text-xs sm:text-sm transition shadow-2xs"
-                >
-                  <GoogleLogoSvg />
-                  <span>Continuar com Google</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSocialModalProvider("APPLE");
-                    setAuthError("");
-                    setSocialEmail("donaldson.nunes@gmail.com");
-                    setSocialFirstName("Donaldson");
-                    setSocialLastName("Nunes");
-                    setSocialBirthDate("1985-04-12");
-                    setSocialCpf("284.910.378-02");
-                    setSocialPhone("(11) 99999-0000");
-                    setSocialPassport("FP892341");
-                    setSocialPassportExpiry("2032-06-15");
-                  }}
-                  className="w-full flex items-center justify-center gap-3 py-3 px-4 rounded-xl bg-[#09090B] hover:bg-[#172C3B] text-white font-bold text-xs sm:text-sm transition shadow-2xs"
-                >
-                  <AppleLogoSvg />
-                  <span>Continuar com ID Apple</span>
-                </button>
+                <p className="text-[11px] text-gray-500">
+                  Use qualquer e-mail (Outlook, Hotmail, UOL, Yahoo, Gmail ou corporativo) — não precisa ter conta Google ou Apple.
+                </p>
               </div>
 
-              <div className="relative flex py-1 items-center">
-                <div className="flex-grow border-t border-gray-200" />
-                <span className="flex-shrink mx-3 text-[11px] font-medium text-gray-400 uppercase">
-                  ou use seu e-mail
-                </span>
-                <div className="flex-grow border-t border-gray-200" />
-              </div>
-
-              {/* Abas Login / Criar Conta */}
               <div className="flex gap-2 p-1 rounded-xl bg-gray-100">
                 <button
                   type="button"
@@ -918,13 +881,13 @@ export default function ContaPage() {
                     setAuthMode("LOGIN");
                     setAuthError("");
                   }}
-                  className={`flex-1 py-2 rounded-lg text-xs font-bold transition ${
+                  className={`flex-1 py-2.5 rounded-lg text-xs font-bold transition ${
                     authMode === "LOGIN"
                       ? "bg-[#172C3B] text-white shadow-xs"
-                      : "text-gray-600"
+                      : "text-gray-600 hover:text-[#172C3B]"
                   }`}
                 >
-                  Entrar (Login)
+                  Já Tenho Conta (Entrar)
                 </button>
                 <button
                   type="button"
@@ -932,13 +895,13 @@ export default function ContaPage() {
                     setAuthMode("REGISTER");
                     setAuthError("");
                   }}
-                  className={`flex-1 py-2 rounded-lg text-xs font-bold transition ${
+                  className={`flex-1 py-2.5 rounded-lg text-xs font-bold transition ${
                     authMode === "REGISTER"
-                      ? "bg-[#172C3B] text-white shadow-xs"
-                      : "text-gray-600"
+                      ? "bg-[#BD9472] text-[#0E1B24] shadow-xs"
+                      : "text-gray-600 hover:text-[#172C3B]"
                   }`}
                 >
-                  Criar Conta + Passageiro
+                  Criar Conta (Cadastro)
                 </button>
               </div>
 
@@ -946,8 +909,8 @@ export default function ContaPage() {
                 {authMode === "REGISTER" && (
                   <div className="space-y-3 p-3.5 rounded-xl bg-[#FAF8F5] border border-[#BD9472]/40">
                     <div className="text-[11px] font-bold text-[#172C3B] leading-snug">
-                      Seus dados abaixo já serão replicados automaticamente para o seu cadastro de{" "}
-                      <span className="text-[#BD9472]">Passageiro Frequente</span>:
+                      Preencha seus dados abaixo — eles já ficarão salvos como{" "}
+                      <span className="text-[#BD9472]">Passageiro Frequente</span> para agilizar suas emissões:
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -960,7 +923,7 @@ export default function ContaPage() {
                           required
                           value={regFirstName}
                           onChange={(e) => setRegFirstName(e.target.value)}
-                          placeholder="Ex: José"
+                          placeholder="Ex: Maria"
                           className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#09090B]"
                         />
                       </div>
@@ -974,7 +937,7 @@ export default function ContaPage() {
                           required
                           value={regLastName}
                           onChange={(e) => setRegLastName(e.target.value)}
-                          placeholder="Ex: Silva"
+                          placeholder="Ex: Oliveira"
                           className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#09090B]"
                         />
                       </div>
@@ -1000,7 +963,14 @@ export default function ContaPage() {
                           type="text"
                           required
                           value={regCpf}
-                          onChange={(e) => setRegCpf(e.target.value)}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/\D/g, "").slice(0, 11);
+                            const formatted = digits
+                              .replace(/(\d{3})(\d)/, "$1.$2")
+                              .replace(/(\d{3})(\d)/, "$1.$2")
+                              .replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+                            setRegCpf(formatted);
+                          }}
                           placeholder="000.000.000-00"
                           className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs font-mono text-[#09090B]"
                         />
@@ -1008,7 +978,7 @@ export default function ContaPage() {
 
                       <div>
                         <label className="block text-[11px] font-bold text-gray-600 mb-1">
-                          Celular{" "}
+                          Celular / WhatsApp{" "}
                           <span className="font-normal text-gray-400">
                             (opcional)
                           </span>
@@ -1016,7 +986,16 @@ export default function ContaPage() {
                         <input
                           type="text"
                           value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/\D/g, "").slice(0, 11);
+                            const formatted =
+                              digits.length > 6
+                                ? `(${digits.slice(0, 2)}) ${digits.slice(2, digits.length === 11 ? 7 : 6)}-${digits.slice(digits.length === 11 ? 7 : 6)}`
+                                : digits.length > 2
+                                ? `(${digits.slice(0, 2)}) ${digits.slice(2)}`
+                                : digits;
+                            setPhone(formatted);
+                          }}
                           placeholder="(11) 99999-9999"
                           className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#09090B]"
                         />
@@ -1062,7 +1041,7 @@ export default function ContaPage() {
 
                 <div>
                   <label className="block text-xs font-bold text-[#172C3B] mb-1">
-                    E-mail
+                    E-mail {authMode === "REGISTER" ? "*" : ""}
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
@@ -1071,6 +1050,7 @@ export default function ContaPage() {
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
+                      placeholder="seuemail@exemplo.com.br"
                       className="w-full rounded-xl border border-gray-300 pl-9 pr-3 py-2 text-sm text-[#09090B]"
                     />
                   </div>
@@ -1078,19 +1058,43 @@ export default function ContaPage() {
 
                 <div>
                   <label className="block text-xs font-bold text-[#172C3B] mb-1">
-                    Senha
+                    Senha {authMode === "REGISTER" ? "* (mínimo 6 caracteres)" : ""}
                   </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
                     <input
                       type="password"
                       required
+                      minLength={authMode === "REGISTER" ? 6 : undefined}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
+                      placeholder={
+                        authMode === "REGISTER" ? "Crie uma senha segura" : "Sua senha"
+                      }
                       className="w-full rounded-xl border border-gray-300 pl-9 pr-3 py-2 text-sm text-[#09090B]"
                     />
                   </div>
                 </div>
+
+                {authMode === "REGISTER" && (
+                  <div>
+                    <label className="block text-xs font-bold text-[#172C3B] mb-1">
+                      Confirmar Senha *
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Repita a senha criada"
+                        className="w-full rounded-xl border border-gray-300 pl-9 pr-3 py-2 text-sm text-[#09090B]"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {authError && (
                   <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs">
@@ -1104,43 +1108,78 @@ export default function ContaPage() {
                   className="w-full py-3 rounded-xl bg-[#172C3B] text-[#E8E2D9] font-bold text-xs sm:text-sm hover:bg-[#BD9472] hover:text-[#0E1B24] transition shadow-sm"
                 >
                   {loadingAuth
-                    ? "Autenticando..."
+                    ? authMode === "LOGIN"
+                      ? "Entrando..."
+                      : "Criando sua conta..."
                     : authMode === "LOGIN"
                     ? "Entrar na Minha Conta"
-                    : "Criar Minha Conta"}
+                    : "Criar Minha Conta e Acessar Agora"}
                 </button>
 
-                {/* Atalhos Rápidos de Teste (Admin Donaldson vs Cliente) */}
-                <div className="text-[11px] text-gray-600 bg-gray-50 p-3 rounded-xl border border-gray-200 space-y-1.5">
-                  <div className="font-bold text-[#172C3B]">
-                    Atalhos Rápidos de Acesso:
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthMode("LOGIN");
-                        setEmail("donaldson.nunes@gmail.com");
-                        setPassword("sing2026");
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-[#172C3B] text-[#BD9472] font-bold text-[10px] hover:opacity-90"
-                    >
-                      Admin: donaldson.nunes@gmail.com
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthMode("LOGIN");
-                        setEmail("cliente@singviagens.com.br");
-                        setPassword("123456");
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-gray-200 text-gray-800 font-semibold text-[10px] hover:bg-gray-300"
-                    >
-                      Cliente Demo
-                    </button>
-                  </div>
-                </div>
+                {authMode === "LOGIN" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("REGISTER");
+                      setAuthError("");
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-[#FAF8F5] border border-[#BD9472]/50 text-[#172C3B] font-bold text-xs hover:bg-[#BD9472]/15 transition"
+                  >
+                    Ainda não tem cadastro? Criar conta preenchendo seus dados →
+                  </button>
+                )}
               </form>
+
+              <div className="relative flex py-1 items-center">
+                <div className="flex-grow border-t border-gray-200" />
+                <span className="flex-shrink mx-3 text-[11px] font-medium text-gray-400 uppercase">
+                  ou acesse com Google / Apple (opcional)
+                </span>
+                <div className="flex-grow border-t border-gray-200" />
+              </div>
+
+              {/* Botões de Login Social como opção secundária */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSocialModalProvider("GOOGLE");
+                    setAuthError("");
+                    setSocialEmail("");
+                    setSocialFirstName("");
+                    setSocialLastName("");
+                    setSocialBirthDate("");
+                    setSocialCpf("");
+                    setSocialPhone("");
+                    setSocialPassport("");
+                    setSocialPassportExpiry("");
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-white border border-gray-300 hover:border-[#172C3B] hover:bg-gray-50 text-[#09090B] font-bold text-xs transition shadow-2xs"
+                >
+                  <GoogleLogoSvg />
+                  <span>Google</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSocialModalProvider("APPLE");
+                    setAuthError("");
+                    setSocialEmail("");
+                    setSocialFirstName("");
+                    setSocialLastName("");
+                    setSocialBirthDate("");
+                    setSocialCpf("");
+                    setSocialPhone("");
+                    setSocialPassport("");
+                    setSocialPassportExpiry("");
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#09090B] hover:bg-[#172C3B] text-white font-bold text-xs transition shadow-2xs"
+                >
+                  <AppleLogoSvg />
+                  <span>ID Apple</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

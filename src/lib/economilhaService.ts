@@ -77,11 +77,36 @@ export interface EconomilhaQuotaResponse {
   }>;
 }
 
+export interface RouteHistoryDateEntry {
+  departureDate: string;
+  departureTime: string;
+  airlineCode: AirlineKey;
+  airlineName: string;
+  flightCode: string;
+  lowestMiles: number;
+  estimatedBrl: number;
+  availableSeats: number | null;
+  stops: number;
+  isCheapestOverall?: boolean;
+}
+
+export interface RouteHistoryAirlineSummary {
+  airlineCode: AirlineKey;
+  airlineName: string;
+  lowestMiles: number;
+  averageMiles: number;
+  lowestBrl: number;
+  averageBrl: number;
+  samplesCount: number;
+}
+
 export interface EconomilhaPriceHistory {
   route: string;
   origin: string;
   destination: string;
   cabinType: string;
+  lookbackDays: number;
+  totalSamples: number;
   lowestMiles: number;
   averageMiles: number;
   lowestBrl: number;
@@ -90,12 +115,16 @@ export interface EconomilhaPriceHistory {
   trendLabel: string;
   recommendationBadge: string;
   source: "ECONOMILHA_LIVE" | "ECONOMILHA_SANDBOX";
+  accessStatus: "LIVE_OK" | "PENDING_ACTIVATION_403" | "NO_KEY";
   updatedAt: string;
   monthlyPoints: Array<{
     label: string;
     avgBrl: number;
     minBrl: number;
   }>;
+  cheapestByDate: RouteHistoryDateEntry[];
+  byAirline: RouteHistoryAirlineSummary[];
+  availableMonths: string[];
 }
 
 export interface EconomilhaSearchResult {
@@ -167,6 +196,16 @@ export function getEconomilhaCredentials(overrideKey?: string) {
   return {
     apiKey,
     isConfigured: Boolean(apiKey),
+  };
+}
+
+export function getEconomilhaHistoryCredentials(overrideKey?: string) {
+  const dedicated = (process.env.ECONOMILHA_HISTORY_API_KEY || "").trim();
+  const apiKey = (overrideKey || dedicated || process.env.ECONOMILHA_API_KEY || "").trim();
+  return {
+    apiKey,
+    isConfigured: Boolean(apiKey),
+    usingDedicatedKey: Boolean(dedicated),
   };
 }
 
@@ -1380,8 +1419,242 @@ function buildSandboxEconomilhaPayload(
 }
 
 /**
+ * Converte o payload oficial de `GET /intelligence/flights/history` em análise completa
+ * (menor preço, média, tendência, ranking por data de partida e ranking por companhia).
+ */
+export function parseEconomilhaHistoryPayloadToSummary(
+  json: any,
+  params: {
+    origin: string;
+    destination: string;
+    cabinType: string;
+    lookbackDays: number;
+    isInternational: boolean;
+    pricingConfig?: PricingRuleConfig;
+    targetMonth?: string;
+  }
+): {
+  totalSamples: number;
+  lowestMiles: number;
+  averageMiles: number;
+  lowestBrl: number;
+  averageBrl: number;
+  trend: "down" | "stable" | "up";
+  cheapestByDate: RouteHistoryDateEntry[];
+  byAirline: RouteHistoryAirlineSummary[];
+  monthlyPoints: Array<{ label: string; avgBrl: number; minBrl: number }>;
+  availableMonths: string[];
+} | null {
+  const rawFlights: any[] = Array.isArray(json?.flights) ? json.flights : [];
+  if (rawFlights.length === 0) return null;
+
+  const defaultTax = params.isInternational ? 195 : 54;
+  const parsedRows: Array<{
+    departureDate: string;
+    departureTime: string;
+    airlineCode: AirlineKey;
+    airlineName: string;
+    flightCode: string;
+    miles: number;
+    brl: number;
+    availableSeats: number | null;
+    stops: number;
+    createdAtMs: number;
+  }> = [];
+
+  for (const f of rawFlights) {
+    const progRaw = String(f?.airlineLoyalty || f?.program || "LATAM");
+    const airInfo = mapEconomilhaProgramToAirline(progRaw);
+    const mileRate =
+      params.pricingConfig?.mileCostPerThousand?.[airInfo.code] ?? 22.0;
+
+    const firstFare = Array.isArray(f?.fares) && f.fares.length > 0 ? f.fares[0] : null;
+    const miles = Math.round(
+      Number(f?.milesClubPrice || f?.basePrice || firstFare?.miles || 0)
+    );
+    const money = Number(firstFare?.money || 0);
+    const fees = Number(firstFare?.fees || 0);
+    const taxes = Number(firstFare?.taxes || 0) || defaultTax;
+    if (miles <= 0 && money <= 0) continue;
+
+    const estimatedBrl = Math.round((miles / 1000) * mileRate + money + fees + taxes);
+    const depIso = String(f?.departureDate || "");
+    const depDate = /^\d{4}-\d{2}-\d{2}/.test(depIso)
+      ? depIso.slice(0, 10)
+      : new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const depTime = extractTimeHHMM(depIso);
+    const legsArr = Array.isArray(f?.legs) ? f.legs : [];
+    const stops =
+      typeof f?.stops === "number"
+        ? f.stops
+        : legsArr.length > 1
+        ? legsArr.length - 1
+        : 0;
+    const availSeats =
+      f?.availableSeats !== null &&
+      f?.availableSeats !== undefined &&
+      Number.isFinite(Number(f.availableSeats))
+        ? Math.max(0, Math.floor(Number(f.availableSeats)))
+        : null;
+
+    parsedRows.push({
+      departureDate: depDate,
+      departureTime: depTime,
+      airlineCode: airInfo.code,
+      airlineName: airInfo.name,
+      flightCode: String(f?.flightCode || `${airInfo.flightPrefix}—`).replace(/-/g, ""),
+      miles,
+      brl: estimatedBrl,
+      availableSeats: availSeats,
+      stops,
+      createdAtMs: f?.createdAt ? new Date(f.createdAt).getTime() : 0,
+    });
+  }
+
+  if (parsedRows.length === 0) return null;
+
+  const availableMonthsSet = new Set<string>(
+    parsedRows.map((r) => r.departureDate.slice(0, 7))
+  );
+  const availableMonths = Array.from(availableMonthsSet).sort();
+
+  const scopedRows =
+    params.targetMonth && /^\d{4}-\d{2}$/.test(params.targetMonth)
+      ? parsedRows.filter((r) => r.departureDate.startsWith(params.targetMonth!))
+      : parsedRows;
+  const activeRows = scopedRows.length > 0 ? scopedRows : parsedRows;
+
+  const milesList = activeRows.map((r) => r.miles).filter((m) => m > 0);
+  const brlList = activeRows.map((r) => r.brl);
+  const lowestMiles = milesList.length > 0 ? Math.min(...milesList) : 0;
+  const averageMiles =
+    milesList.length > 0
+      ? Math.round(milesList.reduce((a, b) => a + b, 0) / milesList.length)
+      : 0;
+  const lowestBrl = Math.min(...brlList);
+  const averageBrl = Math.round(
+    brlList.reduce((a, b) => a + b, 0) / brlList.length
+  );
+
+  // Tendência comparando a metade mais recente (por createdAt) com a média geral
+  const byRecency = [...activeRows].sort((a, b) => b.createdAtMs - a.createdAtMs);
+  const half = Math.max(1, Math.floor(byRecency.length / 2));
+  const recentAvgBrl =
+    byRecency.slice(0, half).reduce((sum, r) => sum + r.brl, 0) / half;
+  const trend: "down" | "stable" | "up" =
+    recentAvgBrl <= averageBrl * 0.96
+      ? "down"
+      : recentAvgBrl >= averageBrl * 1.04
+      ? "up"
+      : "stable";
+
+  // Agrupamento por data de partida (menor valor observado em cada dia)
+  const dateMap = new Map<string, RouteHistoryDateEntry>();
+  for (const r of activeRows) {
+    const prev = dateMap.get(r.departureDate);
+    if (!prev || r.brl < prev.estimatedBrl) {
+      dateMap.set(r.departureDate, {
+        departureDate: r.departureDate,
+        departureTime: r.departureTime,
+        airlineCode: r.airlineCode,
+        airlineName: r.airlineName,
+        flightCode: r.flightCode,
+        lowestMiles: r.miles,
+        estimatedBrl: r.brl,
+        availableSeats: r.availableSeats,
+        stops: r.stops,
+      });
+    }
+  }
+  const cheapestByDate = Array.from(dateMap.values())
+    .sort((a, b) => a.departureDate.localeCompare(b.departureDate))
+    .map((d) => ({
+      ...d,
+      isCheapestOverall: d.estimatedBrl === lowestBrl,
+    }));
+
+  // Agrupamento por Companhia Aérea
+  const airlineMap = new Map<
+    AirlineKey,
+    {
+      airlineName: string;
+      milesSum: number;
+      milesMin: number;
+      brlSum: number;
+      brlMin: number;
+      count: number;
+    }
+  >();
+  for (const r of activeRows) {
+    const cur = airlineMap.get(r.airlineCode);
+    if (!cur) {
+      airlineMap.set(r.airlineCode, {
+        airlineName: r.airlineName,
+        milesSum: r.miles,
+        milesMin: r.miles,
+        brlSum: r.brl,
+        brlMin: r.brl,
+        count: 1,
+      });
+    } else {
+      cur.milesSum += r.miles;
+      cur.milesMin = Math.min(cur.milesMin, r.miles);
+      cur.brlSum += r.brl;
+      cur.brlMin = Math.min(cur.brlMin, r.brl);
+      cur.count += 1;
+    }
+  }
+  const byAirline: RouteHistoryAirlineSummary[] = Array.from(airlineMap.entries())
+    .map(([code, agg]) => ({
+      airlineCode: code,
+      airlineName: agg.airlineName,
+      lowestMiles: agg.milesMin,
+      averageMiles: Math.round(agg.milesSum / agg.count),
+      lowestBrl: agg.brlMin,
+      averageBrl: Math.round(agg.brlSum / agg.count),
+      samplesCount: agg.count,
+    }))
+    .sort((a, b) => a.lowestBrl - b.lowestBrl);
+
+  // Pontos mensais reais a partir das datas de partida
+  const ptMonths = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+  const monthBuckets = new Map<string, number[]>();
+  for (const r of parsedRows) {
+    const ym = r.departureDate.slice(0, 7);
+    const arr = monthBuckets.get(ym) || [];
+    arr.push(r.brl);
+    monthBuckets.set(ym, arr);
+  }
+  const monthlyPoints = Array.from(monthBuckets.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(0, 6)
+    .map(([ym, vals]) => {
+      const mIdx = Math.max(0, Math.min(11, Number(ym.slice(5, 7)) - 1));
+      return {
+        label: `${ptMonths[mIdx]}/${ym.slice(2, 4)}`,
+        avgBrl: Math.round(vals.reduce((a, b) => a + b, 0) / vals.length),
+        minBrl: Math.min(...vals),
+      };
+    });
+
+  return {
+    totalSamples: activeRows.length,
+    lowestMiles,
+    averageMiles,
+    lowestBrl,
+    averageBrl,
+    trend,
+    cheapestByDate,
+    byAirline,
+    monthlyPoints,
+    availableMonths,
+  };
+}
+
+/**
  * Consulta Histórico de Preços na EconoMilha (`GET /intelligence/flights/history`)
- * com fallback automático caso o produto ainda não esteja habilitado na chave (403).
+ * com suporte a chave dedicada (`ECONOMILHA_HISTORY_API_KEY`) ou chave principal
+ * (`ECONOMILHA_API_KEY`) e fallback estruturado caso o produto ainda retorne 403.
  */
 export async function fetchRoutePriceHistoryFromEconomilha(params: {
   origin: string;
@@ -1389,41 +1662,60 @@ export async function fetchRoutePriceHistoryFromEconomilha(params: {
   cabinClass?: FlightSearchParams["cabinClass"];
   pricingConfig?: PricingRuleConfig;
   allowLiveApi?: boolean;
+  lookbackDays?: number;
+  targetMonth?: string;
+  forceRefresh?: boolean;
 }): Promise<EconomilhaPriceHistory> {
   const origin = params.origin.trim().toUpperCase();
   const destination = params.destination.trim().toUpperCase();
   const cabinClass = params.cabinClass || "ECONOMY";
   const cabinType = mapCabinToEconomilha(cabinClass);
-  const cacheKey = `${origin}|${destination}|${cabinType}`;
+  const lookbackDays = Math.max(1, Math.min(30, Number(params.lookbackDays) || 30));
+  const targetMonth =
+    params.targetMonth && /^\d{4}-\d{2}$/.test(params.targetMonth)
+      ? params.targetMonth
+      : "";
+  const cacheKey = `${origin}|${destination}|${cabinType}|${lookbackDays}|${targetMonth}`;
 
-  const cached = historyCache.get(cacheKey);
+  const cached = !params.forceRefresh ? historyCache.get(cacheKey) : undefined;
   if (cached && cached.expiresAtMs > Date.now()) {
     return cached.data;
   }
 
   metrics.historyLookups += 1;
-  const creds = getEconomilhaCredentials();
+  const creds = getEconomilhaHistoryCredentials();
   const origInfo = findAirportOrFallback(origin, "GRU");
   const destInfo = findAirportOrFallback(destination, "GIG");
   const isIntl = origInfo.isInternational || destInfo.isInternational;
-  const mileCostRef = params.pricingConfig?.mileCostPerThousand?.LATAM ?? 24.5;
+  const routePrograms = selectProgramsForRoute(origInfo, destInfo);
+  const mileCostRef = params.pricingConfig?.mileCostPerThousand?.LATAM ?? 24.0;
 
-  let lowestMiles = isIntl ? 54000 : 11200;
-  let averageMiles = isIntl ? 72500 : 16400;
+  let lowestMiles = isIntl ? 32000 : 8800;
+  let averageMiles = isIntl ? 44500 : 12400;
+  let lowestBrl = 0;
+  let averageBrl = 0;
+  let totalSamples = 0;
   let trend: "down" | "stable" | "up" = "down";
   let source: EconomilhaPriceHistory["source"] = "ECONOMILHA_SANDBOX";
+  let accessStatus: EconomilhaPriceHistory["accessStatus"] = creds.isConfigured
+    ? "PENDING_ACTIVATION_403"
+    : "NO_KEY";
+  let cheapestByDate: RouteHistoryDateEntry[] = [];
+  let byAirline: RouteHistoryAirlineSummary[] = [];
+  let monthlyPoints: Array<{ label: string; avgBrl: number; minBrl: number }> = [];
+  let availableMonths: string[] = [];
 
-  if (creds.isConfigured && params.allowLiveApi !== false && !metrics.historyAccessDenied) {
+  if (creds.isConfigured && params.allowLiveApi !== false) {
     const startMs = Date.now();
     try {
       const qs = new URLSearchParams({
         origin,
         destination,
         cabinType,
-        lookbackDays: "14",
+        lookbackDays: String(lookbackDays),
         onlyFutureDepartures: "true",
       });
-      for (const prog of selectProgramsForRoute(origInfo, destInfo)) {
+      for (const prog of routePrograms) {
         qs.append("airlineLoyalty", prog);
       }
 
@@ -1438,47 +1730,55 @@ export async function fetchRoutePriceHistoryFromEconomilha(params: {
 
       if (res.status === 403) {
         metrics.historyAccessDenied = true;
+        accessStatus = "PENDING_ACTIVATION_403";
         metrics.lastError =
-          "Histórico de Preços (403): produto não habilitado nesta API key EconoMilha.";
+          "Histórico de Preços (403): produto ainda não ativado nesta chave API.";
       } else if (res.ok) {
+        metrics.historyAccessDenied = false;
         const json = await res.json();
-        const flights: any[] = Array.isArray(json?.flights) ? json.flights : [];
-        const mileSamples = flights
-          .map((f) =>
-            Number(
-              f?.milesClubPrice ||
-                f?.basePrice ||
-                f?.fares?.[0]?.miles ||
-                0
-            )
-          )
-          .filter((v) => v > 0);
+        const parsed = parseEconomilhaHistoryPayloadToSummary(json, {
+          origin,
+          destination,
+          cabinType,
+          lookbackDays,
+          isInternational: isIntl,
+          pricingConfig: params.pricingConfig,
+          targetMonth: targetMonth || undefined,
+        });
 
-        if (mileSamples.length > 0) {
-          lowestMiles = Math.min(...mileSamples);
-          averageMiles = Math.round(
-            mileSamples.reduce((a, b) => a + b, 0) / mileSamples.length
-          );
-          const half = Math.max(1, Math.floor(mileSamples.length / 2));
-          const recentAvg =
-            mileSamples.slice(0, half).reduce((a, b) => a + b, 0) / half;
-          trend =
-            recentAvg <= averageMiles * 0.96
-              ? "down"
-              : recentAvg >= averageMiles * 1.04
-              ? "up"
-              : "stable";
+        if (parsed) {
+          lowestMiles = parsed.lowestMiles;
+          averageMiles = parsed.averageMiles;
+          lowestBrl = parsed.lowestBrl;
+          averageBrl = parsed.averageBrl;
+          totalSamples = parsed.totalSamples;
+          trend = parsed.trend;
+          cheapestByDate = parsed.cheapestByDate;
+          byAirline = parsed.byAirline;
+          monthlyPoints = parsed.monthlyPoints;
+          availableMonths = parsed.availableMonths;
           source = "ECONOMILHA_LIVE";
+          accessStatus = "LIVE_OK";
+        } else {
+          accessStatus = "LIVE_OK";
         }
 
         await logExternalApiTestToSupabase({
           providerName: "ECONOMILHA_PRICE_HISTORY",
           endpoint: ECONOMILHA_HISTORY_PATH,
-          requestPayload: { origin, destination, cabinType },
-          responsePayload: { samples: mileSamples.length, lowestMiles, averageMiles, trend },
+          requestPayload: { origin, destination, cabinType, lookbackDays },
+          responsePayload: {
+            samples: totalSamples,
+            lowestMiles,
+            averageMiles,
+            lowestBrl,
+            averageBrl,
+            datesCount: cheapestByDate.length,
+            trend,
+          },
           httpStatus: res.status,
           latencyMs: latency,
-          notes: `Histórico Live EconoMilha ${origin}->${destination} (${cabinType})`,
+          notes: `Histórico Live ${origin}->${destination} (${cabinType}, ${lookbackDays}d): ${totalSamples} amostras`,
         });
       }
     } catch (err) {
@@ -1492,23 +1792,77 @@ export async function fetchRoutePriceHistoryFromEconomilha(params: {
       .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
     const mult = 0.88 + (seed % 25) / 100;
     const cabinMult =
-      cabinClass === "BUSINESS" ? 2.6 : cabinClass === "PREMIUM_ECONOMY" ? 1.45 : 1;
-    lowestMiles = Math.round(((isIntl ? 54000 : 11200) * mult * cabinMult) / 100) * 100;
-    averageMiles = Math.round((lowestMiles * 1.24) / 100) * 100;
-    trend = seed % 3 === 0 ? "down" : seed % 3 === 1 ? "stable" : "up";
+      cabinClass === "BUSINESS" ? 2.55 : cabinClass === "PREMIUM_ECONOMY" ? 1.4 : 1;
+    const baseMiles = Math.round(((isIntl ? 32000 : 8800) * mult * cabinMult) / 100) * 100;
+    const taxEstimate = isIntl ? 195 : 54;
+
+    const syntheticFlights: any[] = [];
+    const baseDayMs = Date.now() + 7 * 86400000;
+    for (let i = 0; i < 24; i++) {
+      const d = new Date(baseDayMs + i * 3 * 86400000);
+      const isoDate = d.toISOString().slice(0, 10);
+      const dow = d.getDay();
+      const dowFactor = [1.12, 0.96, 0.88, 0.9, 1.02, 1.15, 0.95][dow];
+      for (let pIdx = 0; pIdx < Math.min(3, routePrograms.length); pIdx++) {
+        const prog = routePrograms[pIdx];
+        const progFactor = 0.94 + ((seed + i * 7 + pIdx * 13) % 19) / 100;
+        const miles = Math.round((baseMiles * dowFactor * progFactor) / 100) * 100;
+        const info = mapEconomilhaProgramToAirline(prog);
+        syntheticFlights.push({
+          airlineLoyalty: prog,
+          departureDate: `${isoDate}T${["07:45", "12:20", "18:35"][(i + pIdx) % 3]}:00`,
+          flightCode: `${info.flightPrefix}${3100 + ((i * 19 + pIdx * 41) % 800)}`,
+          basePrice: miles,
+          milesClubPrice: Math.round((miles * 0.96) / 100) * 100,
+          availableSeats: ((seed + i + pIdx) % 5) + 2,
+          stops: pIdx === 2 ? 1 : 0,
+          createdAt: new Date(Date.now() - (i % lookbackDays) * 86400000).toISOString(),
+          fares: [{ miles, money: 0, taxes: taxEstimate, fees: 0 }],
+        });
+      }
+    }
+
+    const parsedSbx = parseEconomilhaHistoryPayloadToSummary(
+      { flights: syntheticFlights },
+      {
+        origin,
+        destination,
+        cabinType,
+        lookbackDays,
+        isInternational: isIntl,
+        pricingConfig: params.pricingConfig,
+        targetMonth: targetMonth || undefined,
+      }
+    );
+
+    if (parsedSbx) {
+      lowestMiles = parsedSbx.lowestMiles;
+      averageMiles = parsedSbx.averageMiles;
+      lowestBrl = parsedSbx.lowestBrl;
+      averageBrl = parsedSbx.averageBrl;
+      totalSamples = parsedSbx.totalSamples;
+      trend = seed % 3 === 0 ? "down" : seed % 3 === 1 ? "stable" : "up";
+      cheapestByDate = parsedSbx.cheapestByDate;
+      byAirline = parsedSbx.byAirline;
+      monthlyPoints = parsedSbx.monthlyPoints;
+      availableMonths = parsedSbx.availableMonths;
+    } else {
+      lowestMiles = baseMiles;
+      averageMiles = Math.round((baseMiles * 1.24) / 100) * 100;
+      lowestBrl = Math.round((lowestMiles / 1000) * mileCostRef + taxEstimate);
+      averageBrl = Math.round((averageMiles / 1000) * mileCostRef + taxEstimate);
+    }
   }
 
-  const taxEstimate = isIntl ? 410 : 108;
-  const lowestBrl = Math.round((lowestMiles / 1000) * mileCostRef + taxEstimate);
-  const averageBrl = Math.round((averageMiles / 1000) * mileCostRef + taxEstimate);
-
-  const monthNames = ["Out", "Nov", "Dez", "Jan", "Fev", "Mar"];
-  const multipliers = [1.08, 1.03, 1.15, 0.98, 0.94, 0.91];
-  const monthlyPoints = monthNames.map((label, i) => ({
-    label,
-    avgBrl: Math.round(averageBrl * multipliers[i]),
-    minBrl: Math.round(lowestBrl * (0.95 + (i % 3) * 0.04)),
-  }));
+  if (monthlyPoints.length === 0) {
+    const monthNames = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun"];
+    const multipliers = [1.08, 1.03, 0.94, 0.98, 1.05, 0.91];
+    monthlyPoints = monthNames.map((label, i) => ({
+      label,
+      avgBrl: Math.round(averageBrl * multipliers[i]),
+      minBrl: Math.round(lowestBrl * (0.95 + (i % 3) * 0.04)),
+    }));
+  }
 
   const trendLabel =
     trend === "down"
@@ -1529,6 +1883,8 @@ export async function fetchRoutePriceHistoryFromEconomilha(params: {
     origin,
     destination,
     cabinType,
+    lookbackDays,
+    totalSamples,
     lowestMiles,
     averageMiles,
     lowestBrl,
@@ -1537,8 +1893,12 @@ export async function fetchRoutePriceHistoryFromEconomilha(params: {
     trendLabel,
     recommendationBadge,
     source,
+    accessStatus,
     updatedAt: new Date().toISOString(),
     monthlyPoints,
+    cheapestByDate,
+    byAirline,
+    availableMonths,
   };
 
   historyCache.set(cacheKey, {
