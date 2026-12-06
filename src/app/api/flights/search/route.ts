@@ -54,8 +54,15 @@ export async function POST(request: Request) {
         ? body.providerMode
         : "HYBRID";
 
-    const { offers, telemetry, preSearchCalendar, priceHistory, gatewaySummary } =
-      await searchFlightsUnifiedGateway({
+    const {
+      offers,
+      telemetry,
+      preSearchCalendar,
+      priceHistory,
+      gatewaySummary,
+      monthlyCalendarSummary,
+      routeIntelligence,
+    } = await searchFlightsUnifiedGateway({
         searchParams,
         pricingConfig: db.pricingConfig,
         providerMode,
@@ -139,6 +146,8 @@ export async function POST(request: Request) {
       preSearchCalendar,
       priceHistory,
       gatewaySummary,
+      monthlyCalendarSummary,
+      routeIntelligence,
     });
   } catch (err) {
     console.error("Error in /api/flights/search:", err);

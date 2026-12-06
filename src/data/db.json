@@ -13,7 +13,7 @@
     "fixedEmissionFeePerPassenger": 0,
     "childDiscountPercent": 0,
     "infantDiscountPercent": 0,
-    "updatedAt": "2026-12-06T20:02:31.831Z"
+    "updatedAt": "2026-12-06T20:02:31.831+00:00"
   },
   "users": [
     {
@@ -94,6 +94,22 @@
     }
   ],
   "searchHistory": [
+    {
+      "id": "sch-1796588942184",
+      "userId": "usr-donaldson-admin",
+      "userEmail": "donaldson.nunes@gmail.com",
+      "origin": "FLN",
+      "destination": "CNF",
+      "departureDate": "2027-02-17",
+      "returnDate": "2027-02-22",
+      "tripType": "ROUND_TRIP",
+      "adults": 1,
+      "childrenAges": [],
+      "cabinClass": "ECONOMY",
+      "lowestSingPrice": 319,
+      "lowestAirlineDirectPrice": 367,
+      "createdAt": "2026-12-06T20:29:02.184Z"
+    },
     {
       "id": "sch-1794759616502",
       "userId": "usr-donaldson-admin",
@@ -603,24 +619,6 @@
       "lowestSingPrice": 1550,
       "lowestAirlineDirectPrice": 1878,
       "createdAt": "2026-11-15T08:37:26.733+00:00"
-    },
-    {
-      "id": "sch-1794731827940",
-      "userId": "usr-donaldson-admin",
-      "userEmail": "donaldson.nunes@gmail.com",
-      "origin": "BSB",
-      "destination": "GIG",
-      "departureDate": "2026-12-10",
-      "returnDate": "2026-12-15",
-      "tripType": "ROUND_TRIP",
-      "adults": 2,
-      "childrenAges": [
-        8
-      ],
-      "cabinClass": "ECONOMY",
-      "lowestSingPrice": 1550,
-      "lowestAirlineDirectPrice": 1878,
-      "createdAt": "2026-11-15T08:37:07.94+00:00"
     }
   ],
   "orders": [

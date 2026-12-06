@@ -10,6 +10,11 @@ import type {
   FlightSearchParams,
   FlightStopConnection,
 } from "@/lib/flightEngine";
+import {
+  filterProvidersUsingRouteIntelligence,
+  getRouteIntelligence,
+  recordRouteSearchOutcome,
+} from "@/lib/routeIntelligence";
 
 /**
  * ============================================================================
@@ -303,10 +308,146 @@ export async function fetchEconomilhaQuota(
   }
 }
 
+function getLowestFareFromFlight(item: any): {
+  fare: any;
+  miles: number;
+  taxes: number;
+} {
+  const faresList: any[] = Array.isArray(item?.fares) ? item.fares : [];
+  const bestFare =
+    faresList.length > 0
+      ? faresList.reduce((min, cur) => {
+          const curMiles = Number(cur?.miles ?? cur?.baseMiles ?? 0);
+          const minMiles = Number(min?.miles ?? min?.baseMiles ?? 0);
+          if (curMiles > 0 && (minMiles === 0 || curMiles < minMiles)) return cur;
+          return min;
+        }, faresList[0])
+      : null;
+
+  const miles = Number(
+    bestFare?.miles ??
+      bestFare?.baseMiles ??
+      item?.milesClubPrice ??
+      item?.basePrice ??
+      item?.miles ??
+      0
+  );
+
+  const eurRate = 6.2;
+  let taxes = Number(
+    bestFare?.taxes ?? bestFare?.totalMoney ?? item?.taxes ?? 0
+  );
+  if (
+    taxes === 0 &&
+    bestFare?.taxDetails &&
+    bestFare.taxDetails.currency === "EUR"
+  ) {
+    const eurSum =
+      Number(bestFare.taxDetails.boardingTaxMoney || 0) +
+      Number(bestFare.taxDetails.airlineTaxMoney || 0);
+    taxes = Math.round(eurSum * eurRate);
+  }
+
+  return { fare: bestFare, miles, taxes };
+}
+
+/**
+ * Recalcula uma oferta (ex.: milhas reais da EconoMilha) cruzando com o preço
+ * comercial REAL da Companhia Aérea (ex.: vindo do tarifado APIVIAGENS) e
+ * aplicando estritamente a margem parametrizada no /admin (`profitShareOnSavingsPercent`, ex.: 50%).
+ */
+export function repriceOfferWithRealAirlineCash(
+  offer: FlightOfferResult,
+  realAirlineCashTotal: number,
+  pricingConfig: PricingRuleConfig,
+  competitorCashByAirline?: Partial<Record<AirlineKey, number>>
+): FlightOfferResult {
+  const paidSeatsCount = Math.max(
+    1,
+    offer.passengerBreakdown.adultsCount + offer.passengerBreakdown.childrenCount
+  );
+  const totalMilesCostWithTaxes = offer.pricingBreakdown.totalMilesCostWithTaxes;
+  const realCash = Math.round(realAirlineCashTotal);
+  const profitSharePercentApplied = pricingConfig.profitShareOnSavingsPercent;
+  const fixedFeeTotal =
+    (pricingConfig.fixedEmissionFeePerPassenger || 0) * paidSeatsCount;
+
+  const grossSpreadDifference = Math.max(0, realCash - totalMilesCostWithTaxes);
+
+  const singProfitAmount =
+    grossSpreadDifference > 0
+      ? Math.round(
+          grossSpreadDifference * (profitSharePercentApplied / 100) +
+            fixedFeeTotal
+        )
+      : Math.round(
+          totalMilesCostWithTaxes *
+            ((pricingConfig.fallbackMarkupPercent || 10) / 100) +
+            fixedFeeTotal
+        );
+
+  const singFinalSalePriceTotal = totalMilesCostWithTaxes + singProfitAmount;
+  const bestSavings = Math.max(0, realCash - singFinalSalePriceTotal);
+
+  const updatedComparisons: AirlineCompetitorComparison[] = [
+    {
+      airlineCode: offer.operatingAirlineCode,
+      airlineName: `${offer.operatingAirlineName} (Tarifa Real Cia)`,
+      flightNumber: offer.flightNumber,
+      directWebsitePriceTotal: realCash,
+      differenceVsSing: realCash - singFinalSalePriceTotal,
+      isSameOperatedFlight: true,
+      baggageNote: "Tarifa comercial real (tarifado)",
+    },
+  ];
+
+  if (competitorCashByAirline) {
+    for (const [code, cashVal] of Object.entries(competitorCashByAirline)) {
+      if (
+        code === offer.operatingAirlineCode ||
+        !cashVal ||
+        cashVal <= 0 ||
+        updatedComparisons.length >= 3
+      ) {
+        continue;
+      }
+      const rounded = Math.round(cashVal);
+      const info = mapEconomilhaProgramToAirline(code);
+      updatedComparisons.push({
+        airlineCode: code,
+        airlineName: info.name,
+        flightNumber: `${info.flightPrefix}—`,
+        directWebsitePriceTotal: rounded,
+        differenceVsSing: rounded - singFinalSalePriceTotal,
+        isSameOperatedFlight: false,
+        baggageNote: "Tarifa comercial real na rota",
+      });
+    }
+  }
+
+  return {
+    ...offer,
+    pricingBreakdown: {
+      ...offer.pricingBreakdown,
+      airlineDirectCashPriceTotal: realCash,
+      grossSpreadDifference,
+      profitSharePercentApplied,
+      singProfitAmount,
+      singFinalSalePriceTotal,
+      singPricePerPersonAvg: Math.round(singFinalSalePriceTotal / paidSeatsCount),
+    },
+    airlineDirectComparison: updatedComparisons,
+    bestSavingsVsOperatingAirline: bestSavings,
+  };
+}
+
 /**
  * Normaliza respostas da API EconoMilha (suportando 100% o contrato oficial `PARSED`
  * `{ results: [{ airline, success, flights: [{ fares[], legs[], ... }] }] }`
- * bem como payloads planos `results[]` para compatibilidade) aplicando a fórmula Sing.
+ * bem como payloads planos `results[]` para compatibilidade) aplicando:
+ * 1. Seleção balanceada dos voos mais baratos POR PROGRAMA (evita LATAM cortar Smiles/Azul);
+ * 2. Composição justa de Ida + Volta (`OUTBOUND` + menor `RETURN` do programa em `ROUND_TRIP`);
+ * 3. Fórmula oficial Sing (Custo do Milheiro + Margem parametrizada no /admin).
  */
 export function normalizeEconomilhaResponseToOffers(
   payload: any,
@@ -331,31 +472,104 @@ export function normalizeEconomilhaResponseToOffers(
     adults + childrenCount * chdFactor + infantsCount * infFactor;
   const paidSeatsCount = adults + childrenCount;
 
-  // Desempacota o formato oficial PARSED (`results[].flights[]`) ou plano (`results[]` / `flights[]`)
-  const rawFlights: any[] = [];
+  // Agrupa por programa separando OUTBOUND e RETURN
+  const outboundByProgram = new Map<string, any[]>();
+  const returnByProgram = new Map<string, any[]>();
+
+  const pushFlight = (fl: any, programHeader?: string) => {
+    const prog = String(
+      fl?.airlineLoyalty || programHeader || fl?.program || fl?.airline || "SMILES"
+    ).toUpperCase();
+    const enriched = { ...fl, _programHeader: prog };
+    if (fl?.direction === "RETURN") {
+      const list = returnByProgram.get(prog) || [];
+      list.push(enriched);
+      returnByProgram.set(prog, list);
+    } else {
+      const list = outboundByProgram.get(prog) || [];
+      list.push(enriched);
+      outboundByProgram.set(prog, list);
+    }
+  };
+
   if (Array.isArray(payload?.results)) {
     for (const r of payload.results) {
       if (Array.isArray(r?.flights)) {
         for (const fl of r.flights) {
-          // Para ida e volta, prioriza OUTBOUND no card principal se direction vier preenchido
-          if (fl?.direction === "RETURN") continue;
-          rawFlights.push({ ...fl, _programHeader: r.airline || fl.airlineLoyalty });
+          pushFlight(fl, r.airline);
         }
       } else if (r && (r.program || r.miles || r.fares || r.flightCode)) {
-        rawFlights.push(r);
+        pushFlight(r, r.program);
       }
     }
   } else if (Array.isArray(payload?.flights)) {
-    rawFlights.push(...payload.flights);
+    for (const fl of payload.flights) pushFlight(fl);
   } else if (Array.isArray(payload?.fares)) {
-    rawFlights.push(...payload.fares);
+    for (const fl of payload.fares) pushFlight(fl);
   }
 
-  if (rawFlights.length === 0) return [];
+  if (outboundByProgram.size === 0) return [];
+
+  // Seleciona os TOP 5 voos mais baratos de CADA programa (priorizando menor milhagem e voo direto)
+  const MAX_PER_PROGRAM = 5;
+  const balancedFlights: Array<{
+    item: any;
+    cheapestReturn: { miles: number; taxes: number; flightCode?: string } | null;
+    isSingleLegNeedingRoundTripDouble: boolean;
+  }> = [];
+
+  for (const [prog, outList] of outboundByProgram.entries()) {
+    const sortedOut = [...outList].sort((a, b) => {
+      const fa = getLowestFareFromFlight(a);
+      const fb = getLowestFareFromFlight(b);
+      if (fa.miles !== fb.miles) return fa.miles - fb.miles;
+      return Number(a.stops ?? 0) - Number(b.stops ?? 0);
+    });
+
+    const retList = returnByProgram.get(prog) || [];
+    let cheapestReturn: { miles: number; taxes: number; flightCode?: string } | null = null;
+    if (searchParams.tripType === "ROUND_TRIP" && retList.length > 0) {
+      const sortedRet = [...retList].sort((a, b) => {
+        const fa = getLowestFareFromFlight(a);
+        const fb = getLowestFareFromFlight(b);
+        return fa.miles - fb.miles;
+      });
+      const bestRet = sortedRet[0];
+      const bestRetFare = getLowestFareFromFlight(bestRet);
+      cheapestReturn = {
+        miles: bestRetFare.miles,
+        taxes: bestRetFare.taxes,
+        flightCode: bestRet.flightCode || bestRet.flightNumber,
+      };
+    }
+
+    // Deduplica voos idênticos dentro do mesmo programa (mesmo flightCode + departureDate)
+    const seenKeys = new Set<string>();
+    let picked = 0;
+    for (const item of sortedOut) {
+      if (picked >= MAX_PER_PROGRAM) break;
+      const dedupKey = `${item.flightCode || item.flightNumber || picked}|${item.departureDate || item.departureTime || ""}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+
+      const isSingleLegNeedingRoundTripDouble =
+        searchParams.tripType === "ROUND_TRIP" &&
+        !cheapestReturn &&
+        item.direction === "OUTBOUND" &&
+        sourceMode === "ECONOMILHA_LIVE";
+
+      balancedFlights.push({
+        item,
+        cheapestReturn,
+        isSingleLegNeedingRoundTripDouble,
+      });
+      picked += 1;
+    }
+  }
 
   const expiresAtIso = new Date(Date.now() + SEARCH_CACHE_TTL_MS).toISOString();
 
-  return rawFlights.slice(0, 15).map((item, idx) => {
+  return balancedFlights.map(({ item, cheapestReturn, isSingleLegNeedingRoundTripDouble }, idx) => {
     const programRaw = String(
       item.airlineLoyalty ||
         item._programHeader ||
@@ -365,60 +579,42 @@ export function normalizeEconomilhaResponseToOffers(
     );
     const airlineInfo = mapEconomilhaProgramToAirline(programRaw);
 
-    // Seleciona a tarifa mais barata dentro de `fares[]` (formato oficial PARSED)
-    const faresList: any[] = Array.isArray(item.fares) ? item.fares : [];
-    const bestFare =
-      faresList.length > 0
-        ? faresList.reduce((min, cur) => {
-            const curMiles = Number(cur?.miles ?? cur?.baseMiles ?? 0);
-            const minMiles = Number(min?.miles ?? min?.baseMiles ?? 0);
-            if (curMiles > 0 && (minMiles === 0 || curMiles < minMiles)) return cur;
-            return min;
-          }, faresList[0])
-        : null;
+    const outFareInfo = getLowestFareFromFlight(item);
+    const bestFare = outFareInfo.fare;
 
-    const rawMilesPerPax = Number(
-      bestFare?.miles ??
-        bestFare?.baseMiles ??
-        item.milesClubPrice ??
-        item.basePrice ??
-        item.miles ??
-        0
-    );
+    // Soma Ida + Volta real quando ROUND_TRIP com RETURN retornado pela EconoMilha
+    const combinedMilesPerPax =
+      cheapestReturn && cheapestReturn.miles > 0
+        ? outFareInfo.miles + cheapestReturn.miles
+        : isSingleLegNeedingRoundTripDouble
+        ? outFareInfo.miles * 2
+        : outFareInfo.miles;
 
     const totalMilesRequired = Math.max(
       1000,
       Math.round(
-        rawMilesPerPax > 0
+        combinedMilesPerPax > 0
           ? item.isTotalMiles
-            ? rawMilesPerPax
-            : rawMilesPerPax * equivalentAdultMultiplier
+            ? combinedMilesPerPax
+            : combinedMilesPerPax * equivalentAdultMultiplier
           : (isInternational ? 52000 : 12500) * equivalentAdultMultiplier
       )
     );
 
-    // Tratamento oficial de taxas (incluindo EUR na TAP -> conversão aproximada BRL)
-    const eurRate = 6.2;
-    let rawTaxPerPax = Number(
-      bestFare?.taxes ?? bestFare?.totalMoney ?? item.taxes ?? 0
-    );
-    if (
-      rawTaxPerPax === 0 &&
-      bestFare?.taxDetails &&
-      bestFare.taxDetails.currency === "EUR"
-    ) {
-      const eurSum =
-        Number(bestFare.taxDetails.boardingTaxMoney || 0) +
-        Number(bestFare.taxDetails.airlineTaxMoney || 0);
-      rawTaxPerPax = Math.round(eurSum * eurRate);
-    }
+    const combinedTaxPerPax =
+      cheapestReturn && cheapestReturn.taxes > 0
+        ? outFareInfo.taxes + cheapestReturn.taxes
+        : isSingleLegNeedingRoundTripDouble
+        ? outFareInfo.taxes * 2
+        : outFareInfo.taxes;
 
     const boardingTaxesTotal = Math.round(
-      rawTaxPerPax > 0
+      combinedTaxPerPax > 0
         ? item.isTotalTaxes
-          ? rawTaxPerPax
-          : rawTaxPerPax * paidSeatsCount
-        : (isInternational ? 385 : 96) * paidSeatsCount
+          ? combinedTaxPerPax
+          : combinedTaxPerPax * paidSeatsCount
+        : (isInternational ? 385 : 54 * (searchParams.tripType === "ROUND_TRIP" ? 2 : 1)) *
+          paidSeatsCount
     );
 
     const mileCostPerThousandApplied =
@@ -433,6 +629,8 @@ export function normalizeEconomilhaResponseToOffers(
         ? bestFare.money
         : item.cashPrice || item.airlineCashPrice || 0
     );
+    // Caso não venha valor em dinheiro neste payload, estima referência inicial
+    // (será substituída pelo preço REAL do tarifado da APIVIAGENS no modo Híbrido!)
     const airlineDirectCashPriceTotal =
       rawCashPrice > totalMilesCostWithTaxes
         ? Math.round(rawCashPrice)
@@ -557,7 +755,7 @@ export function normalizeEconomilhaResponseToOffers(
       flightNumber,
       returnFlightNumber:
         searchParams.tripType === "ROUND_TRIP"
-          ? `${airlineInfo.flightPrefix}${4101 + idx * 37}`
+          ? cheapestReturn?.flightCode || `${airlineInfo.flightPrefix}${4101 + idx * 37}`
           : undefined,
       originAirport,
       destinationAirport,
@@ -877,7 +1075,18 @@ export async function searchFlightsOnEconomilha(params: {
   const { searchParams, pricingConfig } = params;
   const orig = findAirportOrFallback(searchParams.origin, "GRU");
   const dest = findAirportOrFallback(searchParams.destination, "GIG");
-  const programs = selectProgramsForRoute(orig, dest);
+  const basePrograms = selectProgramsForRoute(orig, dest);
+
+  // Consulta Inteligência de Rota para pesquisar somente programas com retorno comprovado neste trecho
+  await getRouteIntelligence(orig.iata, dest.iata);
+  const ecoIntel = filterProvidersUsingRouteIntelligence<EconomilhaProgram>({
+    origin: orig.iata,
+    destination: dest.iata,
+    candidateProviders: basePrograms,
+    gateway: "ECONOMILHA",
+    forceReprobe: params.forceRefresh,
+  });
+  const programs = ecoIntel.selected;
 
   const cacheKey = [
     orig.iata,
@@ -1018,10 +1227,38 @@ export async function searchFlightsOnEconomilha(params: {
 
       metrics.lastLatencyMs = Date.now() - startMs;
 
-      for (const settled of settledCalls) {
+      const ecoProvidersWithResults: Array<{ provider: string; flightsCount: number }> = [];
+      const ecoProvidersEmpty: string[] = [];
+      const ecoAirlinesObserved = new Set<AirlineKey>();
+
+      for (let i = 0; i < settledCalls.length; i++) {
+        const settled = settledCalls[i];
+        const progName = targetPrograms[i];
         if (settled.status === "fulfilled" && settled.value && Array.isArray(settled.value.results)) {
           mergedLiveResults.push(...settled.value.results);
+          const count = settled.value.results.reduce(
+            (sum: number, r: any) =>
+              sum + (Array.isArray(r?.flights) ? r.flights.length : 0),
+            0
+          );
+          if (count > 0) {
+            ecoProvidersWithResults.push({ provider: progName, flightsCount: count });
+            ecoAirlinesObserved.add(mapEconomilhaProgramToAirline(progName).code);
+          } else {
+            ecoProvidersEmpty.push(progName);
+          }
         }
+      }
+
+      if (ecoProvidersWithResults.length > 0 || ecoProvidersEmpty.length > 0) {
+        void recordRouteSearchOutcome({
+          origin: orig.iata,
+          destination: dest.iata,
+          gateway: "ECONOMILHA",
+          providersWithResults: ecoProvidersWithResults,
+          providersEmpty: ecoProvidersEmpty,
+          airlinesObserved: Array.from(ecoAirlinesObserved),
+        });
       }
 
       if (

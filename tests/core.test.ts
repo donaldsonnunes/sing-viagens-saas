@@ -15,8 +15,15 @@ import { DEFAULT_DB, calculateCouponDiscount, type CouponItem } from "@/lib/db";
 import {
   mapEconomilhaProgramToAirline,
   normalizeEconomilhaResponseToOffers,
+  repriceOfferWithRealAirlineCash,
 } from "@/lib/economilhaService";
 import { slugifyShowTitle } from "@/lib/showsHelper";
+import {
+  filterProvidersUsingRouteIntelligence,
+  recordRouteSearchOutcome,
+  resetRouteIntelligence,
+} from "@/lib/routeIntelligence";
+import { extractNearby7DaysAndMonthHighlights } from "@/lib/monthlyCrawlerService";
 
 test("Auth: hashPassword gera hash scrypt e verifyPassword valida corretamente", () => {
   const hashed = hashPassword("SingTeste#2026");
@@ -260,6 +267,116 @@ test("EconoMilha PARSED oficial (OpenAPI 3.1): desempacota results[].flights[] c
   assert.equal(offers[0].pricingBreakdown.totalMilesRequired, 82104);
 });
 
+test("EconoMilha: balanceia LATAM + Smiles, soma Ida+Volta e aplica margem parametrizada (50%) sobre Cia real", () => {
+  const latamOutbounds = Array.from({ length: 20 }, (_, i) => ({
+    id: `latam-out-${i}`,
+    airlineLoyalty: "LATAM",
+    origin: "FLN",
+    destination: "CNF",
+    departureDate: `2026-12-10T${String(7 + (i % 12)).padStart(2, "0")}:00:00`,
+    arrivalDate: `2026-12-10T${String(9 + (i % 12)).padStart(2, "0")}:00:00`,
+    direction: "OUTBOUND",
+    stops: 0,
+    durationMinutes: 120,
+    flightCode: `LA30${i}`,
+    fares: [{ miles: 20000 + i * 500, taxes: 55 }],
+    legs: [],
+  }));
+  const latamReturns = [
+    {
+      id: "latam-ret-1",
+      airlineLoyalty: "LATAM",
+      origin: "CNF",
+      destination: "FLN",
+      departureDate: "2026-12-15T18:00:00",
+      arrivalDate: "2026-12-15T20:00:00",
+      direction: "RETURN",
+      stops: 0,
+      durationMinutes: 120,
+      flightCode: "LA3999",
+      fares: [{ miles: 16000, taxes: 55 }],
+      legs: [],
+    },
+  ];
+  const smilesFlights = [
+    {
+      id: "smiles-out-1",
+      airlineLoyalty: "SMILES",
+      origin: "FLN",
+      destination: "CNF",
+      departureDate: "2026-12-10T10:30:00",
+      arrivalDate: "2026-12-10T12:20:00",
+      direction: "OUTBOUND",
+      stops: 0,
+      durationMinutes: 110,
+      flightCode: "G31500",
+      fares: [{ miles: 18000, taxes: 55 }],
+      legs: [],
+    },
+    {
+      id: "smiles-ret-1",
+      airlineLoyalty: "SMILES",
+      origin: "CNF",
+      destination: "FLN",
+      departureDate: "2026-12-15T19:00:00",
+      arrivalDate: "2026-12-15T20:55:00",
+      direction: "RETURN",
+      stops: 0,
+      durationMinutes: 115,
+      flightCode: "G31501",
+      fares: [{ miles: 17000, taxes: 55 }],
+      legs: [],
+    },
+  ];
+
+  const offers = normalizeEconomilhaResponseToOffers(
+    {
+      results: [
+        { airline: "LATAM", success: true, flights: [...latamOutbounds, ...latamReturns] },
+        { airline: "SMILES", success: true, flights: smilesFlights },
+      ],
+    },
+    {
+      origin: "FLN",
+      destination: "CNF",
+      departureDate: "2026-12-10",
+      returnDate: "2026-12-15",
+      tripType: "ROUND_TRIP",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    DEFAULT_DB.pricingConfig,
+    "ECONOMILHA_LIVE"
+  );
+
+  // Deve conter tanto LATAM (top 5) quanto SMILES (1) — Smiles não foi cortada!
+  const latamOffers = offers.filter((o) => o.operatingAirlineCode === "LATAM");
+  const smilesOffers = offers.filter((o) => o.operatingAirlineCode === "GOL");
+  assert.equal(latamOffers.length, 5);
+  assert.equal(smilesOffers.length, 1);
+
+  // Soma real Ida (20.000) + Volta (16.000) = 36.000 milhas, com código real LA3999
+  assert.equal(latamOffers[0].pricingBreakdown.totalMilesRequired, 36000);
+  assert.equal(latamOffers[0].returnFlightNumber, "LA3999");
+
+  // Re-precificação com preço comercial REAL da Cia Aérea + margem exata de 50%
+  // Custo LATAM: (36.000 / 1000) * 24,50 = R$ 882 + taxas R$ 110 = R$ 992
+  // Se o preço real na Cia for R$ 1.492 -> diferença = R$ 500 -> 50% = R$ 250 lucro -> Sing = R$ 1.242
+  const repriced = repriceOfferWithRealAirlineCash(
+    latamOffers[0],
+    1492,
+    { ...DEFAULT_DB.pricingConfig, profitShareOnSavingsPercent: 50, fixedEmissionFeePerPassenger: 0 },
+    { LATAM: 1492, GOL: 1580 }
+  );
+  assert.equal(repriced.pricingBreakdown.totalMilesCostWithTaxes, 992);
+  assert.equal(repriced.pricingBreakdown.airlineDirectCashPriceTotal, 1492);
+  assert.equal(repriced.pricingBreakdown.grossSpreadDifference, 500);
+  assert.equal(repriced.pricingBreakdown.singProfitAmount, 250);
+  assert.equal(repriced.pricingBreakdown.singFinalSalePriceTotal, 1242);
+  assert.equal(repriced.bestSavingsVsOperatingAirline, 250);
+});
+
 test("SEO Shows: slugifyShowTitle gera slugs limpos sem acentos", () => {
   assert.equal(
     slugifyShowTitle("Rock in Rio — Edição Especial"),
@@ -269,4 +386,73 @@ test("SEO Shows: slugifyShowTitle gera slugs limpos sem acentos", () => {
     slugifyShowTitle("The Town & Grandes Turnês SP"),
     "the-town-grandes-turnes-sp"
   );
+});
+
+test("Inteligência de Rotas: aprende quais Cias retornam no trecho e filtra provedores vazios nas próximas buscas", async () => {
+  await resetRouteIntelligence("FLN", "POA");
+  await recordRouteSearchOutcome({
+    origin: "FLN",
+    destination: "POA",
+    gateway: "ECONOMILHA",
+    providersWithResults: [
+      { provider: "LATAM", flightsCount: 24 },
+      { provider: "SMILES", flightsCount: 12 },
+    ],
+    providersEmpty: ["AZUL"],
+    airlinesObserved: ["LATAM", "GOL"],
+  });
+
+  const ecoFilter = filterProvidersUsingRouteIntelligence({
+    origin: "FLN",
+    destination: "POA",
+    candidateProviders: ["LATAM", "SMILES", "AZUL"],
+    gateway: "ECONOMILHA",
+  });
+
+  assert.equal(ecoFilter.intelligenceApplied, true);
+  assert.deepEqual(ecoFilter.selected, ["LATAM", "SMILES"]);
+  assert.equal(ecoFilter.skippedByIntelligence.length, 1);
+  assert.equal(ecoFilter.skippedByIntelligence[0].provider, "AZUL");
+
+  const apiVFilter = filterProvidersUsingRouteIntelligence({
+    origin: "FLN",
+    destination: "POA",
+    candidateProviders: ["tarifado", "latam", "smiles", "azul"],
+    gateway: "APIVIAGENS",
+    alwaysInclude: ["tarifado"],
+  });
+  assert.equal(apiVFilter.intelligenceApplied, true);
+  assert.deepEqual(apiVFilter.selected, ["tarifado", "latam", "smiles"]);
+});
+
+test("Calendário Mensal: extrai janela de 7 dias próximos e top 3 datas mais baratas do mês", () => {
+  const days = Array.from({ length: 30 }, (_, idx) => {
+    const day = String(idx + 1).padStart(2, "0");
+    return {
+      date: `2026-12-${day}`,
+      dayOfWeekLabel: "Seg",
+      estimatedLowestSingBRL: 600 + ((idx * 37) % 250),
+      estimatedLowestMiles: 14000,
+      bestProviderHint: "latam" as const,
+      isCheapestInWindow: false,
+      isSelectedDate: false,
+      source: "CACHE_REAL" as const,
+    };
+  });
+  // Define explicitamente 3 dias mais baratos do mês
+  days[2].estimatedLowestSingBRL = 410;
+  days[10].estimatedLowestSingBRL = 430;
+  days[24].estimatedLowestSingBRL = 450;
+
+  const { nearby7Days, cheapestMonthDays } = extractNearby7DaysAndMonthHighlights(
+    days,
+    "2026-12-12"
+  );
+
+  assert.equal(nearby7Days.length, 7);
+  assert.equal(nearby7Days[3].date, "2026-12-12");
+  assert.equal(nearby7Days[3].isSelectedDate, true);
+  assert.equal(cheapestMonthDays.length, 3);
+  assert.equal(cheapestMonthDays[0].date, "2026-12-03");
+  assert.equal(cheapestMonthDays[0].estimatedLowestSingBRL, 410);
 });

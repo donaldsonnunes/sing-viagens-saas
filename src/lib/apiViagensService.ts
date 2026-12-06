@@ -1,17 +1,22 @@
 import crypto from "crypto";
-import { AIRPORTS, Airport } from "@/data/airports";
+import { AIRPORTS, type Airport } from "@/data/airports";
 import {
-  AirlineKey,
-  PricingRuleConfig,
+  type AirlineKey,
+  type PricingRuleConfig,
   SUPABASE_KEY,
   SUPABASE_URL,
   logExternalApiTestToSupabase,
 } from "@/lib/db";
 import {
-  FlightOfferResult,
-  FlightSearchParams,
+  type FlightOfferResult,
+  type FlightSearchParams,
   searchAndCompareFlights,
 } from "@/lib/flightEngine";
+import {
+  filterProvidersUsingRouteIntelligence,
+  getRouteIntelligence,
+  recordRouteSearchOutcome,
+} from "@/lib/routeIntelligence";
 
 /**
  * ============================================================================
@@ -769,13 +774,54 @@ export async function searchFlightsWithApiViagensOptimization(params: {
   const shouldCallLiveApi =
     credentials.isConfigured && Boolean(params.allowLiveCreditSpend);
 
-  // 1. Filtra os providers ótimos para a rota (evitando chamadas inúteis nos 7 programas)
-  const routeSelection = selectOptimalProvidersForRoute(
+  // 1. Carrega Inteligência de Rota (Cias que comprovadamente operam/retornam neste trecho)
+  await getRouteIntelligence(
+    params.searchParams.origin,
+    params.searchParams.destination
+  );
+
+  // 1B. Filtra os providers ótimos para a rota (evitando chamadas inúteis nos 7 programas)
+  const baseRouteSelection = selectOptimalProvidersForRoute(
     params.searchParams.origin,
     params.searchParams.destination,
     strategy,
     params.customProviders
   );
+
+  // Aplica filtro de Inteligência Aprendida (pula provedores sem retorno histórico neste trecho,
+  // mantendo 'tarifado' como âncora comercial e respeitando modo Completo/Custom ou forceRefresh)
+  const intelFilter =
+    strategy !== "ALL_ELIGIBLE" && strategy !== "CUSTOM"
+      ? filterProvidersUsingRouteIntelligence<ApiViagensProvider>({
+          origin: params.searchParams.origin,
+          destination: params.searchParams.destination,
+          candidateProviders: baseRouteSelection.queriedProviders,
+          gateway: "APIVIAGENS",
+          alwaysInclude: ["tarifado"],
+          forceReprobe: params.forceRefresh,
+        })
+      : {
+          selected: baseRouteSelection.queriedProviders,
+          skippedByIntelligence: [],
+          intelligenceApplied: false,
+          record: null,
+        };
+
+  const routeSelection: RouteProviderSelection = intelFilter.intelligenceApplied
+    ? {
+        ...baseRouteSelection,
+        queriedProviders: intelFilter.selected,
+        skippedProviders: [
+          ...baseRouteSelection.skippedProviders,
+          ...intelFilter.skippedByIntelligence,
+        ],
+        creditsUsedEstimate: intelFilter.selected.length,
+        creditsSavedByFilter: Math.max(
+          0,
+          ALL_APIVIAGENS_PROVIDERS.length - intelFilter.selected.length
+        ),
+      }
+    : baseRouteSelection;
 
   // 2. Gera chave única normalizada (garantindo consolidação de ida+volta na mesma chave)
   const cacheKey = buildNormalizedSearchCacheKey(
@@ -983,6 +1029,26 @@ export async function searchFlightsWithApiViagensOptimization(params: {
             params.searchParams,
             params.pricingConfig
           );
+
+          // Alimenta a Inteligência de Rotas com quais provedores/cias retornaram voos vs vazios
+          const providersWithResults = billableResults.map((r) => ({
+            provider: r.provider,
+            flightsCount: extractFlightsArrayFromPayload(r.payload, r.provider).length,
+          }));
+          const providersEmpty = successfulResults
+            .filter((r) => extractFlightsArrayFromPayload(r.payload, r.provider).length === 0)
+            .map((r) => r.provider);
+          const airlinesObserved = Array.from(
+            new Set(offers.map((o) => o.operatingAirlineCode))
+          );
+          void recordRouteSearchOutcome({
+            origin: params.searchParams.origin,
+            destination: params.searchParams.destination,
+            gateway: "APIVIAGENS",
+            providersWithResults,
+            providersEmpty,
+            airlinesObserved,
+          });
 
           await logExternalApiTestToSupabase({
             providerName: "APIVIAGENS_OPTIMIZED_GATEWAY",

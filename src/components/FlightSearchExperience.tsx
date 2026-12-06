@@ -79,6 +79,8 @@ export function FlightSearchExperience({
   const [telemetry, setTelemetry] = useState<any>(null);
   const [priceHistory, setPriceHistory] = useState<any>(null);
   const [gatewaySummary, setGatewaySummary] = useState<any>(null);
+  const [monthlyCalendarSummary, setMonthlyCalendarSummary] = useState<any>(null);
+  const [routeIntelligence, setRouteIntelligence] = useState<any>(null);
   const [preSearchCalendar, setPreSearchCalendar] = useState<any[]>([]);
   const [useLiveApi, setUseLiveApi] = useState(true);
 
@@ -176,6 +178,12 @@ export function FlightSearchExperience({
       }
       if (data.gatewaySummary) {
         setGatewaySummary(data.gatewaySummary);
+      }
+      if (data.monthlyCalendarSummary) {
+        setMonthlyCalendarSummary(data.monthlyCalendarSummary);
+      }
+      if (data.routeIntelligence !== undefined) {
+        setRouteIntelligence(data.routeIntelligence);
       }
       if (Array.isArray(data.preSearchCalendar)) {
         setPreSearchCalendar(data.preSearchCalendar);
@@ -1060,9 +1068,23 @@ export function FlightSearchExperience({
           {preSearchCalendar.length > 0 && (
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
-                <span className="font-semibold text-[#172C3B]">
-                  Melhores tarifas na janela de 7 dias (3 antes e 3 depois da sua data):
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-[#172C3B]">
+                    Melhores tarifas na janela de 7 dias (3 antes e 3 depois da sua data):
+                  </span>
+                  {monthlyCalendarSummary && (
+                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#172C3B]/10 text-[#172C3B]">
+                      Mês {monthlyCalendarSummary.yearMonth}: {monthlyCalendarSummary.daysIndexed} dias indexados
+                      {monthlyCalendarSummary.fromCache ? " (Cache 0 créd.)" : " (1 chamada mensal)"}
+                    </span>
+                  )}
+                  {routeIntelligence && routeIntelligence.activeAirlines?.length > 0 && (
+                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Rota aprendida ({routeIntelligence.routeKey}):{" "}
+                      {routeIntelligence.activeAirlines.join(", ")}
+                    </span>
+                  )}
+                </div>
                 {telemetry && (
                   <span className="font-mono text-emerald-700 font-bold">
                     Economia na Sessão: {telemetry.totalSessionCreditsSaved} créd. (R${" "}
@@ -1119,6 +1141,36 @@ export function FlightSearchExperience({
                   );
                 })}
               </div>
+
+              {/* Top 3 datas mais econômicas do mês inteiro (indexado em 1 única chamada mensal) */}
+              {monthlyCalendarSummary?.cheapestMonthDays?.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                  <span className="font-bold text-zinc-500">
+                    ★ 3 datas mais baratas em {monthlyCalendarSummary.yearMonth}:
+                  </span>
+                  {monthlyCalendarSummary.cheapestMonthDays.map((mDay: any) => {
+                    const [, mm, dd] = String(mDay.date).split("-");
+                    return (
+                      <button
+                        key={mDay.date}
+                        type="button"
+                        onClick={() => {
+                          setDepartureDate(mDay.date);
+                          executeFlightSearch(true, mDay.date);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-mono font-bold transition"
+                      >
+                        <span>
+                          {mDay.dayOfWeekLabel} {dd}/{mm}
+                        </span>
+                        <span className="text-[#172C3B]">
+                          {formatBRL(mDay.estimatedLowestSingBRL)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1554,7 +1606,15 @@ export function FlightSearchExperience({
               const specialBagTotal =
                 specialBags * outBag.specialBaggagePricePerWay * legsCount;
               const baseTotal =
-                selectedOutboundOffer.pricingBreakdown.singFinalSalePriceTotal;
+                tripType === "ROUND_TRIP" &&
+                selectedReturnOffer &&
+                selectedReturnOffer.id !== selectedOutboundOffer.id
+                  ? Math.round(
+                      (selectedOutboundOffer.pricingBreakdown.singFinalSalePriceTotal +
+                        selectedReturnOffer.pricingBreakdown.singFinalSalePriceTotal) /
+                        2
+                    )
+                  : selectedOutboundOffer.pricingBreakdown.singFinalSalePriceTotal;
               const finalPurchaseTotal =
                 baseTotal + extraCheckedTotal + specialBagTotal;
 

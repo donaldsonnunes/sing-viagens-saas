@@ -1,18 +1,27 @@
-import { PricingRuleConfig } from "@/lib/db";
-import { FlightOfferResult, FlightSearchParams } from "@/lib/flightEngine";
+import type { AirlineKey, PricingRuleConfig } from "@/lib/db";
+import type { FlightOfferResult, FlightSearchParams } from "@/lib/flightEngine";
 import {
-  ApiViagensOptimizationTelemetry,
-  ApiViagensProvider,
-  PreSearchCalendarDay,
-  SearchOptimizationStrategy,
+  type ApiViagensOptimizationTelemetry,
+  type ApiViagensProvider,
+  type PreSearchCalendarDay,
+  type SearchOptimizationStrategy,
   searchFlightsWithApiViagensOptimization,
 } from "@/lib/apiViagensService";
 import {
-  EconomilhaPriceHistory,
+  type EconomilhaPriceHistory,
   fetchRoutePriceHistoryFromEconomilha,
   findEconomilhaCachedOfferById,
+  repriceOfferWithRealAirlineCash,
   searchFlightsOnEconomilha,
 } from "@/lib/economilhaService";
+import {
+  ensureMonthlyCalendarIndexedForRoute,
+  type MonthlyCalendarIntelligenceSummary,
+} from "@/lib/monthlyCrawlerService";
+import {
+  getRouteIntelligence,
+  type RouteIntelligenceRecord,
+} from "@/lib/routeIntelligence";
 
 export type FlightProviderMode = "HYBRID" | "APIVIAGENS" | "ECONOMILHA";
 
@@ -88,6 +97,8 @@ export async function searchFlightsUnifiedGateway(params: {
   preSearchCalendar: PreSearchCalendarDay[];
   priceHistory: EconomilhaPriceHistory;
   gatewaySummary: UnifiedGatewaySummary;
+  monthlyCalendarSummary: MonthlyCalendarIntelligenceSummary;
+  routeIntelligence: RouteIntelligenceRecord | null;
 }> {
   const providerMode: FlightProviderMode =
     params.providerMode === "APIVIAGENS" || params.providerMode === "ECONOMILHA"
@@ -149,7 +160,63 @@ export async function searchFlightsUnifiedGateway(params: {
     };
   });
 
-  const ecoOffers: FlightOfferResult[] = economilhaRes?.offers || [];
+  const rawEcoOffers: FlightOfferResult[] = economilhaRes?.offers || [];
+
+  // No modo Híbrido, extrai os preços comerciais REAIS em R$ das Cias Aéreas vindos
+  // do tarifado da APIVIAGENS e recalcula os voos da EconoMilha aplicando a margem
+  // parametrizada do /admin (ex.: 50% do spread entre Cia Real e Custo em Milhas).
+  const realCashByFlight = new Map<string, number>();
+  const realCashByAirline: Partial<Record<AirlineKey, number>> = {};
+  let lowestRouteRealCash = 0;
+
+  for (const offer of apiOffers) {
+    const cashVal = Number(offer.pricingBreakdown.airlineDirectCashPriceTotal || 0);
+    if (cashVal <= 0) continue;
+
+    if (lowestRouteRealCash === 0 || cashVal < lowestRouteRealCash) {
+      lowestRouteRealCash = cashVal;
+    }
+
+    const flKey = `${offer.operatingAirlineCode}|${offer.flightNumber}`;
+    const prevFl = realCashByFlight.get(flKey);
+    if (!prevFl || cashVal < prevFl) {
+      realCashByFlight.set(flKey, cashVal);
+    }
+
+    const prevAir = realCashByAirline[offer.operatingAirlineCode];
+    if (!prevAir || cashVal < prevAir) {
+      realCashByAirline[offer.operatingAirlineCode] = cashVal;
+    }
+
+    for (const comp of offer.airlineDirectComparison || []) {
+      const code = comp.airlineCode as AirlineKey;
+      const cPrice = Number(comp.directWebsitePriceTotal || 0);
+      if (cPrice > 0) {
+        const existingComp = realCashByAirline[code];
+        if (!existingComp || cPrice < existingComp) {
+          realCashByAirline[code] = cPrice;
+        }
+      }
+    }
+  }
+
+  const ecoOffers: FlightOfferResult[] = rawEcoOffers.map((eco) => {
+    const flKey = `${eco.operatingAirlineCode}|${eco.flightNumber}`;
+    const matchedRealCash =
+      realCashByFlight.get(flKey) ||
+      realCashByAirline[eco.operatingAirlineCode] ||
+      lowestRouteRealCash;
+
+    if (matchedRealCash > 0) {
+      return repriceOfferWithRealAirlineCash(
+        eco,
+        matchedRealCash,
+        params.pricingConfig,
+        realCashByAirline
+      );
+    }
+    return eco;
+  });
 
   // Mesclagem inteligente sem duplicatas: prioriza menor preço e preserva offer_id da APIVIAGENS
   const dedupMap = new Map<string, FlightOfferResult>();
@@ -196,10 +263,32 @@ export async function searchFlightsUnifiedGateway(params: {
       totalSessionCacheHits: 0,
     };
 
-  // Se rodou apenas EconoMilha, gera calendário de 7 dias compatível
+  // Indexação automática do mês inteiro (30/31 dias em 1 chamada multitrecho na 1ª busca do mês)
+  const lowestMergedSingPrice =
+    mergedOffers.length > 0
+      ? mergedOffers[0].pricingBreakdown.singFinalSalePriceTotal
+      : priceHistory.lowestBrl;
+
+  const [monthlyIndexed, routeIntelligence] = await Promise.all([
+    ensureMonthlyCalendarIndexedForRoute({
+      origin: params.searchParams.origin,
+      destination: params.searchParams.destination,
+      departureDate: params.searchParams.departureDate,
+      cabinClass: params.searchParams.cabinClass,
+      allowLiveAnchorCall: Boolean(params.allowLiveCreditSpend),
+      baseReferencePriceBRL: lowestMergedSingPrice,
+    }),
+    getRouteIntelligence(
+      params.searchParams.origin,
+      params.searchParams.destination
+    ),
+  ]);
+
   const preSearchCalendar: PreSearchCalendarDay[] =
-    apiViagensRes?.preSearchCalendar ||
-    buildCalendarFromPriceHistory(params.searchParams, priceHistory);
+    monthlyIndexed.nearby7Days.length > 0
+      ? monthlyIndexed.nearby7Days
+      : apiViagensRes?.preSearchCalendar ||
+        buildCalendarFromPriceHistory(params.searchParams, priceHistory);
 
   const sourcesUsed: UnifiedGatewaySummary["sourcesUsed"] = [];
   if (apiOffers.length > 0) sourcesUsed.push("APIVIAGENS");
@@ -218,6 +307,8 @@ export async function searchFlightsUnifiedGateway(params: {
       mergedUniqueOffersCount: mergedOffers.length,
       economilhaMode: economilhaRes?.mode || "SKIPPED",
     },
+    monthlyCalendarSummary: monthlyIndexed.summary,
+    routeIntelligence,
   };
 }
 

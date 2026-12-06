@@ -29,13 +29,15 @@ export function AdminV3ModulesPanel() {
   const [couponMsg, setCouponMsg] = useState("");
 
   const [groupQuotes, setGroupQuotes] = useState<any[]>([]);
+  const [learnedRoutes, setLearnedRoutes] = useState<any[]>([]);
 
   const loadAll = async () => {
     try {
-      const [ecoRes, cpnRes, portalRes] = await Promise.all([
+      const [ecoRes, cpnRes, portalRes, intelRes] = await Promise.all([
         fetch("/api/economilha/status", { cache: "no-store" }),
         fetch("/api/coupons", { cache: "no-store" }),
         fetch("/api/portal", { cache: "no-store" }),
+        fetch("/api/intelligence/routes", { cache: "no-store" }),
       ]);
       if (ecoRes.ok) setEcoStatus(await ecoRes.json());
       if (cpnRes.ok) {
@@ -46,8 +48,28 @@ export function AdminV3ModulesPanel() {
         const p = await portalRes.json();
         if (Array.isArray(p.groupQuotes)) setGroupQuotes(p.groupQuotes);
       }
+      if (intelRes.ok) {
+        const ri = await intelRes.json();
+        if (Array.isArray(ri.routes)) setLearnedRoutes(ri.routes);
+      }
     } catch {
       // ignore network error
+    }
+  };
+
+  const handleResetRouteIntel = async (origin: string, destination: string) => {
+    const res = await fetch("/api/intelligence/routes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "RESET_ROUTE",
+        origin,
+        destination,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.routes)) setLearnedRoutes(data.routes);
     }
   };
 
@@ -437,6 +459,77 @@ export function AdminV3ModulesPanel() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* 8. Inteligência de Rotas & Cias Aéreas Aprendidas por Trecho (v3.1) */}
+      <div className="rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
+          <div className="flex items-center gap-2">
+            <Activity className="w-5 h-5 text-[#BD9472]" />
+            <div>
+              <h2 className="font-display text-lg font-extrabold text-[#09090B]">
+                8. Inteligência de Rotas — Cias Aprendidas por Trecho (Economia de Créditos)
+              </h2>
+              <p className="text-xs text-zinc-500">
+                A cada pesquisa, o motor registra quais companhias/programas realmente retornaram voos na rota e passa a consultar somente elas por 7 dias.
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-mono text-xs font-bold">
+            {learnedRoutes.length} trecho(s) aprendido(s)
+          </span>
+        </div>
+
+        {learnedRoutes.length === 0 ? (
+          <div className="p-6 rounded-xl bg-zinc-50 border border-dashed border-zinc-300 text-center text-xs text-zinc-500">
+            Nenhum trecho treinado ainda nesta instância. Assim que pesquisas reais forem executadas em <code>/pesquisa</code>, as companhias ativas por trecho aparecerão aqui automaticamente.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {learnedRoutes.map((rt) => (
+              <div
+                key={rt.routeKey}
+                className="p-4 rounded-xl border border-zinc-200 bg-zinc-50/70 space-y-2 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-extrabold text-sm text-[#172C3B]">
+                    {rt.origin} → {rt.destination}
+                  </span>
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">
+                    {rt.totalSearches} busca(s)
+                  </span>
+                </div>
+                <div className="text-[11px] text-zinc-600">
+                  <strong>Cias ativas:</strong>{" "}
+                  {rt.activeAirlines?.length > 0 ? rt.activeAirlines.join(", ") : "—"}
+                </div>
+                <div className="text-[11px] text-zinc-600">
+                  <strong>EconoMilha:</strong>{" "}
+                  {rt.activeEconomilhaPrograms?.length > 0
+                    ? rt.activeEconomilhaPrograms.join(", ")
+                    : "—"}
+                </div>
+                {rt.emptyProviders?.length > 0 && (
+                  <div className="text-[11px] text-amber-700">
+                    <strong>Poupados (sem retorno):</strong> {rt.emptyProviders.join(", ")}
+                  </div>
+                )}
+                <div className="pt-2 border-t border-zinc-200 flex items-center justify-between">
+                  <span className="text-[10px] text-zinc-400">
+                    Re-sondagem: {String(rt.reprobeAfter || "").slice(0, 10)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleResetRouteIntel(rt.origin, rt.destination)}
+                    className="text-[11px] font-bold text-[#172C3B] hover:text-[#BD9472] underline"
+                  >
+                    Re-sondar todas
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import {
   APIVIAGENS_BASE_URL,
   CREDITS_PER_PROVIDER_SEARCH,
-  PreSearchCalendarDay,
+  type PreSearchCalendarDay,
 } from "@/lib/apiViagensService";
 import { SUPABASE_KEY, SUPABASE_URL, logExternalApiTestToSupabase } from "@/lib/db";
 
@@ -252,4 +252,193 @@ export async function getMonthlyCalendarFromSupabase(params: {
   } catch {
     return [];
   }
+}
+
+const MONTHLY_SYNC_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas por rota/mês
+
+const globalForMonthly = globalThis as unknown as {
+  __singMonthlySyncedAt?: Map<string, number>;
+  __singMonthlyDaysCache?: Map<string, PreSearchCalendarDay[]>;
+};
+
+const monthlySyncedAt =
+  globalForMonthly.__singMonthlySyncedAt ||
+  (globalForMonthly.__singMonthlySyncedAt = new Map());
+
+const monthlyDaysCache =
+  globalForMonthly.__singMonthlyDaysCache ||
+  (globalForMonthly.__singMonthlyDaysCache = new Map());
+
+export interface MonthlyCalendarIntelligenceSummary {
+  yearMonth: string;
+  daysIndexed: number;
+  verifiedDaysCount: number;
+  fromCache: boolean;
+  strategyUsed: "CACHE_HIT_0_CREDITS" | "MULTITRECHO_6_ANCHORS" | "FIXED_COST_SEASONAL_FEED";
+  cheapestMonthDays: PreSearchCalendarDay[];
+}
+
+/**
+ * Garante que o mês completo (30/31 dias) da rota esteja indexado.
+ * - Se já houver calendário verificado em memória ou Supabase (<12h): custo 0 créditos!
+ * - Se for a 1ª busca real da rota/mês (`allowLiveAnchorCall: true`): dispara 1 única chamada
+ *   `multitrecho` (25 créditos = mesmo custo de 1 data) para indexar o mês inteiro de 30/31 dias.
+ */
+export async function ensureMonthlyCalendarIndexedForRoute(params: {
+  origin: string;
+  destination: string;
+  departureDate: string;
+  cabinClass?: string;
+  allowLiveAnchorCall?: boolean;
+  baseReferencePriceBRL?: number;
+}): Promise<{
+  allMonthDays: PreSearchCalendarDay[];
+  nearby7Days: PreSearchCalendarDay[];
+  summary: MonthlyCalendarIntelligenceSummary;
+}> {
+  const origin = params.origin.trim().toUpperCase();
+  const destination = params.destination.trim().toUpperCase();
+  const yearMonth = params.departureDate.slice(0, 7);
+  const cabinClass = (params.cabinClass || "ECONOMY").toUpperCase();
+  const cacheKey = `${origin}|${destination}|${yearMonth}|${cabinClass}`;
+
+  let allMonthDays: PreSearchCalendarDay[] = [];
+  let fromCache = false;
+  let strategyUsed: MonthlyCalendarIntelligenceSummary["strategyUsed"] =
+    "CACHE_HIT_0_CREDITS";
+
+  const lastSync = monthlySyncedAt.get(cacheKey);
+  const memDays = monthlyDaysCache.get(cacheKey);
+  if (lastSync && Date.now() - lastSync < MONTHLY_SYNC_TTL_MS && memDays && memDays.length >= 28) {
+    allMonthDays = memDays;
+    fromCache = true;
+  } else {
+    const supaDays = await getMonthlyCalendarFromSupabase({
+      origin,
+      destination,
+      yearMonth,
+      cabinClass,
+    });
+    const hasVerified = supaDays.some((d) => d.source === "CACHE_REAL");
+    if (supaDays.length >= 28 && (hasVerified || !params.allowLiveAnchorCall)) {
+      allMonthDays = supaDays;
+      fromCache = true;
+      monthlySyncedAt.set(cacheKey, Date.now());
+      monthlyDaysCache.set(cacheKey, supaDays);
+    } else {
+      const crawled = await crawlAndPopulateMonthlyCalendar({
+        origin,
+        destination,
+        yearMonth,
+        cabinClass,
+        useApiAnchors: Boolean(params.allowLiveAnchorCall),
+        baseReferencePriceBRL: params.baseReferencePriceBRL,
+      });
+      allMonthDays = crawled.days;
+      strategyUsed = crawled.strategyUsed;
+      monthlySyncedAt.set(cacheKey, Date.now());
+      monthlyDaysCache.set(cacheKey, crawled.days);
+    }
+  }
+
+  // Atualiza o dia selecionado com o menor preço real encontrado agora (se disponível)
+  if (params.baseReferencePriceBRL && params.baseReferencePriceBRL > 0) {
+    allMonthDays = allMonthDays.map((d) =>
+      d.date === params.departureDate
+        ? {
+            ...d,
+            estimatedLowestSingBRL: Math.min(
+              d.estimatedLowestSingBRL,
+              Math.round(params.baseReferencePriceBRL!)
+            ),
+            source: params.allowLiveAnchorCall ? "CACHE_REAL" : d.source,
+          }
+        : d
+    );
+    monthlyDaysCache.set(cacheKey, allMonthDays);
+  }
+
+  const { nearby7Days, cheapestMonthDays } = extractNearby7DaysAndMonthHighlights(
+    allMonthDays,
+    params.departureDate
+  );
+
+  return {
+    allMonthDays,
+    nearby7Days,
+    summary: {
+      yearMonth,
+      daysIndexed: allMonthDays.length,
+      verifiedDaysCount: allMonthDays.filter((d) => d.source === "CACHE_REAL").length,
+      fromCache,
+      strategyUsed,
+      cheapestMonthDays,
+    },
+  };
+}
+
+/**
+ * Extrai a janela de 7 dias centrada na data escolhida (-3 a +3 dias)
+ * e os 3 dias mais econômicos do mês inteiro para exibição imediata na UI.
+ */
+export function extractNearby7DaysAndMonthHighlights(
+  monthDays: PreSearchCalendarDay[],
+  selectedDepartureDate: string
+): {
+  nearby7Days: PreSearchCalendarDay[];
+  cheapestMonthDays: PreSearchCalendarDay[];
+} {
+  const baseDate = new Date(`${selectedDepartureDate}T12:00:00`);
+  if (isNaN(baseDate.getTime()) || monthDays.length === 0) {
+    return { nearby7Days: [], cheapestMonthDays: [] };
+  }
+
+  const byDate = new Map(monthDays.map((d) => [d.date, d]));
+  const weekDays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  const avgPrice = Math.round(
+    monthDays.reduce((s, d) => s + d.estimatedLowestSingBRL, 0) / monthDays.length
+  );
+  const avgMiles = Math.round(
+    monthDays.reduce((s, d) => s + d.estimatedLowestMiles, 0) / monthDays.length
+  );
+
+  const windowRaw: PreSearchCalendarDay[] = [];
+  for (let offset = -3; offset <= 3; offset++) {
+    const d = new Date(baseDate.getTime() + offset * 86400000);
+    const iso = d.toISOString().slice(0, 10);
+    const existing = byDate.get(iso);
+    if (existing) {
+      windowRaw.push(existing);
+    } else {
+      const dow = d.getDay();
+      windowRaw.push({
+        date: iso,
+        dayOfWeekLabel: weekDays[dow],
+        estimatedLowestSingBRL: avgPrice,
+        estimatedLowestMiles: avgMiles,
+        bestProviderHint: "latam",
+        isCheapestInWindow: false,
+        isSelectedDate: false,
+        source: "FIXED_COST_MATRIX",
+      });
+    }
+  }
+
+  const minWindow = Math.min(...windowRaw.map((d) => d.estimatedLowestSingBRL));
+  const nearby7Days = windowRaw.map((d) => ({
+    ...d,
+    isSelectedDate: d.date === selectedDepartureDate,
+    isCheapestInWindow: d.estimatedLowestSingBRL === minWindow,
+  }));
+
+  const cheapestMonthDays = [...monthDays]
+    .sort((a, b) => a.estimatedLowestSingBRL - b.estimatedLowestSingBRL)
+    .slice(0, 3)
+    .map((d) => ({
+      ...d,
+      isSelectedDate: d.date === selectedDepartureDate,
+      isCheapestInWindow: true,
+    }));
+
+  return { nearby7Days, cheapestMonthDays };
 }

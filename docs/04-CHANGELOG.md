@@ -4,6 +4,19 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [3.1.0] — 2026-12-06
+### Adicionado (Inteligência de Cias por Trecho, Calibragem EconoMilha OpenAPI 3.1 e Indexação Mensal Automática)
+- **Motor de Inteligência de Rotas (`src/lib/routeIntelligence.ts`, `src/app/api/intelligence/routes/route.ts`, `supabase/migrations/20261206174500_add_route_airline_intelligence.sql`)**:
+  - A cada busca real (APIVIAGENS ou EconoMilha), registra quais companhias aéreas/programas efetivamente retornaram voos na rota (`Origem → Destino`) e quais retornaram vazios.
+  - Nas pesquisas seguintes do mesmo trecho (por 7 dias até re-sondagem automática ou manual no `/admin`), filtra automaticamente os provedores para consultar somente as companhias ativas no trecho, reduzindo consumo de créditos e latência.
+- **Calibragem EconoMilha OpenAPI 3.1 + Cruzamento com Tarifa Real da Cia + Margem 50% (`src/lib/economilhaService.ts`, `src/lib/flightGateway.ts`)**:
+  - Contratos ajustados para `GET /quota`, `POST /flights/search` (`responseFormat: "PARSED"`, 1 programa por chamada com `Promise.allSettled` e timeout de 65s) e `GET /intelligence/flights/history` com header `Accept: application/vnd.economilha.v1+json`.
+  - Seleção balanceada (Top 5 mais baratos por programa), soma justa de Ida + Volta (`OUTBOUND` + menor `RETURN`) e re-precificação no modo Híbrido cruzando milhas da EconoMilha com a tarifa comercial real da Cia (`tarifado` APIVIAGENS) aplicando o percentual parametrizado no `/admin` (`50%`).
+- **Indexação Automática de 1 Mês em 1 Chamada (`src/lib/monthlyCrawlerService.ts`, `src/components/FlightSearchExperience.tsx`)**:
+  - `ensureMonthlyCalendarIndexedForRoute` garante a indexação dos 30/31 dias do mês via `multitrecho` (mesmo custo de 1 data = 25 créditos na APIVIAGENS, com cache de 12h) e exibe na `/pesquisa` tanto a janela de **7 dias próximos** quanto as **3 datas mais baratas do mês**.
+
+---
+
 ## [3.0.0] — 2026-12-06
 ### Adicionado (Blindagem de Segurança, Integração EconoMilha API v1, SEO `/shows/[slug]`, Cupons, Timeline PNR, Fase 2 Grupos & Testes)
 - **Integração Multi-Provedor com EconoMilha API v1 (`src/lib/economilhaService.ts`, `src/lib/flightGateway.ts`, `src/app/api/flights/history/route.ts`, `src/app/api/economilha/status/route.ts`)**:
