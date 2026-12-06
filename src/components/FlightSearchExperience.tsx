@@ -1480,6 +1480,14 @@ export function FlightSearchExperience({
                                 ↓ Abaixo da média
                               </span>
                             )}
+                            {typeof offer.availableSeats === "number" &&
+                              offer.availableSeats > 0 &&
+                              offer.availableSeats <= 5 && (
+                                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                                  Restam {offer.availableSeats}{" "}
+                                  {offer.availableSeats === 1 ? "assento" : "assentos"} nesta tarifa
+                                </span>
+                              )}
                           </div>
                           {offer.bestSavingsVsOperatingAirline > 0 && (
                             <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/60">

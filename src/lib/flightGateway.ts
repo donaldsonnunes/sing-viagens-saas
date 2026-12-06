@@ -5,7 +5,12 @@ import {
   SUPABASE_URL,
   logExternalApiTestToSupabase,
 } from "@/lib/db";
-import type { FlightOfferResult, FlightSearchParams } from "@/lib/flightEngine";
+import {
+  type FlightOfferResult,
+  type FlightSearchParams,
+  filterOffersBySeatAvailability,
+  getRequiredSeatsCount,
+} from "@/lib/flightEngine";
 import {
   type ApiViagensOptimizationTelemetry,
   type ApiViagensProvider,
@@ -271,6 +276,11 @@ export async function searchFlightsUnifiedGateway(params: {
     return { merged, ecoRepriced };
   };
 
+  const requiredSeats = getRequiredSeatsCount(
+    params.searchParams.adults,
+    params.searchParams.childrenAges
+  );
+
   const outboundMergedRes = crossPriceAndMergeLeg(
     apiOutbound,
     rawEcoOutbound,
@@ -281,8 +291,14 @@ export async function searchFlightsUnifiedGateway(params: {
       ? crossPriceAndMergeLeg(apiReturn, rawEcoReturn, apiOutbound)
       : { merged: [], ecoRepriced: [] };
 
-  const mergedOffers = outboundMergedRes.merged;
-  const mergedReturnOffers = returnMergedRes.merged;
+  const mergedOffers = filterOffersBySeatAvailability(
+    outboundMergedRes.merged,
+    requiredSeats
+  );
+  const mergedReturnOffers = filterOffersBySeatAvailability(
+    returnMergedRes.merged,
+    requiredSeats
+  );
   const apiOffers = apiOutbound;
   const ecoOffers = outboundMergedRes.ecoRepriced;
 
@@ -298,6 +314,7 @@ export async function searchFlightsUnifiedGateway(params: {
       airline: o.operatingAirlineCode,
       flightNumber: o.flightNumber,
       returnFlightNumber: o.returnFlightNumber || null,
+      availableSeats: o.availableSeats ?? null,
       loyaltyProgram: o.loyaltyProgram || o.operatingAirlineCode.toLowerCase(),
       stops: o.stops,
       totalMilesRequired: o.pricingBreakdown.totalMilesRequired,
@@ -341,8 +358,11 @@ export async function searchFlightsUnifiedGateway(params: {
       const dest = params.searchParams.destination.trim().toUpperCase();
       const cabin = (params.searchParams.cabinClass || "ECONOMY").toUpperCase();
       const nowIso = new Date().toISOString();
+      const ecoChd = params.searchParams.childrenAges.filter((a) => a >= 2).length;
+      const ecoInf = params.searchParams.childrenAges.filter((a) => a < 2).length;
+      const ecoPaxTag = `ADT${params.searchParams.adults}_CHD${ecoChd}_INF${ecoInf}`;
       const ecoRow = {
-        id: `leg_${orig}_${dest}_${params.searchParams.departureDate}_economilha_${cabin}`,
+        id: `leg_${orig}_${dest}_${params.searchParams.departureDate}_economilha_${cabin}_${ecoPaxTag}`,
         origin: orig,
         destination: dest,
         flight_date: params.searchParams.departureDate,

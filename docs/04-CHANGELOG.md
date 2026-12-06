@@ -4,6 +4,20 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [3.2.0] — 2026-12-06
+### Melhorado (Proteção de Login em Buscas Pagas, Ida e Volta Separadas por Trecho/Passageiro e Filtro de Assentos)
+- **Autenticação obrigatória para buscas em APIs cobradas (`src/app/api/flights/search/route.ts`, `src/components/FlightSearchExperience.tsx`)**:
+  - Buscas com `allowLiveCreditSpend: true` sem sessão `HttpOnly` válida retornam `HTTP 401` (`requiresAuth: true`) com **0 créditos consumidos**, exibindo CTA direto para `/conta?redirect=/pesquisa?...` preservando origem, destino e datas.
+- **Separação real de Ida e Volta + Precificação por Trecho e por Passageiro (`src/lib/economilhaService.ts`, `src/lib/apiViagensService.ts`, `src/lib/flightGateway.ts`, `src/components/FlightSearchExperience.tsx`, `src/app/checkout/page.tsx`, `src/app/api/account/route.ts`)**:
+  - Gateway retorna `offers` (Ida) e `returnOffers` (Volta) com `priceScope: "PER_LEG"`, horários, conexões e números de voo reais de cada trecho, eliminando o reaproveitamento dos cards da ida na etapa de volta e removendo placeholders `LA—`/`AD—` no comparativo "Mesmo Voo".
+  - Cards informam explicitamente preço **por trecho e por passageiro** (e total do trecho para múltiplos viajantes); o painel lateral e o checkout somam **Ida + Volta** com validação server-side de ambos os `offerId`s.
+- **Disponibilidade de Assentos & Isolamento por Passageiros (`src/lib/flightEngine.ts`, `src/lib/economilhaService.ts`, `src/lib/apiViagensService.ts`, `src/lib/flightGateway.ts`)**:
+  - Leitura de `availableSeats` (EconoMilha) e `available_seats`/`seats_available`/`seats` (APIVIAGENS), descartando trechos com menos vagas do que `adultos + crianças` (bebês de colo 0–1 ano não ocupam assento).
+  - Interseção persistente no Supabase (`flight_leg_inventory`) agora valida composição exata de passageiros (`ADT/CHD/INF`) e grava o trecho de volta separadamente.
+  - Selo visual **"Restam X assentos nesta tarifa"** quando a Cia reporta até 5 vagas; cobertura ampliada para **14 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [3.1.0] — 2026-12-06
 ### Adicionado (Inteligência de Cias por Trecho, Calibragem EconoMilha OpenAPI 3.1 e Indexação Mensal Automática)
 - **Motor de Inteligência de Rotas (`src/lib/routeIntelligence.ts`, `src/app/api/intelligence/routes/route.ts`, `supabase/migrations/20261206174500_add_route_airline_intelligence.sql`)**:

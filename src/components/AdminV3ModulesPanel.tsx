@@ -174,7 +174,7 @@ export function AdminV3ModulesPanel() {
                 ? `● LIVE ATIVO (${ecoStatus.quota.remaining}/${ecoStatus.quota.limit} créd.)`
                 : ecoStatus?.keyAuthenticated
                 ? `▲ KEY AUTENTICADA • SALDO: ${ecoStatus?.quota?.remaining ?? 0}/${ecoStatus?.quota?.limit ?? 0} créd.`
-                : "○ MODO SANDBOX (Adicione ECONOMILHA_API_KEY no .env.local)"}
+                : "○ MODO SANDBOX (Configure ECONOMILHA_API_KEY nas variáveis de ambiente)"}
             </span>
             <button
               type="button"
@@ -191,19 +191,23 @@ export function AdminV3ModulesPanel() {
           <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
             <div className="text-zinc-400">Quota Restante (Live)</div>
             <div className="font-mono text-xl font-extrabold text-[#BD9472] mt-1">
-              {ecoStatus?.quota ? `${ecoStatus.quota.remaining} / ${ecoStatus.quota.limit}` : "N/A"}
+              {ecoStatus?.quota
+                ? `${Number(ecoStatus.quota.remaining).toLocaleString("pt-BR")} / ${Number(ecoStatus.quota.limit).toLocaleString("pt-BR")}`
+                : "N/A"}
             </div>
           </div>
           <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
-            <div className="text-zinc-400">Buscas / Cache Hits</div>
+            <div className="text-zinc-400">Créditos Consumidos (Real)</div>
+            <div className="font-mono text-xl font-extrabold text-amber-300 mt-1">
+              {ecoStatus?.quota
+                ? `${Number(ecoStatus.quota.consumed ?? 0).toLocaleString("pt-BR")} créd.`
+                : "N/A"}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
+            <div className="text-zinc-400">Buscas Sessão / Cache Hits</div>
             <div className="font-mono text-xl font-extrabold text-emerald-400 mt-1">
               {ecoStatus?.metrics?.totalSearches ?? 0} / {ecoStatus?.metrics?.cacheHits ?? 0}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
-            <div className="text-zinc-400">Consultas de Histórico</div>
-            <div className="font-mono text-xl font-extrabold text-white mt-1">
-              {ecoStatus?.metrics?.historyLookups ?? 0}
             </div>
           </div>
           <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
@@ -213,6 +217,31 @@ export function AdminV3ModulesPanel() {
             </div>
           </div>
         </div>
+
+        {Array.isArray(ecoStatus?.quota?.usageByCompany) &&
+          ecoStatus.quota.usageByCompany.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-zinc-400 font-semibold">
+                Consumo real por companhia (EconoMilha):
+              </span>
+              {ecoStatus.quota.usageByCompany.map((u: any) => (
+                <span
+                  key={u.airlineLoyalty}
+                  className="font-mono px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-[#E8E2D9]"
+                >
+                  <strong className="text-[#BD9472]">{u.airlineLoyalty}</strong>:{" "}
+                  {u.consumed} créd.
+                </span>
+              ))}
+            </div>
+          )}
+
+        {!ecoStatus?.keyAuthenticated && (
+          <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-4 py-2.5 text-xs text-amber-200">
+            <strong>Variável ausente neste ambiente:</strong> adicione{" "}
+            <code>ECONOMILHA_API_KEY</code> nas variáveis de ambiente do servidor/hospedagem (ex.: Vercel → Project Settings → Environment Variables) e faça um novo deploy para ativar a quota ao vivo em produção.
+          </div>
+        )}
 
         {ecoStatus?.keyAuthenticated && (ecoStatus?.quota?.remaining ?? 0) === 0 && (
           <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-4 py-2.5 text-xs text-amber-200">

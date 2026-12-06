@@ -50,6 +50,7 @@ export interface FlightOfferResult {
   loyaltyProgram?: string;
   legDirection?: "OUTBOUND" | "RETURN";
   priceScope?: "PER_LEG" | "ROUND_TRIP_COMBINED";
+  availableSeats?: number | null;
   priceHistorySignal?: "BELOW_AVERAGE" | "AT_AVERAGE" | "ABOVE_AVERAGE";
   operatingAirlineCode: AirlineKey;
   operatingAirlineName: string;
@@ -87,6 +88,39 @@ export interface FlightOfferResult {
   };
   airlineDirectComparison: AirlineCompetitorComparison[];
   bestSavingsVsOperatingAirline: number;
+}
+
+export function getRequiredSeatsCount(
+  adults: number,
+  childrenAges: number[] = []
+): number {
+  const safeAdults = Math.max(1, Number(adults) || 1);
+  const seatedChildren = Array.isArray(childrenAges)
+    ? childrenAges.filter((age) => Number(age) >= 2).length
+    : 0;
+  return safeAdults + seatedChildren;
+}
+
+/**
+ * Filtra ofertas garantindo que trechos com contagem explícita de assentos
+ * (`availableSeats` informado pela Cia) comportem todos os passageiros que
+ * ocupam assento (adultos + crianças >= 2 anos; bebês de colo não ocupam assento).
+ * Quando `availableSeats` é `null`/`undefined` (Cia não informa), mantém a oferta
+ * pois a própria busca na API já enviou o número de passageiros.
+ */
+export function filterOffersBySeatAvailability(
+  offers: FlightOfferResult[],
+  requiredSeats: number
+): FlightOfferResult[] {
+  const needed = Math.max(1, Number(requiredSeats) || 1);
+  return offers.filter((offer) => {
+    if (offer.availableSeats === null || offer.availableSeats === undefined) {
+      return true;
+    }
+    const seats = Number(offer.availableSeats);
+    if (!Number.isFinite(seats)) return true;
+    return seats >= needed;
+  });
 }
 
 function findAirportOrDefault(iata: string, fallbackIata: string): Airport {

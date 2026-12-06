@@ -318,6 +318,26 @@ export async function fetchEconomilhaQuota(
   }
 }
 
+function parseEconomilhaAvailableSeats(item: any, fare?: any): number | null {
+  const candidates = [
+    fare?.availableSeats,
+    fare?.seatsAvailable,
+    fare?.remainingSeats,
+    item?.availableSeats,
+    item?.seatsAvailable,
+    item?.remainingSeats,
+    item?.seats,
+  ];
+  for (const val of candidates) {
+    if (val === null || val === undefined || val === "") continue;
+    const n = Number(val);
+    if (Number.isFinite(n) && n >= 0) {
+      return Math.floor(n);
+    }
+  }
+  return null;
+}
+
 function computeFareTrueCostBrl(
   fare: any,
   mileCostPerThousand: number
@@ -985,12 +1005,17 @@ export function normalizeEconomilhaResponseToSplitOffers(
       const progAirline = mapEconomilhaProgramToAirline(prog);
       const progMileCost = pricingConfig.mileCostPerThousand[progAirline.code] ?? 22.0;
 
-      const sorted = [...list].sort((a, b) => {
-        const fa = getLowestFareFromFlight(a, progMileCost);
-        const fb = getLowestFareFromFlight(b, progMileCost);
-        if (fa.trueCostBrl !== fb.trueCostBrl) return fa.trueCostBrl - fb.trueCostBrl;
-        return Number(a.stops ?? 0) - Number(b.stops ?? 0);
-      });
+      const sorted = [...list]
+        .filter((item) => {
+          const seats = parseEconomilhaAvailableSeats(item);
+          return seats === null || seats >= paidSeatsCount;
+        })
+        .sort((a, b) => {
+          const fa = getLowestFareFromFlight(a, progMileCost);
+          const fb = getLowestFareFromFlight(b, progMileCost);
+          if (fa.trueCostBrl !== fb.trueCostBrl) return fa.trueCostBrl - fb.trueCostBrl;
+          return Number(a.stops ?? 0) - Number(b.stops ?? 0);
+        });
 
       const seenKeys = new Set<string>();
       let picked = 0;
@@ -1020,6 +1045,7 @@ export function normalizeEconomilhaResponseToSplitOffers(
 
       const fareInfo = getLowestFareFromFlight(item, mileCostPerThousandApplied);
       const bestFare = fareInfo.fare;
+      const availableSeats = parseEconomilhaAvailableSeats(item, bestFare);
 
       const totalMilesRequired = Math.max(
         0,
@@ -1178,6 +1204,7 @@ export function normalizeEconomilhaResponseToSplitOffers(
         loyaltyProgram: programRaw.toLowerCase(),
         legDirection,
         priceScope: "PER_LEG",
+        availableSeats,
         operatingAirlineCode: airlineInfo.code,
         operatingAirlineName: airlineInfo.name,
         flightNumber,
@@ -1673,6 +1700,7 @@ export async function searchFlightsOnEconomilha(params: {
               direction: fl.direction,
               departureDate: fl.departureDate,
               stops: fl.stops,
+              availableSeats: fl.availableSeats ?? null,
               fares: Array.isArray(fl.fares)
                 ? fl.fares.map((f: any) => ({
                     fareType: f.fareType,

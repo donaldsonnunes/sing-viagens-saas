@@ -10,6 +10,8 @@ import {
 import {
   type FlightOfferResult,
   type FlightSearchParams,
+  filterOffersBySeatAvailability,
+  getRequiredSeatsCount,
   searchAndCompareFlights,
 } from "@/lib/flightEngine";
 import {
@@ -570,6 +572,31 @@ function extractReturnFlightsArrayFromPayload(
   return [];
 }
 
+function parseApiViagensAvailableSeats(f: any, legObj?: any): number | null {
+  const candidates = [
+    legObj?.available_seats,
+    legObj?.seats_available,
+    legObj?.remaining_seats,
+    legObj?.availableSeats,
+    f?.available_seats,
+    f?.seats_available,
+    f?.remaining_seats,
+    f?.numberOfBookableSeats,
+    f?.availableSeats,
+    f?.seats,
+    f?.raw_pricing?.available_seats,
+    f?.raw_pricing?.seats_available,
+  ];
+  for (const val of candidates) {
+    if (val === null || val === undefined || val === "") continue;
+    const n = Number(val);
+    if (Number.isFinite(n) && n >= 0) {
+      return Math.floor(n);
+    }
+  }
+  return null;
+}
+
 function buildConnectionsFromSegments(segments: any[]) {
   if (!Array.isArray(segments) || segments.length <= 1) return [];
   const conns = [];
@@ -855,12 +882,15 @@ function normalizeLiveApiViagensToSplitOffers(
         : "1 Bagagem de Mão 10kg + Item Pessoal (Sem mala despachada)"
       : baseTemplate.baggageIncluded;
 
+    const availableSeats = parseApiViagensAvailableSeats(f, airfareLeg);
+
     return {
       ...baseTemplate,
       id: offerId,
       offerId: String(rawId),
       legDirection,
       priceScope: "PER_LEG",
+      availableSeats,
       operatingAirlineCode: airlineKey,
       operatingAirlineName: companyName,
       flightNumber: flightCode,
@@ -966,13 +996,28 @@ function normalizeLiveApiViagensToSplitOffers(
     }
   }
 
+  const filteredOutbound = filterOffersBySeatAvailability(
+    outboundOffers,
+    paidSeatsCount
+  );
+  const filteredReturn = filterOffersBySeatAvailability(
+    returnOffers,
+    paidSeatsCount
+  );
+
   return {
     outboundOffers:
-      outboundOffers.length > 0 ? outboundOffers : simulatedSplit.outboundOffers,
+      filteredOutbound.length > 0
+        ? filteredOutbound
+        : outboundOffers.length > 0
+        ? []
+        : simulatedSplit.outboundOffers,
     returnOffers:
       searchParams.tripType === "ROUND_TRIP"
-        ? returnOffers.length > 0
-          ? returnOffers
+        ? filteredReturn.length > 0
+          ? filteredReturn
+          : returnOffers.length > 0
+          ? []
           : simulatedSplit.returnOffers
         : [],
   };
@@ -1442,6 +1487,7 @@ export async function searchFlightsWithApiViagensOptimization(params: {
     void persistLegInventoryToSupabase({
       searchParams: params.searchParams,
       offers,
+      returnOffers,
       providers: mergedProviders,
       sourceType: isLiveDataResult ? "APIVIAGENS_LIVE" : "SING_HYBRID_ENGINE",
       ttlMs: ttl,
@@ -1695,21 +1741,64 @@ async function fetchFlightIntersectionFromSupabase(
 
     if (outboundLegs.length === 0) return null;
 
-    // Prioriza trechos vindos da APIVIAGENS_LIVE ou mais recentes
-    const targetSourceType = outboundLegs.some(
+    const expectedAdults = Math.max(1, Number(searchParams.adults) || 1);
+    const expectedChildren = searchParams.childrenAges.filter((a) => a >= 2).length;
+    const expectedInfants = searchParams.childrenAges.filter((a) => a < 2).length;
+    const requiredSeats = getRequiredSeatsCount(
+      searchParams.adults,
+      searchParams.childrenAges
+    );
+
+    const matchesPassengerComposition = (list: FlightOfferResult[]) => {
+      if (!Array.isArray(list) || list.length === 0) return false;
+      const pb = list[0]?.passengerBreakdown;
+      if (!pb) return false;
+      return (
+        Number(pb.adultsCount) === expectedAdults &&
+        Number(pb.childrenCount) === expectedChildren &&
+        Number(pb.infantsCount) === expectedInfants
+      );
+    };
+
+    // Prioriza trechos vindos da APIVIAGENS_LIVE que tenham EXATAMENTE a mesma composição de passageiros
+    const paxCompatibleOutbound = outboundLegs.filter((l) =>
+      matchesPassengerComposition(l?.offers_payload)
+    );
+    if (paxCompatibleOutbound.length === 0) return null;
+
+    const targetSourceType = paxCompatibleOutbound.some(
       (l) => l.source_type === "APIVIAGENS_LIVE"
     )
       ? "APIVIAGENS_LIVE"
-      : outboundLegs[0]?.source_type;
-    const matchingLegs = outboundLegs.filter(
+      : paxCompatibleOutbound[0]?.source_type;
+    const matchingLegs = paxCompatibleOutbound.filter(
       (l) => l.source_type === targetSourceType
     );
-    const bestLeg = matchingLegs[0] || outboundLegs[0];
-    const offers: FlightOfferResult[] = Array.isArray(bestLeg?.offers_payload)
-      ? bestLeg.offers_payload
-      : [];
+    const bestLeg = matchingLegs[0] || paxCompatibleOutbound[0];
+    const offers: FlightOfferResult[] = filterOffersBySeatAvailability(
+      Array.isArray(bestLeg?.offers_payload) ? bestLeg.offers_payload : [],
+      requiredSeats
+    );
 
     if (offers.length === 0) return null;
+
+    const returnLegs: any[] = Array.isArray(data?.return_cached_legs)
+      ? data.return_cached_legs
+      : [];
+    const paxCompatibleReturn = returnLegs.filter((l) =>
+      matchesPassengerComposition(l?.offers_payload)
+    );
+    const bestReturnLeg =
+      paxCompatibleReturn.find((l) => l.source_type === targetSourceType) ||
+      paxCompatibleReturn[0];
+    const returnData: FlightOfferResult[] = bestReturnLeg
+      ? filterOffersBySeatAvailability(
+          Array.isArray(bestReturnLeg?.offers_payload)
+            ? bestReturnLeg.offers_payload
+            : [],
+          requiredSeats
+        )
+      : [];
 
     const aggregatedProviders = Array.from(
       new Set(
@@ -1729,6 +1818,7 @@ async function fetchFlightIntersectionFromSupabase(
     return {
       key: String(bestLeg.id),
       data: offers,
+      returnData: returnData.length > 0 ? returnData : undefined,
       createdAtMs,
       expiresAtMs,
       providers: aggregatedProviders,
@@ -1742,87 +1832,81 @@ async function fetchFlightIntersectionFromSupabase(
 async function persistLegInventoryToSupabase(params: {
   searchParams: FlightSearchParams;
   offers: FlightOfferResult[];
+  returnOffers?: FlightOfferResult[];
   providers: ApiViagensProvider[];
   sourceType: "APIVIAGENS_LIVE" | "SING_HYBRID_ENGINE";
   ttlMs: number;
 }) {
   try {
-    const { searchParams, offers, providers, sourceType, ttlMs } = params;
+    const { searchParams, offers, returnOffers, providers, sourceType, ttlMs } =
+      params;
     if (offers.length === 0) return;
 
     const orig = searchParams.origin.toUpperCase();
     const dest = searchParams.destination.toUpperCase();
     const cabin = searchParams.cabinClass || "ECONOMY";
     const mainProvider = providers[0] || "latam";
-
-    const lowestMiles = Math.min(
-      ...offers.map((o) => o.pricingBreakdown.totalMilesRequired)
-    );
-    const lowestTax = Math.min(
-      ...offers.map((o) => o.pricingBreakdown.boardingTaxesTotal)
-    );
-    const lowestCash = Math.min(
-      ...offers.map((o) => o.pricingBreakdown.airlineDirectCashPriceTotal)
-    );
-    const lowestSing = Math.min(
-      ...offers.map((o) => o.pricingBreakdown.singFinalSalePriceTotal)
-    );
-
-    const pathSet = new Set<string>([orig, dest]);
-    for (const o of offers) {
-      for (const c of o.connections || []) {
-        if (c.airportCode) pathSet.add(c.airportCode.toUpperCase());
-      }
-    }
+    const chdCount = searchParams.childrenAges.filter((a) => a >= 2).length;
+    const infCount = searchParams.childrenAges.filter((a) => a < 2).length;
+    const paxTag = `ADT${searchParams.adults}_CHD${chdCount}_INF${infCount}`;
 
     const nowIso = new Date().toISOString();
     const offerExpiresIso = new Date(Date.now() + OFFER_CACHE_TTL_MS).toISOString();
     const cacheExpiresIso = new Date(Date.now() + ttlMs).toISOString();
 
-    const rows: any[] = [
-      {
-        id: `leg_${orig}_${dest}_${searchParams.departureDate}_${mainProvider}_${cabin}`,
-        origin: orig,
-        destination: dest,
-        flight_date: searchParams.departureDate,
-        year_month: searchParams.departureDate.slice(0, 7),
+    const buildRow = (
+      rowOrig: string,
+      rowDest: string,
+      rowDate: string,
+      legOffers: FlightOfferResult[]
+    ) => {
+      const pathSet = new Set<string>([rowOrig, rowDest]);
+      for (const o of legOffers) {
+        for (const c of o.connections || []) {
+          if (c.airportCode) pathSet.add(c.airportCode.toUpperCase());
+        }
+      }
+      return {
+        id: `leg_${rowOrig}_${rowDest}_${rowDate}_${mainProvider}_${cabin}_${paxTag}`,
+        origin: rowOrig,
+        destination: rowDest,
+        flight_date: rowDate,
+        year_month: rowDate.slice(0, 7),
         provider: mainProvider,
         cabin_class: cabin,
-        lowest_miles: lowestMiles,
-        lowest_tax_brl: lowestTax,
-        lowest_cash_brl: lowestCash,
-        lowest_sing_brl: lowestSing,
-        flights_count: offers.length,
+        lowest_miles: Math.min(
+          ...legOffers.map((o) => o.pricingBreakdown.totalMilesRequired)
+        ),
+        lowest_tax_brl: Math.min(
+          ...legOffers.map((o) => o.pricingBreakdown.boardingTaxesTotal)
+        ),
+        lowest_cash_brl: Math.min(
+          ...legOffers.map((o) => o.pricingBreakdown.airlineDirectCashPriceTotal)
+        ),
+        lowest_sing_brl: Math.min(
+          ...legOffers.map((o) => o.pricingBreakdown.singFinalSalePriceTotal)
+        ),
+        flights_count: legOffers.length,
         path_airports: Array.from(pathSet),
-        offers_payload: offers,
+        offers_payload: legOffers,
         source_type: sourceType,
         fetched_at: nowIso,
         offer_expires_at: offerExpiresIso,
         cache_expires_at: cacheExpiresIso,
-      },
+      };
+    };
+
+    const rows: any[] = [
+      buildRow(orig, dest, searchParams.departureDate, offers),
     ];
 
-    if (searchParams.tripType === "ROUND_TRIP" && searchParams.returnDate) {
-      rows.push({
-        id: `leg_${dest}_${orig}_${searchParams.returnDate}_${mainProvider}_${cabin}`,
-        origin: dest,
-        destination: orig,
-        flight_date: searchParams.returnDate,
-        year_month: searchParams.returnDate.slice(0, 7),
-        provider: mainProvider,
-        cabin_class: cabin,
-        lowest_miles: lowestMiles,
-        lowest_tax_brl: lowestTax,
-        lowest_cash_brl: lowestCash,
-        lowest_sing_brl: lowestSing,
-        flights_count: offers.length,
-        path_airports: Array.from(pathSet),
-        offers_payload: offers,
-        source_type: sourceType,
-        fetched_at: nowIso,
-        offer_expires_at: offerExpiresIso,
-        cache_expires_at: cacheExpiresIso,
-      });
+    if (
+      searchParams.tripType === "ROUND_TRIP" &&
+      searchParams.returnDate &&
+      Array.isArray(returnOffers) &&
+      returnOffers.length > 0
+    ) {
+      rows.push(buildRow(dest, orig, searchParams.returnDate, returnOffers));
     }
 
     await fetch(`${SUPABASE_URL}/rest/v1/flight_leg_inventory?on_conflict=id`, {

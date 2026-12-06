@@ -10,7 +10,11 @@ import {
   isValidCpf,
   validatePassportWithExpiry,
 } from "@/lib/documentValidation";
-import { searchAndCompareFlights } from "@/lib/flightEngine";
+import {
+  filterOffersBySeatAvailability,
+  getRequiredSeatsCount,
+  searchAndCompareFlights,
+} from "@/lib/flightEngine";
 import { DEFAULT_DB, calculateCouponDiscount, type CouponItem } from "@/lib/db";
 import {
   mapEconomilhaProgramToAirline,
@@ -641,4 +645,91 @@ test("Ida e Volta separadas: precifica por trecho/passageiro, compara Mesmo Voo 
   assert.ok(
     !repricedRet.airlineDirectComparison.some((c) => c.flightNumber.endsWith("—"))
   );
+});
+
+test("Disponibilidade de assentos: filtra trechos sem vagas suficientes para o grupo (bebê de colo não ocupa assento)", () => {
+  assert.equal(getRequiredSeatsCount(3, [1]), 3);
+  assert.equal(getRequiredSeatsCount(2, [5, 8, 1]), 4);
+
+  const split = normalizeEconomilhaResponseToSplitOffers(
+    {
+      results: [
+        {
+          airline: "SMILES",
+          success: true,
+          flights: [
+            {
+              id: "too-few-seats",
+              airlineLoyalty: "SMILES",
+              origin: "FLN",
+              destination: "CNF",
+              departureDate: "2027-02-17T08:00:00",
+              arrivalDate: "2027-02-17T10:00:00",
+              direction: "OUTBOUND",
+              stops: 0,
+              durationMinutes: 120,
+              flightCode: "G31001",
+              availableSeats: 2,
+              fares: [{ fareType: "SMILES", miles: 9000, money: 0, taxes: 55, fees: 0 }],
+              legs: [],
+            },
+            {
+              id: "exact-seats",
+              airlineLoyalty: "SMILES",
+              origin: "FLN",
+              destination: "CNF",
+              departureDate: "2027-02-17T11:00:00",
+              arrivalDate: "2027-02-17T13:00:00",
+              direction: "OUTBOUND",
+              stops: 0,
+              durationMinutes: 120,
+              flightCode: "G31002",
+              availableSeats: 3,
+              fares: [{ fareType: "SMILES", miles: 12000, money: 0, taxes: 55, fees: 0 }],
+              legs: [],
+            },
+            {
+              id: "null-seats",
+              airlineLoyalty: "LATAM",
+              origin: "FLN",
+              destination: "CNF",
+              departureDate: "2027-02-17T14:00:00",
+              arrivalDate: "2027-02-17T16:00:00",
+              direction: "OUTBOUND",
+              stops: 0,
+              durationMinutes: 120,
+              flightCode: "LA3003",
+              availableSeats: null,
+              fares: [{ fareType: "LATAM_LIGHT", miles: 13000, money: 0, taxes: 55, fees: 0 }],
+              legs: [],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      origin: "FLN",
+      destination: "CNF",
+      departureDate: "2027-02-17",
+      tripType: "ONE_WAY",
+      adults: 3,
+      childrenAges: [1], // bebê de colo não ocupa assento
+      cabinClass: "ECONOMY",
+    },
+    DEFAULT_DB.pricingConfig,
+    "ECONOMILHA_LIVE"
+  );
+
+  // G31001 (2 assentos) deve ser descartado; G31002 (3 assentos) e LA3003 (null) permanecem
+  assert.equal(split.outboundOffers.length, 2);
+  assert.ok(!split.outboundOffers.some((o) => o.flightNumber === "G31001"));
+  const g3 = split.outboundOffers.find((o) => o.flightNumber === "G31002");
+  const la = split.outboundOffers.find((o) => o.flightNumber === "LA3003");
+  assert.equal(g3?.availableSeats, 3);
+  assert.equal(la?.availableSeats, null);
+
+  // Se precisar de 4 assentos, G31002 (3 assentos) também é filtrado
+  const for4Seats = filterOffersBySeatAvailability(split.outboundOffers, 4);
+  assert.equal(for4Seats.length, 1);
+  assert.equal(for4Seats[0].flightNumber, "LA3003");
 });
