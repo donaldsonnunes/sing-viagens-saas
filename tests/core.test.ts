@@ -175,6 +175,91 @@ test("EconoMilha: mapeia programas e normaliza resposta JSON em FlightOfferResul
   assert.ok(offers[0].pricingBreakdown.singFinalSalePriceTotal > 0);
 });
 
+test("EconoMilha PARSED oficial (OpenAPI 3.1): desempacota results[].flights[] com legs[] e fares[]", () => {
+  const officialParsedPayload = {
+    results: [
+      {
+        airline: "LATAM",
+        success: true,
+        flights: [
+          {
+            id: "ba2b7811-9117-4825-a0aa-3d7ea50997a0",
+            airlineLoyalty: "LATAM",
+            origin: "POA",
+            destination: "MAD",
+            departureDate: "2026-11-22T19:40:00",
+            arrivalDate: "2026-11-23T13:35:00",
+            cabinType: "ECONOMY",
+            tripType: "ONE_WAY",
+            direction: "OUTBOUND",
+            stops: 1,
+            durationMinutes: 835,
+            flightCode: "LA3987",
+            fares: [
+              {
+                fareType: "LATAM_LIGHT",
+                miles: 82104,
+                money: 0.0,
+                taxes: 111.67,
+                fees: 0.0,
+                totalMoney: 111.67,
+              },
+            ],
+            legs: [
+              {
+                airlineCode: "LA",
+                flightNumber: "3987",
+                departureAirport: "POA",
+                arrivalAirport: "GRU",
+                departureDate: "2026-11-22T19:40:00",
+                arrivalDate: "2026-11-22T21:30:00",
+                durationMinutes: 110,
+                isConnection: false,
+              },
+              {
+                airlineCode: "LA",
+                flightNumber: "8066",
+                departureAirport: "GRU",
+                arrivalAirport: "MAD",
+                departureDate: "2026-11-22T23:35:00",
+                arrivalDate: "2026-11-23T13:35:00",
+                durationMinutes: 600,
+                isConnection: true,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const offers = normalizeEconomilhaResponseToOffers(
+    officialParsedPayload,
+    {
+      origin: "POA",
+      destination: "MAD",
+      departureDate: "2026-11-22",
+      tripType: "ONE_WAY",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    DEFAULT_DB.pricingConfig,
+    "ECONOMILHA_LIVE"
+  );
+
+  assert.equal(offers.length, 1);
+  assert.equal(offers[0].flightNumber, "LA3987");
+  assert.equal(offers[0].departureTime, "19:40");
+  assert.equal(offers[0].arrivalTime, "13:35 (+1)");
+  assert.equal(offers[0].duration, "13h 55m");
+  assert.equal(offers[0].stops, 1);
+  assert.equal(offers[0].connections.length, 1);
+  assert.equal(offers[0].connections[0].airportCode, "GRU");
+  assert.equal(offers[0].connections[0].layoverDuration, "02h 05m");
+  assert.equal(offers[0].pricingBreakdown.totalMilesRequired, 82104);
+});
+
 test("SEO Shows: slugifyShowTitle gera slugs limpos sem acentos", () => {
   assert.equal(
     slugifyShowTitle("Rock in Rio — Edição Especial"),

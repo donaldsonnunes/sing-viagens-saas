@@ -8,21 +8,24 @@ import type {
   AirlineCompetitorComparison,
   FlightOfferResult,
   FlightSearchParams,
+  FlightStopConnection,
 } from "@/lib/flightEngine";
 
 /**
  * ============================================================================
- * ECONOMILHA API (https://api.economilha.com / v1)
+ * ECONOMILHA API v1 (https://api.economilha.com) — CONTRATO OFICIAL OPENAPI 3.1
  * ============================================================================
- * Documentação: https://docs.economilha.com | https://www.economilha.com/integracao-api
- * - Autenticação: Header `x-api-key: SUA_API_KEY`
- * - Padrão JSON: camelCase (`airlineLoyalty`, `departureDate`, `cabinType`, `fares[]`, `legs[]`)
- * - Produtos:
- *   1. Busca de Voos em Tempo Real (milhas + pagante)
- *   2. Histórico de Preços por rota (`lowest`, `average`, `trend`)
- *
- * Opera em modo `LIVE` quando `ECONOMILHA_API_KEY` está configurada e `allowLiveApi=true`,
- * e em modo `SANDBOX` determinístico quando a chave ainda não foi inserida.
+ * Especificação validada em https://api.economilha.com/openapi.json e docs.economilha.com:
+ * - Headers obrigatórios:
+ *     `x-api-key: SUA_API_KEY`
+ *     `Accept: application/vnd.economilha.v1+json`
+ * - Endpoints oficiais:
+ *     1. `GET /quota` (Grátis) -> `{ limit, consumed, remaining, usageByCompany[] }`
+ *     2. `POST /flights/search` (1 créd. ONE_WAY / 2 créd. ROUND_TRIP por programa)
+ *        -> Enviar 1 programa por requisição (`airlineLoyalty: ["LATAM"]`) em paralelo,
+ *           `passengers: { adults, children, infants }`, `responseFormat: "PARSED"`.
+ *     3. `GET /intelligence/flights/history` (Produto Histórico de Preços)
+ *        -> Query: `origin`, `destination`, `cabinType`, `lookbackDays`, `airlineLoyalty` (repetido).
  */
 
 export const ECONOMILHA_BASE_URL = (
@@ -30,22 +33,44 @@ export const ECONOMILHA_BASE_URL = (
 ).replace(/\/$/, "");
 
 export const ECONOMILHA_SEARCH_PATH =
-  process.env.ECONOMILHA_SEARCH_PATH || "/v1/flights/search";
+  process.env.ECONOMILHA_SEARCH_PATH || "/flights/search";
 
 export const ECONOMILHA_HISTORY_PATH =
-  process.env.ECONOMILHA_HISTORY_PATH || "/v1/history";
+  process.env.ECONOMILHA_HISTORY_PATH || "/intelligence/flights/history";
+
+export const ECONOMILHA_QUOTA_PATH =
+  process.env.ECONOMILHA_QUOTA_PATH || "/quota";
+
+export const ECONOMILHA_ACCEPT_HEADER = "application/vnd.economilha.v1+json";
 
 export type EconomilhaProgram =
-  | "smiles"
-  | "latam_pass"
-  | "azul"
-  | "tap"
-  | "aadvantage"
-  | "delta"
-  | "turkish"
-  | "copa"
-  | "livelo"
-  | "esfera";
+  | "SMILES"
+  | "SMILES_CONCIERGE"
+  | "LATAM"
+  | "AZUL"
+  | "AZUL_INTERLINE"
+  | "TAP"
+  | "TAP_STAR_ALLIANCE"
+  | "AADVANTAGE"
+  | "COPA"
+  | "IBERIA"
+  | "BRITISH"
+  | "DELTA"
+  | "TURKISH"
+  | "QATAR"
+  | "GOL"
+  | "LIVELO"
+  | "ESFERA";
+
+export interface EconomilhaQuotaResponse {
+  limit: number;
+  consumed: number;
+  remaining: number;
+  usageByCompany: Array<{
+    airlineLoyalty: string;
+    consumed: number;
+  }>;
+}
 
 export interface EconomilhaPriceHistory {
   route: string;
@@ -75,6 +100,7 @@ export interface EconomilhaSearchResult {
   cacheHit: boolean;
   latencyMs: number;
   programsQueried: string[];
+  quotaNote?: string;
 }
 
 interface EconomilhaCacheEntry<T> {
@@ -97,6 +123,8 @@ const globalForEconomilha = globalThis as unknown as {
     historyLookups: number;
     lastLatencyMs: number;
     lastError?: string;
+    historyAccessDenied?: boolean;
+    quotaExceeded?: boolean;
   };
 };
 
@@ -124,6 +152,14 @@ export function getEconomilhaCredentials(overrideKey?: string) {
   return {
     apiKey,
     isConfigured: Boolean(apiKey),
+  };
+}
+
+function buildEconomilhaHeaders(apiKey: string, withJsonBody = false): Record<string, string> {
+  return {
+    "x-api-key": apiKey,
+    Accept: ECONOMILHA_ACCEPT_HEADER,
+    ...(withJsonBody ? { "Content-Type": "application/json" } : {}),
   };
 }
 
@@ -157,37 +193,120 @@ export function mapEconomilhaProgramToAirline(program: string): {
   if (p.includes("aadvantage") || p.includes("american") || p.includes("delta")) {
     return { code: "AMERICAN", name: "American Airlines", flightPrefix: "AA" };
   }
-  if (p.includes("airfrance") || p.includes("klm") || p.includes("turkish")) {
-    return { code: "AIRFRANCE", name: "Air France / Parceiros", flightPrefix: "AF" };
+  if (p.includes("airfrance") || p.includes("klm") || p.includes("turkish") || p.includes("iberia") || p.includes("british")) {
+    return { code: "AIRFRANCE", name: "Parceiros Internacionais", flightPrefix: "AF" };
   }
   return { code: "LATAM", name: "LATAM Airlines", flightPrefix: "LA" };
 }
 
-function mapCabinToEconomilha(cabinClass: FlightSearchParams["cabinClass"]): string {
-  if (cabinClass === "BUSINESS") return "business";
-  if (cabinClass === "PREMIUM_ECONOMY") return "premium_economy";
-  return "economy";
+function mapCabinToEconomilha(
+  cabinClass: FlightSearchParams["cabinClass"]
+): "ECONOMY" | "BUSINESS" | "FIRST" {
+  if (cabinClass === "BUSINESS") return "BUSINESS";
+  return "ECONOMY";
+}
+
+function formatDurationMinutes(minutes?: number | null): string {
+  const total = Math.max(0, Number(minutes || 0));
+  if (!total) return "01h 30m";
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m`;
+}
+
+function extractTimeHHMM(isoLocal?: string): string {
+  if (!isoLocal) return "08:00";
+  const match = String(isoLocal).match(/T(\d{2}:\d{2})/);
+  if (match) return match[1];
+  if (/^\d{2}:\d{2}/.test(isoLocal)) return isoLocal.slice(0, 5);
+  return "08:00";
+}
+
+function buildConnectionsFromLegs(legs: any[]): FlightStopConnection[] {
+  if (!Array.isArray(legs) || legs.length <= 1) return [];
+  const connections: FlightStopConnection[] = [];
+  for (let i = 0; i < legs.length - 1; i++) {
+    const legA = legs[i];
+    const legB = legs[i + 1];
+    const code = String(legA?.arrivalAirport || legB?.departureAirport || "").toUpperCase();
+    if (!code) continue;
+    const airportInfo = AIRPORTS.find((a) => a.iata === code);
+    const arrMs = legA?.arrivalDate ? new Date(legA.arrivalDate).getTime() : NaN;
+    const depMs = legB?.departureDate ? new Date(legB.departureDate).getTime() : NaN;
+    const layoverMins =
+      !isNaN(arrMs) && !isNaN(depMs) && depMs > arrMs
+        ? Math.round((depMs - arrMs) / 60000)
+        : 75;
+    connections.push({
+      airportCode: code,
+      city: airportInfo?.city || code,
+      airportName: airportInfo?.name || `Aeroporto ${code}`,
+      layoverDuration: formatDurationMinutes(layoverMins),
+      arrivalAtConnection: extractTimeHHMM(legA?.arrivalDate),
+      departureFromConnection: extractTimeHHMM(legB?.departureDate),
+      changeAircraft: true,
+    });
+  }
+  return connections;
 }
 
 function selectProgramsForRoute(origin: Airport, dest: Airport): EconomilhaProgram[] {
   const isIntl = origin.isInternational || dest.isInternational;
   if (!isIntl) {
-    return ["smiles", "latam_pass", "azul"];
+    return ["LATAM", "SMILES", "AZUL"];
   }
   const countries = [origin.country, dest.country];
-  if (countries.includes("Portugal") || countries.includes("Espanha") || countries.includes("França")) {
-    return ["tap", "smiles", "latam_pass", "azul"];
+  if (
+    countries.includes("Portugal") ||
+    countries.includes("Espanha") ||
+    countries.includes("França")
+  ) {
+    return ["TAP", "LATAM", "SMILES"];
   }
   if (countries.includes("EUA")) {
-    return ["aadvantage", "latam_pass", "smiles", "azul"];
+    return ["AADVANTAGE", "LATAM", "SMILES"];
   }
-  return ["smiles", "latam_pass", "tap", "aadvantage"];
+  return ["LATAM", "SMILES", "TAP"];
 }
 
 /**
- * Normaliza respostas da API EconoMilha (suportando tanto o contrato `results[]`
- * quanto estruturas `fares[]` / `legs[]` em camelCase) para `FlightOfferResult[]`
- * aplicando a fórmula oficial Sing (Custo do Milheiro + Spread sobre a Cia Aérea).
+ * Consulta gratuita de quota real (`GET /quota` — 0 créditos).
+ */
+export async function fetchEconomilhaQuota(
+  overrideKey?: string
+): Promise<EconomilhaQuotaResponse | null> {
+  const creds = getEconomilhaCredentials(overrideKey);
+  if (!creds.isConfigured) return null;
+
+  try {
+    const res = await fetch(`${ECONOMILHA_BASE_URL}${ECONOMILHA_QUOTA_PATH}`, {
+      method: "GET",
+      headers: buildEconomilhaHeaders(creds.apiKey),
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      metrics.lastError = `Quota HTTP ${res.status}`;
+      return null;
+    }
+    const json = await res.json();
+    const quota: EconomilhaQuotaResponse = {
+      limit: Number(json?.limit ?? 0),
+      consumed: Number(json?.consumed ?? 0),
+      remaining: Number(json?.remaining ?? 0),
+      usageByCompany: Array.isArray(json?.usageByCompany) ? json.usageByCompany : [],
+    };
+    metrics.quotaExceeded = quota.remaining <= 0;
+    return quota;
+  } catch (err) {
+    metrics.lastError = err instanceof Error ? err.message : String(err);
+    return null;
+  }
+}
+
+/**
+ * Normaliza respostas da API EconoMilha (suportando 100% o contrato oficial `PARSED`
+ * `{ results: [{ airline, success, flights: [{ fares[], legs[], ... }] }] }`
+ * bem como payloads planos `results[]` para compatibilidade) aplicando a fórmula Sing.
  */
 export function normalizeEconomilhaResponseToOffers(
   payload: any,
@@ -212,30 +331,61 @@ export function normalizeEconomilhaResponseToOffers(
     adults + childrenCount * chdFactor + infantsCount * infFactor;
   const paidSeatsCount = adults + childrenCount;
 
-  const rawList: any[] = Array.isArray(payload?.results)
-    ? payload.results
-    : Array.isArray(payload?.fares)
-    ? payload.fares
-    : Array.isArray(payload?.flights)
-    ? payload.flights
-    : Array.isArray(payload?.data)
-    ? payload.data
-    : [];
+  // Desempacota o formato oficial PARSED (`results[].flights[]`) ou plano (`results[]` / `flights[]`)
+  const rawFlights: any[] = [];
+  if (Array.isArray(payload?.results)) {
+    for (const r of payload.results) {
+      if (Array.isArray(r?.flights)) {
+        for (const fl of r.flights) {
+          // Para ida e volta, prioriza OUTBOUND no card principal se direction vier preenchido
+          if (fl?.direction === "RETURN") continue;
+          rawFlights.push({ ...fl, _programHeader: r.airline || fl.airlineLoyalty });
+        }
+      } else if (r && (r.program || r.miles || r.fares || r.flightCode)) {
+        rawFlights.push(r);
+      }
+    }
+  } else if (Array.isArray(payload?.flights)) {
+    rawFlights.push(...payload.flights);
+  } else if (Array.isArray(payload?.fares)) {
+    rawFlights.push(...payload.fares);
+  }
 
-  if (rawList.length === 0) return [];
+  if (rawFlights.length === 0) return [];
 
   const expiresAtIso = new Date(Date.now() + SEARCH_CACHE_TTL_MS).toISOString();
 
-  return rawList.slice(0, 12).map((item, idx) => {
+  return rawFlights.slice(0, 15).map((item, idx) => {
     const programRaw = String(
-      item.program || item.airlineLoyalty || item.loyaltyProgram || item.airline || "smiles"
+      item.airlineLoyalty ||
+        item._programHeader ||
+        item.program ||
+        item.airline ||
+        "SMILES"
     );
     const airlineInfo = mapEconomilhaProgramToAirline(programRaw);
 
-    const firstLeg = Array.isArray(item.legs) ? item.legs[0] : null;
+    // Seleciona a tarifa mais barata dentro de `fares[]` (formato oficial PARSED)
+    const faresList: any[] = Array.isArray(item.fares) ? item.fares : [];
+    const bestFare =
+      faresList.length > 0
+        ? faresList.reduce((min, cur) => {
+            const curMiles = Number(cur?.miles ?? cur?.baseMiles ?? 0);
+            const minMiles = Number(min?.miles ?? min?.baseMiles ?? 0);
+            if (curMiles > 0 && (minMiles === 0 || curMiles < minMiles)) return cur;
+            return min;
+          }, faresList[0])
+        : null;
+
     const rawMilesPerPax = Number(
-      item.miles || item.points || item.milesTotal || firstLeg?.miles || 0
+      bestFare?.miles ??
+        bestFare?.baseMiles ??
+        item.milesClubPrice ??
+        item.basePrice ??
+        item.miles ??
+        0
     );
+
     const totalMilesRequired = Math.max(
       1000,
       Math.round(
@@ -247,12 +397,27 @@ export function normalizeEconomilhaResponseToOffers(
       )
     );
 
-    const rawTaxes = Number(item.taxes || item.taxAmount || item.boardingTaxes || 0);
+    // Tratamento oficial de taxas (incluindo EUR na TAP -> conversão aproximada BRL)
+    const eurRate = 6.2;
+    let rawTaxPerPax = Number(
+      bestFare?.taxes ?? bestFare?.totalMoney ?? item.taxes ?? 0
+    );
+    if (
+      rawTaxPerPax === 0 &&
+      bestFare?.taxDetails &&
+      bestFare.taxDetails.currency === "EUR"
+    ) {
+      const eurSum =
+        Number(bestFare.taxDetails.boardingTaxMoney || 0) +
+        Number(bestFare.taxDetails.airlineTaxMoney || 0);
+      rawTaxPerPax = Math.round(eurSum * eurRate);
+    }
+
     const boardingTaxesTotal = Math.round(
-      rawTaxes > 0
+      rawTaxPerPax > 0
         ? item.isTotalTaxes
-          ? rawTaxes
-          : rawTaxes * paidSeatsCount
+          ? rawTaxPerPax
+          : rawTaxPerPax * paidSeatsCount
         : (isInternational ? 385 : 96) * paidSeatsCount
     );
 
@@ -264,7 +429,9 @@ export function normalizeEconomilhaResponseToOffers(
     const totalMilesCostWithTaxes = milesMonetaryCost + boardingTaxesTotal;
 
     const rawCashPrice = Number(
-      item.cashPrice || item.airlineCashPrice || item.moneyPrice || 0
+      bestFare?.money && Number(bestFare.money) > totalMilesCostWithTaxes
+        ? bestFare.money
+        : item.cashPrice || item.airlineCashPrice || 0
     );
     const airlineDirectCashPriceTotal =
       rawCashPrice > totalMilesCostWithTaxes
@@ -282,31 +449,62 @@ export function normalizeEconomilhaResponseToOffers(
     );
     const singFinalSalePriceTotal = totalMilesCostWithTaxes + singProfitAmount;
 
-    const stops = Number(item.stops ?? firstLeg?.stops ?? 0);
+    const legs: any[] = Array.isArray(item.legs) ? item.legs : [];
+    const firstLeg = legs[0] || null;
+    const connections = buildConnectionsFromLegs(legs);
+    const stops = Number(
+      item.stops ?? (legs.length > 0 ? Math.max(0, legs.length - 1) : 0)
+    );
+
     const flightNumber = String(
-      item.flightNumber ||
-        firstLeg?.flightNumber ||
-        `${airlineInfo.flightPrefix}${4100 + idx * 37}`
+      item.flightCode ||
+        item.flightNumber ||
+        (firstLeg?.airlineCode && firstLeg?.flightNumber
+          ? `${firstLeg.airlineCode}${firstLeg.flightNumber}`
+          : `${airlineInfo.flightPrefix}${4100 + idx * 37}`)
     );
 
-    const departureTime = String(
-      item.departureTime || firstLeg?.departureTime || ["07:35", "10:20", "14:50", "20:15"][idx % 4]
-    );
-    const arrivalTime = String(
-      item.arrivalTime ||
-        firstLeg?.arrivalTime ||
-        (isInternational
-          ? ["19:45 (+1)", "22:30 (+1)", "06:15 (+1)", "09:40 (+1)"][idx % 4]
-          : ["09:05", "11:55", "16:30", "21:45"][idx % 4])
-    );
-    const duration = String(
-      item.duration ||
-        firstLeg?.duration ||
-        (isInternational ? (stops === 0 ? "09h 40m" : "12h 15m") : stops === 0 ? "01h 30m" : "03h 15m")
-    );
+    const departureTime = item.departureDate
+      ? extractTimeHHMM(item.departureDate)
+      : String(item.departureTime || ["07:35", "10:20", "14:50", "20:15"][idx % 4]);
 
+    let arrivalTime = item.arrivalDate
+      ? extractTimeHHMM(item.arrivalDate)
+      : String(
+          item.arrivalTime ||
+            (isInternational
+              ? ["19:45 (+1)", "22:30 (+1)", "06:15 (+1)", "09:40 (+1)"][idx % 4]
+              : ["09:05", "11:55", "16:30", "21:45"][idx % 4])
+        );
+    if (
+      item.departureDate &&
+      item.arrivalDate &&
+      String(item.arrivalDate).slice(0, 10) > String(item.departureDate).slice(0, 10) &&
+      !arrivalTime.includes("(+1)")
+    ) {
+      arrivalTime = `${arrivalTime} (+1)`;
+    }
+
+    const duration = item.durationMinutes
+      ? formatDurationMinutes(item.durationMinutes)
+      : String(
+          item.duration ||
+            (isInternational
+              ? stops === 0
+                ? "09h 40m"
+                : "12h 15m"
+              : stops === 0
+              ? "01h 30m"
+              : "03h 15m")
+        );
+
+    const baggageFromFare = bestFare?.baggage;
     const checkedBags =
-      searchParams.cabinClass === "BUSINESS"
+      baggageFromFare && typeof baggageFromFare.quantity === "number"
+        ? baggageFromFare.free
+          ? baggageFromFare.quantity
+          : 0
+        : searchParams.cabinClass === "BUSINESS"
         ? 2
         : searchParams.cabinClass === "PREMIUM_ECONOMY" || Boolean(item.checkedBags)
         ? Number(item.checkedBags || 1)
@@ -324,7 +522,8 @@ export function normalizeEconomilhaResponseToOffers(
       },
       {
         airlineCode: airlineInfo.code === "LATAM" ? "GOL" : "LATAM",
-        airlineName: airlineInfo.code === "LATAM" ? "GOL Linhas Aéreas" : "LATAM Airlines",
+        airlineName:
+          airlineInfo.code === "LATAM" ? "GOL Linhas Aéreas" : "LATAM Airlines",
         flightNumber: airlineInfo.code === "LATAM" ? "G31902" : "LA3844",
         directWebsitePriceTotal: Math.round(airlineDirectCashPriceTotal * 1.05),
         differenceVsSing:
@@ -335,15 +534,24 @@ export function normalizeEconomilhaResponseToOffers(
     ];
 
     const offerId = String(
-      item.offerId || item.id || `eco_${programRaw}_${originAirport.iata}_${destinationAirport.iata}_${idx + 1}`
+      item.id ||
+        item.offerId ||
+        `eco_${programRaw}_${originAirport.iata}_${destinationAirport.iata}_${idx + 1}`
     );
 
+    const stopsDescription =
+      stops === 0
+        ? "Voo Direto"
+        : connections.length > 0
+        ? `${stops} conexão em ${connections[0].city} (${connections[0].airportCode}) • ${connections[0].layoverDuration}`
+        : `${stops} conexão(ões)`;
+
     return {
-      id: `eco-offer-${airlineInfo.code}-${idx + 1}-${programRaw}`,
+      id: `eco-offer-${airlineInfo.code}-${idx + 1}-${programRaw.toLowerCase()}`,
       offerId,
       offerExpiresAt: expiresAtIso,
       sourceGateway: "ECONOMILHA",
-      loyaltyProgram: programRaw,
+      loyaltyProgram: programRaw.toLowerCase(),
       operatingAirlineCode: airlineInfo.code,
       operatingAirlineName: airlineInfo.name,
       flightNumber,
@@ -357,8 +565,8 @@ export function normalizeEconomilhaResponseToOffers(
       arrivalTime,
       duration,
       stops,
-      stopsDescription: stops === 0 ? "Voo Direto" : `${stops} conexão(ões)`,
-      connections: [],
+      stopsDescription,
+      connections,
       baggageIncluded:
         checkedBags > 0
           ? `${checkedBags} Bagagem Despachada 23kg + Mão 10kg + Item Pessoal`
@@ -419,71 +627,72 @@ function buildSandboxEconomilhaPayload(
       ? 1.45
       : 1.0;
 
-  // Semente determinística pela rota + data para consistência em testes
   const seed = `${orig.iata}${dest.iata}${searchParams.departureDate}`
     .split("")
     .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
 
   const baseMilesByProgram: Record<string, number> = isIntl
     ? {
-        smiles: 64000,
-        tap: 69000,
-        latam_pass: 56000,
-        azul: 62000,
-        aadvantage: 28000,
+        SMILES: 64000,
+        TAP: 69000,
+        LATAM: 56000,
+        AZUL: 62000,
+        AADVANTAGE: 28000,
       }
     : {
-        smiles: 8800,
-        latam_pass: 6900,
-        azul: 7900,
+        SMILES: 8800,
+        LATAM: 6900,
+        AZUL: 7900,
       };
 
-  const results = programs.slice(0, 4).map((program, idx) => {
+  const results = programs.slice(0, 3).map((program, idx) => {
     const baseMiles = baseMilesByProgram[program] || (isIntl ? 58000 : 8200);
     const variance = 0.92 + ((seed + idx * 17) % 18) / 100;
     const miles = Math.round((baseMiles * rtFactor * cabinFactor * variance) / 100) * 100;
-    const taxes = Math.round((isIntl ? 389 : 54 * (searchParams.tripType === "ROUND_TRIP" ? 2 : 1)) + idx * 12);
+    const taxes = Math.round(
+      (isIntl ? 389 : 54 * (searchParams.tripType === "ROUND_TRIP" ? 2 : 1)) + idx * 12
+    );
+    const airlineInfo = mapEconomilhaProgramToAirline(program);
 
     return {
-      program,
-      miles,
-      taxes,
-      stops: idx < 2 ? 0 : 1,
-      cabin: mapCabinToEconomilha(searchParams.cabinClass),
-      departureTime: ["07:45", "12:15", "16:40", "21:10"][idx % 4],
-      arrivalTime: isIntl
-        ? ["20:10 (+1)", "05:30 (+1)", "09:15 (+1)", "11:20 (+1)"][idx % 4]
-        : ["09:00", "13:35", "19:45", "22:30"][idx % 4],
-      duration: isIntl
-        ? idx < 2
-          ? "09h 50m"
-          : "12h 25m"
-        : idx < 2
-        ? "01h 15m"
-        : "03h 05m",
-      checkedBags: searchParams.cabinClass === "BUSINESS" ? 2 : idx === 1 ? 1 : 0,
+      airline: program,
+      success: true,
+      flights: [
+        {
+          id: `eco-sbx-${program.toLowerCase()}-${idx + 1}`,
+          airlineLoyalty: program,
+          origin: orig.iata,
+          destination: dest.iata,
+          departureDate: `${searchParams.departureDate}T${["07:45", "12:15", "16:40"][idx % 3]}:00`,
+          arrivalDate: `${searchParams.departureDate}T${["09:05", "13:35", "19:45"][idx % 3]}:00`,
+          cabinType: mapCabinToEconomilha(searchParams.cabinClass),
+          tripType: searchParams.tripType,
+          direction: "OUTBOUND",
+          stops: idx < 2 ? 0 : 1,
+          durationMinutes: isIntl ? (idx < 2 ? 590 : 745) : idx < 2 ? 80 : 185,
+          flightCode: `${airlineInfo.flightPrefix}${4120 + idx * 29}`,
+          fares: [
+            {
+              fareType: `${program}_AWARD`,
+              miles,
+              money: 0,
+              taxes,
+              fees: 0,
+              totalMoney: taxes,
+            },
+          ],
+          legs: [],
+        },
+      ],
     };
   });
 
-  const minMiles = Math.min(...results.map((r) => r.miles));
-  const avgMiles = Math.round(
-    results.reduce((s, r) => s + r.miles, 0) / Math.max(1, results.length)
-  );
-
-  return {
-    route: `${orig.iata} → ${dest.iata}`,
-    date: searchParams.departureDate,
-    results,
-    history: {
-      lowest: Math.round(minMiles * 0.9),
-      average: Math.round(avgMiles * 1.12),
-      trend: seed % 3 === 0 ? "down" : seed % 3 === 1 ? "stable" : "up",
-    },
-  };
+  return { results };
 }
 
 /**
- * Consulta Histórico de Preços na EconoMilha (Live com `x-api-key` ou Sandbox determinístico)
+ * Consulta Histórico de Preços na EconoMilha (`GET /intelligence/flights/history`)
+ * com fallback automático caso o produto ainda não esteja habilitado na chave (403).
  */
 export async function fetchRoutePriceHistoryFromEconomilha(params: {
   origin: string;
@@ -515,55 +724,80 @@ export async function fetchRoutePriceHistoryFromEconomilha(params: {
   let trend: "down" | "stable" | "up" = "down";
   let source: EconomilhaPriceHistory["source"] = "ECONOMILHA_SANDBOX";
 
-  if (creds.isConfigured && params.allowLiveApi !== false) {
+  if (creds.isConfigured && params.allowLiveApi !== false && !metrics.historyAccessDenied) {
     const startMs = Date.now();
     try {
       const qs = new URLSearchParams({
         origin,
         destination,
         cabinType,
+        lookbackDays: "14",
+        onlyFutureDepartures: "true",
       });
+      for (const prog of selectProgramsForRoute(origInfo, destInfo)) {
+        qs.append("airlineLoyalty", prog);
+      }
+
       const url = `${ECONOMILHA_BASE_URL}${ECONOMILHA_HISTORY_PATH}?${qs.toString()}`;
       const res = await fetch(url, {
         method: "GET",
-        headers: {
-          "x-api-key": creds.apiKey,
-          Accept: "application/json",
-        },
+        headers: buildEconomilhaHeaders(creds.apiKey),
         cache: "no-store",
       });
       const latency = Date.now() - startMs;
       metrics.lastLatencyMs = latency;
 
-      if (res.ok) {
+      if (res.status === 403) {
+        metrics.historyAccessDenied = true;
+        metrics.lastError =
+          "Histórico de Preços (403): produto não habilitado nesta API key EconoMilha.";
+      } else if (res.ok) {
         const json = await res.json();
-        const hist = json?.history || json?.data || json;
-        if (Number(hist?.lowest || hist?.lowestMiles) > 0) {
-          lowestMiles = Number(hist.lowest || hist.lowestMiles);
+        const flights: any[] = Array.isArray(json?.flights) ? json.flights : [];
+        const mileSamples = flights
+          .map((f) =>
+            Number(
+              f?.milesClubPrice ||
+                f?.basePrice ||
+                f?.fares?.[0]?.miles ||
+                0
+            )
+          )
+          .filter((v) => v > 0);
+
+        if (mileSamples.length > 0) {
+          lowestMiles = Math.min(...mileSamples);
+          averageMiles = Math.round(
+            mileSamples.reduce((a, b) => a + b, 0) / mileSamples.length
+          );
+          const half = Math.max(1, Math.floor(mileSamples.length / 2));
+          const recentAvg =
+            mileSamples.slice(0, half).reduce((a, b) => a + b, 0) / half;
+          trend =
+            recentAvg <= averageMiles * 0.96
+              ? "down"
+              : recentAvg >= averageMiles * 1.04
+              ? "up"
+              : "stable";
+          source = "ECONOMILHA_LIVE";
         }
-        if (Number(hist?.average || hist?.averageMiles) > 0) {
-          averageMiles = Number(hist.average || hist.averageMiles);
-        }
-        if (hist?.trend === "down" || hist?.trend === "up" || hist?.trend === "stable") {
-          trend = hist.trend;
-        }
-        source = "ECONOMILHA_LIVE";
 
         await logExternalApiTestToSupabase({
           providerName: "ECONOMILHA_PRICE_HISTORY",
           endpoint: ECONOMILHA_HISTORY_PATH,
           requestPayload: { origin, destination, cabinType },
-          responsePayload: { lowestMiles, averageMiles, trend },
+          responsePayload: { samples: mileSamples.length, lowestMiles, averageMiles, trend },
           httpStatus: res.status,
           latencyMs: latency,
-          notes: `Histórico EconoMilha ${origin}->${destination} (${cabinType})`,
+          notes: `Histórico Live EconoMilha ${origin}->${destination} (${cabinType})`,
         });
       }
     } catch (err) {
       metrics.lastError = err instanceof Error ? err.message : String(err);
     }
-  } else {
-    // Variação determinística realista por rota no Sandbox
+  }
+
+  if (source === "ECONOMILHA_SANDBOX") {
     const seed = `${origin}${destination}${cabinType}`
       .split("")
       .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
@@ -628,7 +862,8 @@ export async function fetchRoutePriceHistoryFromEconomilha(params: {
 }
 
 /**
- * Busca de voos em tempo real na EconoMilha (Live com x-api-key ou Sandbox)
+ * Busca de voos em tempo real na EconoMilha (`POST /flights/search`, `responseFormat: "PARSED"`)
+ * enviando 1 programa por requisição em paralelo conforme a especificação OpenAPI 3.1.0.
  */
 export async function searchFlightsOnEconomilha(params: {
   searchParams: FlightSearchParams;
@@ -667,9 +902,12 @@ export async function searchFlightsOnEconomilha(params: {
     return {
       offers: cached.data,
       priceHistory,
-      mode: getEconomilhaCredentials().isConfigured && params.allowLiveApi
-        ? "ECONOMILHA_LIVE"
-        : "ECONOMILHA_SANDBOX",
+      mode:
+        getEconomilhaCredentials().isConfigured &&
+        params.allowLiveApi &&
+        !metrics.quotaExceeded
+          ? "ECONOMILHA_LIVE"
+          : "ECONOMILHA_SANDBOX",
       cacheHit: true,
       latencyMs: Date.now() - startMs,
       programsQueried: programs,
@@ -678,68 +916,101 @@ export async function searchFlightsOnEconomilha(params: {
 
   const creds = getEconomilhaCredentials();
   let mode: "ECONOMILHA_LIVE" | "ECONOMILHA_SANDBOX" = "ECONOMILHA_SANDBOX";
-  let payload: any = null;
+  let mergedLiveResults: any[] = [];
+  let quotaNote: string | undefined;
 
   if (creds.isConfigured && params.allowLiveApi) {
-    try {
-      const requestBody = {
-        origin: orig.iata,
-        destination: dest.iata,
-        departureDate: searchParams.departureDate,
-        ...(searchParams.tripType === "ROUND_TRIP" && searchParams.returnDate
-          ? { returnDate: searchParams.returnDate }
-          : {}),
-        tripType: searchParams.tripType === "ROUND_TRIP" ? "roundTrip" : "oneWay",
-        cabinType: mapCabinToEconomilha(searchParams.cabinClass),
-        adults: searchParams.adults,
-        children: searchParams.childrenAges.filter((a) => a >= 2).length,
-        infants: searchParams.childrenAges.filter((a) => a < 2).length,
-        airlineLoyalty: programs,
-      };
-
-      const res = await fetch(`${ECONOMILHA_BASE_URL}${ECONOMILHA_SEARCH_PATH}`, {
-        method: "POST",
-        headers: {
-          "x-api-key": creds.apiKey,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify(requestBody),
-        cache: "no-store",
-      });
-
-      const latency = Date.now() - startMs;
-      metrics.lastLatencyMs = latency;
-
-      if (res.ok) {
-        payload = await res.json();
-        mode = "ECONOMILHA_LIVE";
-        metrics.liveSearches += 1;
-
-        await logExternalApiTestToSupabase({
-          providerName: "ECONOMILHA_FLIGHTS_LIVE",
-          endpoint: ECONOMILHA_SEARCH_PATH,
-          requestPayload: requestBody,
-          responsePayload: {
-            itemsCount: Array.isArray(payload?.results)
-              ? payload.results.length
-              : Array.isArray(payload?.fares)
-              ? payload.fares.length
-              : 0,
+    // Dispara 1 programa por requisição em paralelo (máximo 2 programas por busca para economizar quota)
+    const targetPrograms = programs.slice(0, 2);
+    const liveCalls = await Promise.all(
+      targetPrograms.map(async (program) => {
+        const body = {
+          airlineLoyalty: [program],
+          tripType: searchParams.tripType,
+          cabinType: mapCabinToEconomilha(searchParams.cabinClass),
+          origin: orig.iata,
+          destination: dest.iata,
+          departureDate: searchParams.departureDate,
+          ...(searchParams.tripType === "ROUND_TRIP" && searchParams.returnDate
+            ? { returnDate: searchParams.returnDate }
+            : {}),
+          passengers: {
+            adults: searchParams.adults,
+            children: searchParams.childrenAges.filter((a) => a >= 2).length,
+            infants: searchParams.childrenAges.filter((a) => a < 2).length,
           },
-          httpStatus: res.status,
-          latencyMs: latency,
-          notes: `Busca Live EconoMilha ${orig.iata}->${dest.iata}`,
-        });
-      } else {
-        metrics.lastError = `HTTP ${res.status}`;
+          priceType: "MILES",
+          responseFormat: "PARSED",
+          includeTaxes: false,
+        };
+
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 60000);
+          const res = await fetch(`${ECONOMILHA_BASE_URL}${ECONOMILHA_SEARCH_PATH}`, {
+            method: "POST",
+            headers: buildEconomilhaHeaders(creds.apiKey, true),
+            body: JSON.stringify(body),
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          clearTimeout(timeoutId);
+
+          if (res.status === 402) {
+            metrics.quotaExceeded = true;
+            quotaNote = "Quota EconoMilha esgotada (HTTP 402) — adicione créditos no painel EconoMilha.";
+            metrics.lastError = quotaNote;
+            return null;
+          }
+
+          if (!res.ok) {
+            metrics.lastError = `EconoMilha ${program}: HTTP ${res.status}`;
+            return null;
+          }
+
+          metrics.quotaExceeded = false;
+          const json = await res.json();
+          await logExternalApiTestToSupabase({
+            providerName: `ECONOMILHA_LIVE_${program}`,
+            endpoint: ECONOMILHA_SEARCH_PATH,
+            requestPayload: body,
+            responsePayload: {
+              summary: json?.summary,
+              flightsCount: Array.isArray(json?.results?.[0]?.flights)
+                ? json.results[0].flights.length
+                : 0,
+            },
+            httpStatus: res.status,
+            latencyMs: Date.now() - startMs,
+            notes: `Busca Live EconoMilha ${program} (${orig.iata}->${dest.iata})`,
+          });
+
+          return json;
+        } catch (err) {
+          metrics.lastError = err instanceof Error ? err.message : String(err);
+          return null;
+        }
+      })
+    );
+
+    metrics.lastLatencyMs = Date.now() - startMs;
+
+    for (const json of liveCalls) {
+      if (json && Array.isArray(json.results)) {
+        mergedLiveResults.push(...json.results);
       }
-    } catch (err) {
-      metrics.lastError = err instanceof Error ? err.message : String(err);
+    }
+
+    if (mergedLiveResults.some((r) => r?.success && Array.isArray(r?.flights) && r.flights.length > 0)) {
+      mode = "ECONOMILHA_LIVE";
+      metrics.liveSearches += 1;
     }
   }
 
-  if (!payload) {
+  let payload: any;
+  if (mode === "ECONOMILHA_LIVE") {
+    payload = { results: mergedLiveResults };
+  } else {
     metrics.sandboxSearches += 1;
     mode = "ECONOMILHA_SANDBOX";
     payload = buildSandboxEconomilhaPayload(searchParams, programs);
@@ -750,7 +1021,7 @@ export async function searchFlightsOnEconomilha(params: {
     searchParams,
     pricingConfig,
     mode
-  ).map((o) => {
+  ).map((o: FlightOfferResult) => {
     const price = o.pricingBreakdown.singFinalSalePriceTotal;
     const signal: FlightOfferResult["priceHistorySignal"] =
       price <= priceHistory.averageBrl * 0.95
@@ -779,6 +1050,7 @@ export async function searchFlightsOnEconomilha(params: {
     cacheHit: false,
     latencyMs: Date.now() - startMs,
     programsQueried: programs,
+    quotaNote,
   };
 }
 
@@ -796,15 +1068,21 @@ export function findEconomilhaCachedOfferById(
   return null;
 }
 
-export function getEconomilhaStatusSummary() {
+export async function getEconomilhaStatusSummary() {
   const creds = getEconomilhaCredentials();
+  const liveQuota = creds.isConfigured ? await fetchEconomilhaQuota() : null;
+
   return {
     provider: "ECONOMILHA",
     liveApiConfigured: creds.isConfigured,
+    keyAuthenticated: Boolean(liveQuota),
+    quota: liveQuota,
     baseUrl: ECONOMILHA_BASE_URL,
     searchEndpoint: ECONOMILHA_SEARCH_PATH,
     historyEndpoint: ECONOMILHA_HISTORY_PATH,
+    quotaEndpoint: ECONOMILHA_QUOTA_PATH,
     authHeader: "x-api-key",
+    acceptHeader: ECONOMILHA_ACCEPT_HEADER,
     activeSearchCaches: searchCache.size,
     activeHistoryCaches: historyCache.size,
     metrics: { ...metrics },

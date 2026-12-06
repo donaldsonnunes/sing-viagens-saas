@@ -135,13 +135,17 @@ export function AdminV3ModulesPanel() {
           <div className="flex items-center gap-2">
             <span
               className={`px-3 py-1 rounded-full font-mono text-xs font-bold ${
-                ecoStatus?.liveApiConfigured
+                ecoStatus?.keyAuthenticated && (ecoStatus?.quota?.remaining ?? 0) > 0
                   ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40"
-                  : "bg-amber-500/20 text-amber-200 border border-amber-400/40"
+                  : ecoStatus?.keyAuthenticated
+                  ? "bg-amber-500/20 text-amber-200 border border-amber-400/40"
+                  : "bg-zinc-700/60 text-zinc-200 border border-zinc-500/40"
               }`}
             >
-              {ecoStatus?.liveApiConfigured
-                ? "● LIVE ATIVO (x-api-key configurada)"
+              {ecoStatus?.keyAuthenticated && (ecoStatus?.quota?.remaining ?? 0) > 0
+                ? `● LIVE ATIVO (${ecoStatus.quota.remaining}/${ecoStatus.quota.limit} créd.)`
+                : ecoStatus?.keyAuthenticated
+                ? `▲ KEY AUTENTICADA • SALDO: ${ecoStatus?.quota?.remaining ?? 0}/${ecoStatus?.quota?.limit ?? 0} créd.`
                 : "○ MODO SANDBOX (Adicione ECONOMILHA_API_KEY no .env.local)"}
             </span>
             <button
@@ -157,20 +161,20 @@ export function AdminV3ModulesPanel() {
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
-            <div className="text-zinc-400">Buscas Realizadas</div>
-            <div className="font-mono text-xl font-extrabold text-white mt-1">
-              {ecoStatus?.metrics?.totalSearches ?? 0}
+            <div className="text-zinc-400">Quota Restante (Live)</div>
+            <div className="font-mono text-xl font-extrabold text-[#BD9472] mt-1">
+              {ecoStatus?.quota ? `${ecoStatus.quota.remaining} / ${ecoStatus.quota.limit}` : "N/A"}
             </div>
           </div>
           <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
-            <div className="text-zinc-400">Cache Hits (50 min)</div>
+            <div className="text-zinc-400">Buscas / Cache Hits</div>
             <div className="font-mono text-xl font-extrabold text-emerald-400 mt-1">
-              {ecoStatus?.metrics?.cacheHits ?? 0}
+              {ecoStatus?.metrics?.totalSearches ?? 0} / {ecoStatus?.metrics?.cacheHits ?? 0}
             </div>
           </div>
           <div className="p-3.5 rounded-xl bg-white/5 border border-white/10">
             <div className="text-zinc-400">Consultas de Histórico</div>
-            <div className="font-mono text-xl font-extrabold text-[#BD9472] mt-1">
+            <div className="font-mono text-xl font-extrabold text-white mt-1">
               {ecoStatus?.metrics?.historyLookups ?? 0}
             </div>
           </div>
@@ -181,6 +185,12 @@ export function AdminV3ModulesPanel() {
             </div>
           </div>
         </div>
+
+        {ecoStatus?.keyAuthenticated && (ecoStatus?.quota?.remaining ?? 0) === 0 && (
+          <div className="rounded-xl bg-amber-500/10 border border-amber-400/35 px-4 py-2.5 text-xs text-amber-200">
+            Sua <code>x-api-key</code> EconoMilha autenticou com sucesso em <code>GET /quota</code>, mas o saldo atual está em <strong>0 créditos</strong>. Assim que você contratar/recarregar créditos na EconoMilha, o modo Live retorna tarifas reais automaticamente (sem alterar código).
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <input
