@@ -30,6 +30,7 @@ import {
   resetRouteIntelligence,
 } from "@/lib/routeIntelligence";
 import { extractNearby7DaysAndMonthHighlights } from "@/lib/monthlyCrawlerService";
+import { parseMcpJsonRpcPayload } from "@/lib/economilhaAlertsService";
 
 test("Auth: hashPassword gera hash scrypt e verifyPassword valida corretamente", () => {
   const hashed = hashPassword("SingTeste#2026");
@@ -811,4 +812,16 @@ test("Histórico de Voos (/radar): agrupa datas mais baratas, filtra por mês e 
   assert.equal(parsed.cheapestByDate[1].isCheapestOverall, true);
   assert.equal(parsed.byAirline[0].airlineCode, "GOL");
   assert.equal(parsed.byAirline[1].airlineCode, "LATAM");
+});
+
+test("Alertas EconoMilha MCP: parseia resposta Streamable HTTP (SSE data: e JSON direto)", () => {
+  const sseText =
+    'event: message\ndata: {"jsonrpc":"2.0","id":3,"result":{"isError":false,"structuredContent":{"alerts":[],"used":0,"limit":10}}}\n\n';
+  const parsedSse = parseMcpJsonRpcPayload(sseText);
+  assert.equal(parsedSse.result.structuredContent.used, 0);
+  assert.equal(parsedSse.result.structuredContent.limit, 10);
+
+  const plainJson = '{"jsonrpc":"2.0","id":4,"result":{"structuredContent":{"used":2,"limit":10}}}';
+  const parsedJson = parseMcpJsonRpcPayload(plainJson);
+  assert.equal(parsedJson.result.structuredContent.used, 2);
 });

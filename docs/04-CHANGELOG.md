@@ -20,6 +20,8 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
   - Seção 5 do `/admin` atualizada para exibir **Créditos Consumidos (Real)** e **Consumo real por companhia** (`usageByCompany`) vindos diretamente de `GET /quota`.
 - **Cadastro Manual Prioritário com Qualquer E-mail (`src/app/conta/page.tsx`, `src/app/api/account/route.ts`, `src/components/FlightSearchExperience.tsx`)**:
   - Formulário de login e criação de conta por e-mail/senha + dados pessoais (Nome, Sobrenome, Data de Nascimento, CPF com máscara, Celular, Senha + Confirmar Senha e Passaporte opcional) movido para destaque principal em `/conta`, aceitando qualquer provedor de e-mail (`Outlook`, `Hotmail`, `UOL`, `Yahoo`, corporativo, `Gmail`) com ativação e sessão `HttpOnly` imediatas; Google e ID Apple mantidos como opção secundária sem dados pré-preenchidos, e atalhos com senha de teste removidos da tela pública.
+- **Gestor de Alertas Automáticos de Preço no `/admin` via MCP EconoMilha (`src/lib/economilhaAlertsService.ts`, `src/app/api/admin/economilha-alerts/route.ts`, `src/components/AdminV3ModulesPanel.tsx`)**:
+  - Seção 10 no `/admin` conectada diretamente a `https://mcp.economilha.com/mcp` (`list_alerts`, `create_alert`, `update_alert`, `delete_alert`), exibindo vagas (`X/10`), criação de alertas com até 7 datas por rota (milhas ou R$), pausar/retomar e excluir, com proteção `requireAdmin` e **16 testes unitários** passando.
 
 ---
 

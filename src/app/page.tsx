@@ -294,7 +294,7 @@ export default function HomePage() {
                 Código Localizador Oficial e Suporte Humano
               </h3>
               <p className="text-xs text-[#E8E2D9]/80 leading-relaxed">
-                Você recebe o localizador oficial para fazer check-in no app da companhia aérea e conta com nosso suporte direto pelo WhatsApp.
+                Você recebe o localizador oficial via WhatsApp para acompanhar seu voo e fazer check-in no app da companhia aérea quando for necessário, contando também com nosso suporte direto pelo WhatsApp.
               </p>
             </div>
           </div>

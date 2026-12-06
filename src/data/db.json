@@ -13,7 +13,7 @@
     "fixedEmissionFeePerPassenger": 0,
     "childDiscountPercent": 0,
     "infantDiscountPercent": 0,
-    "updatedAt": "2026-12-06T21:37:46.261Z"
+    "updatedAt": "2026-12-06T21:37:46.261+00:00"
   },
   "users": [
     {
@@ -91,8 +91,44 @@
       "verificationCode": "",
       "verifiedAt": "2026-11-15T09:34:58.090125+00:00",
       "createdAt": "2026-11-15T09:02:53.226+00:00"
+    },
+    {
+      "id": "usr-1796595423983",
+      "name": "Renata Alcantara Prates",
+      "firstName": "Renata",
+      "lastName": "Alcantara Prates",
+      "birthDate": "1977-11-12",
+      "cpf": "039.435.876-73",
+      "passport": "",
+      "passportExpiry": "",
+      "email": "prates.754@gmail.com",
+      "passwordHash": "scrypt:6f52c8401e84c5b5dd0429f3b4c628cf:4296d2148ddf02d99b90ceaae89eb16e093f7ed0260207f1e7afa87fe1833c639604d3ce22a89530565a4471315bba37d196e39a16c2561d5775240abdf840c4",
+      "phone": "(31) 98422-8310",
+      "role": "CUSTOMER",
+      "authProvider": "EMAIL",
+      "emailVerified": true,
+      "verificationCode": "",
+      "verifiedAt": "2026-12-06T22:17:03.983+00:00",
+      "createdAt": "2026-12-06T22:17:03.983+00:00"
     }
   ],
-  "searchHistory": [],
+  "searchHistory": [
+    {
+      "id": "sch-1796595534640",
+      "userId": "usr-1796595423983",
+      "userEmail": "prates.754@gmail.com",
+      "origin": "FLN",
+      "destination": "CNF",
+      "departureDate": "2027-02-17",
+      "returnDate": "2027-02-22",
+      "tripType": "ROUND_TRIP",
+      "adults": 1,
+      "childrenAges": [],
+      "cabinClass": "ECONOMY",
+      "lowestSingPrice": 578,
+      "lowestAirlineDirectPrice": 602,
+      "createdAt": "2026-12-06T22:18:54.640Z"
+    }
+  ],
   "orders": []
 }

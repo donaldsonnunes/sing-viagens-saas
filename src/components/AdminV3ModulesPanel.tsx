@@ -10,6 +10,10 @@ import {
   MessageCircle,
   TrendingDown,
   ShieldCheck,
+  BellRing,
+  Pause,
+  Play,
+  Trash2,
 } from "lucide-react";
 
 export function AdminV3ModulesPanel() {
@@ -32,15 +36,41 @@ export function AdminV3ModulesPanel() {
   const [learnedRoutes, setLearnedRoutes] = useState<any[]>([]);
   const [quoteAudits, setQuoteAudits] = useState<any[]>([]);
 
+  // Alertas Automáticos EconoMilha (via MCP Streamable HTTP — até 10 vagas gratuitas)
+  const [ecoAlerts, setEcoAlerts] = useState<any[]>([]);
+  const [ecoAlertsUsed, setEcoAlertsUsed] = useState(0);
+  const [ecoAlertsLimit, setEcoAlertsLimit] = useState(10);
+  const [ecoAlertsConfigured, setEcoAlertsConfigured] = useState(true);
+  const [ecoAlertsLoading, setEcoAlertsLoading] = useState(false);
+  const [ecoAlertsError, setEcoAlertsError] = useState("");
+  const [ecoAlertsSuccess, setEcoAlertsSuccess] = useState("");
+  const [alertName, setAlertName] = useState("");
+  const [alertOrigin, setAlertOrigin] = useState("GRU");
+  const [alertDest, setAlertDest] = useState("LIS");
+  const [alertDepDates, setAlertDepDates] = useState("2027-03-10");
+  const [alertRetDates, setAlertRetDates] = useState("");
+  const [alertPriceType, setAlertPriceType] = useState<"MILES" | "CASH">("MILES");
+  const [alertMaxPrice, setAlertMaxPrice] = useState(45000);
+  const [alertCabin, setAlertCabin] = useState<"ECONOMY" | "BUSINESS">("ECONOMY");
+  const [alertPassengers, setAlertPassengers] = useState(1);
+  const [alertMaxStops, setAlertMaxStops] = useState<string>("");
+  const [alertPrograms, setAlertPrograms] = useState<string[]>([
+    "LATAM",
+    "SMILES",
+    "AZUL",
+  ]);
+
   const loadAll = async () => {
     try {
-      const [ecoRes, cpnRes, portalRes, intelRes, auditRes] = await Promise.all([
-        fetch("/api/economilha/status", { cache: "no-store" }),
-        fetch("/api/coupons", { cache: "no-store" }),
-        fetch("/api/portal", { cache: "no-store" }),
-        fetch("/api/intelligence/routes", { cache: "no-store" }),
-        fetch("/api/admin/quote-audit", { cache: "no-store" }),
-      ]);
+      const [ecoRes, cpnRes, portalRes, intelRes, auditRes, alertsRes] =
+        await Promise.all([
+          fetch("/api/economilha/status", { cache: "no-store" }),
+          fetch("/api/coupons", { cache: "no-store" }),
+          fetch("/api/portal", { cache: "no-store" }),
+          fetch("/api/intelligence/routes", { cache: "no-store" }),
+          fetch("/api/admin/quote-audit", { cache: "no-store" }),
+          fetch("/api/admin/economilha-alerts", { cache: "no-store" }),
+        ]);
       if (ecoRes.ok) setEcoStatus(await ecoRes.json());
       if (cpnRes.ok) {
         const d = await cpnRes.json();
@@ -58,8 +88,109 @@ export function AdminV3ModulesPanel() {
         const qa = await auditRes.json();
         if (Array.isArray(qa.audits)) setQuoteAudits(qa.audits);
       }
+      if (alertsRes.ok) {
+        const al = await alertsRes.json();
+        setEcoAlertsConfigured(al.configured !== false);
+        setEcoAlerts(Array.isArray(al.alerts) ? al.alerts : []);
+        setEcoAlertsUsed(Number(al.used ?? 0));
+        setEcoAlertsLimit(Number(al.limit ?? 10));
+        if (al.error) setEcoAlertsError(al.error);
+      }
     } catch {
       // ignore network error
+    }
+  };
+
+  const handleCreateEcoAlert = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEcoAlertsError("");
+    setEcoAlertsSuccess("");
+    setEcoAlertsLoading(true);
+    try {
+      const res = await fetch("/api/admin/economilha-alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "CREATE",
+          name: alertName || undefined,
+          origin: alertOrigin,
+          destination: alertDest,
+          departureDates: alertDepDates,
+          returnDates: alertRetDates || undefined,
+          priceType: alertPriceType,
+          maxPrice: alertMaxPrice,
+          cabin: alertCabin,
+          passengers: alertPassengers,
+          maxStops: alertMaxStops === "" ? null : Number(alertMaxStops),
+          programs: alertPrograms.length > 0 ? alertPrograms : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEcoAlertsError(data.error || "Não foi possível criar o alerta.");
+        return;
+      }
+      setEcoAlerts(Array.isArray(data.alerts) ? data.alerts : []);
+      setEcoAlertsUsed(Number(data.used ?? 0));
+      setEcoAlertsLimit(Number(data.limit ?? 10));
+      setAlertName("");
+      setEcoAlertsSuccess(
+        `Alerta criado para ${alertOrigin.toUpperCase()}→${alertDest.toUpperCase()}! Verificado automaticamente 1x/dia sem gastar créditos.`
+      );
+    } finally {
+      setEcoAlertsLoading(false);
+    }
+  };
+
+  const handleToggleEcoAlert = async (alertId: string, nextActive: boolean) => {
+    setEcoAlertsError("");
+    setEcoAlertsSuccess("");
+    setEcoAlertsLoading(true);
+    try {
+      const res = await fetch("/api/admin/economilha-alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "TOGGLE",
+          alertId,
+          active: nextActive,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEcoAlertsError(data.error || "Não foi possível alterar o alerta.");
+        return;
+      }
+      setEcoAlerts(Array.isArray(data.alerts) ? data.alerts : []);
+      setEcoAlertsUsed(Number(data.used ?? 0));
+    } finally {
+      setEcoAlertsLoading(false);
+    }
+  };
+
+  const handleDeleteEcoAlert = async (alertId: string) => {
+    setEcoAlertsError("");
+    setEcoAlertsSuccess("");
+    setEcoAlertsLoading(true);
+    try {
+      const res = await fetch("/api/admin/economilha-alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "DELETE",
+          alertId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEcoAlertsError(data.error || "Não foi possível excluir o alerta.");
+        return;
+      }
+      setEcoAlerts(Array.isArray(data.alerts) ? data.alerts : []);
+      setEcoAlertsUsed(Number(data.used ?? 0));
+      setEcoAlertsSuccess("Alerta excluído e vaga liberada.");
+    } finally {
+      setEcoAlertsLoading(false);
     }
   };
 
@@ -655,6 +786,358 @@ export function AdminV3ModulesPanel() {
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* 10. Alertas Automáticos de Preço (EconoMilha MCP — 0 Créditos, Verificação Diária) */}
+      <div className="rounded-2xl bg-white border border-[#BD9472]/50 p-6 sm:p-7 shadow-sm space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#172C3B] text-[#BD9472] flex items-center justify-center">
+              <BellRing className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="font-display text-base sm:text-lg font-extrabold text-[#172C3B]">
+                10. Alertas Automáticos de Preço (Monitoramento Diário • 0 Créditos)
+              </h3>
+              <p className="text-xs text-zinc-500">
+                Conectado diretamente ao servidor oficial EconoMilha (<code>mcp.economilha.com</code>): monitora até 7 datas por alerta 1x por dia e avisa por e-mail sem gastar créditos de busca.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="px-3 py-1 rounded-full bg-[#172C3B] text-[#BD9472] font-mono text-xs font-bold">
+              {ecoAlertsUsed} / {ecoAlertsLimit} vagas em uso
+            </span>
+            <button
+              type="button"
+              onClick={loadAll}
+              className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-[#172C3B] transition"
+              title="Atualizar alertas"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {!ecoAlertsConfigured && (
+          <div className="rounded-xl bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 text-xs">
+            Configure <code>ECONOMILHA_API_KEY</code> nas variáveis de ambiente para criar e gerenciar alertas automáticos neste ambiente.
+          </div>
+        )}
+
+        {/* Formulário de Criação de Alerta */}
+        <form
+          onSubmit={handleCreateEcoAlert}
+          className="rounded-xl bg-[#FAF8F5] border border-zinc-200 p-4 space-y-3"
+        >
+          <div className="text-xs font-extrabold text-[#172C3B] uppercase tracking-wider">
+            Criar Novo Alerta Automático (até 7 datas por alerta)
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-bold text-zinc-600 mb-1">
+                Nome / Evento (opcional)
+              </label>
+              <input
+                type="text"
+                value={alertName}
+                onChange={(e) => setAlertName(e.target.value)}
+                placeholder="Ex.: Rock in Rio ou Lisboa Março"
+                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-[#09090B]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-zinc-600 mb-1">
+                Origem (IATA) *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={3}
+                value={alertOrigin}
+                onChange={(e) => setAlertOrigin(e.target.value.toUpperCase())}
+                placeholder="GRU"
+                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-mono uppercase text-[#09090B]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-zinc-600 mb-1">
+                Destino (IATA) *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={3}
+                value={alertDest}
+                onChange={(e) => setAlertDest(e.target.value.toUpperCase())}
+                placeholder="LIS"
+                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-mono uppercase text-[#09090B]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-zinc-600 mb-1">
+                Tipo de Alvo
+              </label>
+              <select
+                value={alertPriceType}
+                onChange={(e) => {
+                  const next = e.target.value as "MILES" | "CASH";
+                  setAlertPriceType(next);
+                  setAlertMaxPrice(next === "MILES" ? 45000 : 1200);
+                  setAlertPrograms(
+                    next === "MILES"
+                      ? ["LATAM", "SMILES", "AZUL"]
+                      : ["LATAM", "AZUL", "GOL"]
+                  );
+                }}
+                className="w-full rounded-xl border border-zinc-300 bg-white px-2.5 py-2 text-xs font-semibold text-[#09090B]"
+              >
+                <option value="MILES">Milhas (por pax)</option>
+                <option value="CASH">Dinheiro R$ (por pax)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-zinc-600 mb-1">
+                Valor Máx. ({alertPriceType === "MILES" ? "milhas" : "R$"}) *
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                value={alertMaxPrice}
+                onChange={(e) => setAlertMaxPrice(Number(e.target.value))}
+                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-mono font-bold text-[#09090B]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-bold text-zinc-600 mb-1">
+                Datas de Ida (1 a 7 datas AAAA-MM-DD separadas por vírgula) *
+              </label>
+              <input
+                type="text"
+                required
+                value={alertDepDates}
+                onChange={(e) => setAlertDepDates(e.target.value)}
+                placeholder="2027-03-10, 2027-03-11, 2027-03-12"
+                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-mono text-[#09090B]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-zinc-600 mb-1">
+                Datas de Volta (opcional)
+              </label>
+              <input
+                type="text"
+                value={alertRetDates}
+                onChange={(e) => setAlertRetDates(e.target.value)}
+                placeholder="Omitir p/ só ida"
+                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-mono text-[#09090B]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-zinc-600 mb-1">
+                Cabine / Pax
+              </label>
+              <div className="flex gap-1.5">
+                <select
+                  value={alertCabin}
+                  onChange={(e) =>
+                    setAlertCabin(e.target.value as "ECONOMY" | "BUSINESS")
+                  }
+                  className="flex-1 rounded-xl border border-zinc-300 bg-white px-2 py-2 text-xs text-[#09090B]"
+                >
+                  <option value="ECONOMY">Econômica</option>
+                  <option value="BUSINESS">Executiva</option>
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={9}
+                  value={alertPassengers}
+                  onChange={(e) => setAlertPassengers(Number(e.target.value))}
+                  className="w-14 rounded-xl border border-zinc-300 bg-white px-2 py-2 text-xs font-mono text-center text-[#09090B]"
+                  title="Passageiros"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-zinc-600 mb-1">
+                Máx. Paradas
+              </label>
+              <select
+                value={alertMaxStops}
+                onChange={(e) => setAlertMaxStops(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 bg-white px-2.5 py-2 text-xs text-[#09090B]"
+              >
+                <option value="">Qualquer</option>
+                <option value="0">Somente Direto</option>
+                <option value="1">Até 1 parada</option>
+                <option value="2">Até 2 paradas</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="font-bold text-zinc-600">Programas:</span>
+              {(alertPriceType === "MILES"
+                ? ["LATAM", "SMILES", "AZUL", "TAP", "AADVANTAGE"]
+                : ["LATAM", "GOL", "AZUL"]
+              ).map((prog) => {
+                const selected = alertPrograms.includes(prog);
+                return (
+                  <button
+                    key={prog}
+                    type="button"
+                    onClick={() =>
+                      setAlertPrograms((prev) =>
+                        prev.includes(prog)
+                          ? prev.filter((p) => p !== prog)
+                          : [...prev, prog]
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg font-mono font-bold border transition ${
+                      selected
+                        ? "bg-[#172C3B] text-[#BD9472] border-[#172C3B]"
+                        : "bg-white text-zinc-500 border-zinc-300 hover:border-[#172C3B]"
+                    }`}
+                  >
+                    {prog}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="submit"
+              disabled={ecoAlertsLoading || !ecoAlertsConfigured || ecoAlertsUsed >= ecoAlertsLimit}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#172C3B] hover:bg-[#BD9472] hover:text-[#0E1B24] text-white font-extrabold text-xs transition disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>
+                {ecoAlertsLoading
+                  ? "Salvando alerta..."
+                  : "Criar Alerta Automático (0 créd.)"}
+              </span>
+            </button>
+          </div>
+        </form>
+
+        {ecoAlertsError && (
+          <div className="rounded-xl bg-red-50 border border-red-200 text-red-700 px-3.5 py-2.5 text-xs font-semibold">
+            {ecoAlertsError}
+          </div>
+        )}
+        {ecoAlertsSuccess && (
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 px-3.5 py-2.5 text-xs font-semibold">
+            {ecoAlertsSuccess}
+          </div>
+        )}
+
+        {/* Lista de Alertas Ativos / Pausados */}
+        {ecoAlerts.length === 0 ? (
+          <div className="p-6 rounded-xl bg-zinc-50 border border-dashed border-zinc-300 text-center text-xs text-zinc-500">
+            Nenhum alerta criado na sua chave ({ecoAlertsUsed} de {ecoAlertsLimit} vagas usadas). Crie um alerta acima para monitorar automaticamente suas rotas estratégicas todos os dias.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {ecoAlerts.map((al: any) => {
+              const id = al.alert_id || al.id;
+              const isActive = al.active !== false && al.status !== "PAUSED";
+              const depList: string[] = Array.isArray(al.departure_dates)
+                ? al.departure_dates
+                : [];
+              const progsList: string[] = Array.isArray(al.programs)
+                ? al.programs
+                : [];
+              return (
+                <div
+                  key={id}
+                  className="rounded-xl border border-zinc-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-[#BD9472]/60 transition"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-extrabold text-sm text-[#172C3B]">
+                        {al.origin} → {al.destination}
+                      </span>
+                      {al.name && (
+                        <span className="text-xs font-semibold text-zinc-700">
+                          • {al.name}
+                        </span>
+                      )}
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold ${
+                          isActive
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-amber-50 text-amber-800 border border-amber-200"
+                        }`}
+                      >
+                        {isActive ? "ATIVO" : "PAUSADO"}
+                      </span>
+                    </div>
+                    <div className="text-xs text-zinc-600 font-mono">
+                      Alvo: ≤{" "}
+                      <strong>
+                        {al.price_type === "CASH"
+                          ? `R$ ${Number(al.max_price || 0).toLocaleString("pt-BR")}`
+                          : `${Number(al.max_price || 0).toLocaleString("pt-BR")} milhas`}
+                      </strong>
+                      /pax • {al.cabin || "ECONOMY"} • {al.passengers || 1} pax
+                    </div>
+                    <div className="text-[11px] text-zinc-500">
+                      Datas: <span className="font-mono">{depList.join(", ") || "—"}</span>
+                      {progsList.length > 0 && (
+                        <span> • Programas: {progsList.join(", ")}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={ecoAlertsLoading}
+                      onClick={() => handleToggleEcoAlert(id, !isActive)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-xs font-bold text-[#172C3B] transition"
+                    >
+                      {isActive ? (
+                        <>
+                          <Pause className="w-3.5 h-3.5" />
+                          <span>Pausar</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3.5 h-3.5" />
+                          <span>Retomar</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ecoAlertsLoading}
+                      onClick={() => handleDeleteEcoAlert(id)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-xs font-bold text-red-700 transition"
+                      title="Excluir alerta e liberar vaga"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Excluir</span>
+                    </button>
                   </div>
                 </div>
               );
