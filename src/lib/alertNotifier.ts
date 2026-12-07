@@ -207,3 +207,268 @@ export async function sendOrderConfirmationNotifications(
 
   return { emailed, whatsappSent };
 }
+
+export interface ApiOnboardingEmailInput {
+  adminName: string;
+  adminEmail: string;
+  adminPhone: string;
+  membersCount: number;
+  onboardingUrl: string;
+  externalSource?: string;
+}
+
+/**
+ * Envia e-mail (via Resend) e aviso opcional no WhatsApp para o usuário administrador
+ * cadastrado via API externa, com link seguro para definir senha ou vincular Google / ID Apple.
+ */
+export async function sendApiOnboardingNotifications(
+  input: ApiOnboardingEmailInput
+): Promise<{
+  emailed: boolean;
+  whatsappSent: boolean;
+  whatsappDeepLink: string;
+}> {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const fromEmail =
+    process.env.ALERT_FROM_EMAIL?.trim() || "Sing Viagens <contato@singviagens.com.br>";
+  const whatsappWebhookUrl = process.env.WHATSAPP_WEBHOOK_URL?.trim();
+  const whatsappToken = process.env.WHATSAPP_WEBHOOK_TOKEN?.trim();
+
+  const cleanDigits = input.adminPhone.replace(/\D/g, "");
+  const e164Digits =
+    cleanDigits.length === 10 || cleanDigits.length === 11
+      ? `55${cleanDigits}`
+      : cleanDigits;
+
+  const plainMessage =
+    `Olá, ${input.adminName}! Sua conta na Sing Viagens foi pré-cadastrada com ${input.membersCount} integrante(s) pronto(s) para emissão de passagens.\n\n` +
+    `Para ativar seu acesso (definir sua senha ou vincular com Google / ID Apple), acesse o link seguro abaixo (válido por 72h):\n${input.onboardingUrl}\n\n` +
+    `Qualquer dúvida, nossa equipe está à disposição pelo WhatsApp.`;
+
+  const whatsappDeepLink = `https://wa.me/${e164Digits}?text=${encodeURIComponent(
+    plainMessage
+  )}`;
+
+  const htmlBody = `
+    <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e4e4e7;border-radius:16px;overflow:hidden;">
+      <div style="background:#0E1B24;color:#ffffff;padding:24px;">
+        <div style="font-size:11px;letter-spacing:2px;color:#BD9472;text-transform:uppercase;font-weight:700;">Sing Viagens e Turismo</div>
+        <h1 style="margin:8px 0 0;font-size:22px;">Ative seu acesso e gerencie suas passagens</h1>
+      </div>
+      <div style="padding:24px;color:#18181b;line-height:1.6;">
+        <p>Olá, <strong>${input.adminName}</strong>!</p>
+        <p>Sua conta de administrador do grupo foi criada via integração com <strong>${input.membersCount} passageiro(s) frequente(s)</strong> já cadastrado(s) e pronto(s) para emissão.</p>
+        <p>Clique no botão abaixo para <strong>definir sua senha</strong> ou <strong>vincular sua conta Google / ID Apple</strong> com 1 clique:</p>
+        <div style="margin:24px 0;text-align:center;">
+          <a href="${input.onboardingUrl}" style="display:inline-block;background:#BD9472;color:#0E1B24;text-decoration:none;font-weight:800;padding:14px 26px;border-radius:12px;font-size:14px;">
+            Ativar Minha Conta Sing Viagens →
+          </a>
+        </div>
+        <p style="font-size:12px;color:#71717a;">Link direto (válido por 72 horas): <a href="${input.onboardingUrl}" style="color:#172C3B;">${input.onboardingUrl}</a></p>
+      </div>
+    </div>
+  `;
+
+  let emailed = false;
+  let whatsappSent = false;
+
+  if (resendKey && input.adminEmail) {
+    try {
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [input.adminEmail],
+          subject: "✈️ Sing Viagens — Ative sua conta (defina senha ou vincule Google/Apple)",
+          text: plainMessage,
+          html: htmlBody,
+        }),
+      });
+      emailed = res.ok;
+    } catch (err) {
+      console.warn("[ApiOnboardingNotifier] Falha ao enviar e-mail:", err);
+    }
+  }
+
+  if (whatsappWebhookUrl && e164Digits) {
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (whatsappToken) {
+        headers.Authorization = `Bearer ${whatsappToken}`;
+      }
+      const res = await fetch(whatsappWebhookUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          type: "API_USER_ONBOARDING",
+          phone: e164Digits,
+          customerName: input.adminName,
+          email: input.adminEmail,
+          onboardingUrl: input.onboardingUrl,
+          membersCount: input.membersCount,
+          externalSource: input.externalSource || "partner_api",
+          message: plainMessage,
+        }),
+      });
+      whatsappSent = res.ok;
+    } catch (err) {
+      console.warn("[ApiOnboardingNotifier] Falha ao enviar WhatsApp:", err);
+    }
+  }
+
+  return { emailed, whatsappSent, whatsappDeepLink };
+}
+
+export interface ApiSearchWhatsAppInput {
+  adminName?: string;
+  targetWhatsappPhone: string;
+  origin: string;
+  destination: string;
+  departureDate: string;
+  returnDate?: string;
+  tripType: "ROUND_TRIP" | "ONE_WAY";
+  passengersSummary: string;
+  cabinClass: string;
+  outboundTop: Array<{
+    airline: string;
+    flightNumber: string;
+    departureTime: string;
+    arrivalTime: string;
+    stops: number;
+    singPerPax: number;
+    singTotal: number;
+    airlineDirectTotal: number;
+    savingsTotal: number;
+  }>;
+  returnTop: Array<{
+    airline: string;
+    flightNumber: string;
+    departureTime: string;
+    arrivalTime: string;
+    stops: number;
+    singPerPax: number;
+    singTotal: number;
+    airlineDirectTotal: number;
+    savingsTotal: number;
+  }>;
+  searchUrl: string;
+}
+
+/**
+ * Monta o resumo estruturado da pesquisa automática via API e envia no WhatsApp
+ * do administrador (via WHATSAPP_WEBHOOK_URL) retornando também o texto e deep-link wa.me.
+ */
+export async function sendApiSearchResultsToAdminWhatsApp(
+  input: ApiSearchWhatsAppInput
+): Promise<{
+  whatsappSent: boolean;
+  targetPhone: string;
+  formattedMessage: string;
+  whatsappDeepLink: string;
+}> {
+  const cleanDigits = String(input.targetWhatsappPhone || "").replace(/\D/g, "");
+  const e164Digits =
+    cleanDigits.length === 10 || cleanDigits.length === 11
+      ? `55${cleanDigits}`
+      : cleanDigits;
+
+  const fmt = (v: number) => `R$ ${Math.round(v).toLocaleString("pt-BR")}`;
+
+  const lines: string[] = [
+    `✈️ *Cotação Sing Viagens — ${input.origin} → ${input.destination}*`,
+    `📅 Ida: *${input.departureDate}*${
+      input.tripType === "ROUND_TRIP" && input.returnDate
+        ? ` | Volta: *${input.returnDate}*`
+        : " (Somente Ida)"
+    }`,
+    `👥 ${input.passengersSummary} • Cabine: ${input.cabinClass}`,
+    "",
+  ];
+
+  if (input.outboundTop.length > 0) {
+    lines.push(`🛫 *Melhores opções de IDA (${input.origin} → ${input.destination}):*`);
+    input.outboundTop.slice(0, 3).forEach((o, i) => {
+      const stopTxt = o.stops === 0 ? "Direto" : `${o.stops} parada(s)`;
+      lines.push(
+        `${i + 1}. ${o.airline} (${o.flightNumber}) • ${o.departureTime}-${o.arrivalTime} (${stopTxt}) → *${fmt(o.singPerPax)}/pax* (Total: ${fmt(o.singTotal)} | Cia: ${fmt(o.airlineDirectTotal)})`
+      );
+    });
+    lines.push("");
+  }
+
+  if (input.tripType === "ROUND_TRIP" && input.returnTop.length > 0) {
+    lines.push(`🛬 *Melhores opções de VOLTA (${input.destination} → ${input.origin}):*`);
+    input.returnTop.slice(0, 3).forEach((o, i) => {
+      const stopTxt = o.stops === 0 ? "Direto" : `${o.stops} parada(s)`;
+      lines.push(
+        `${i + 1}. ${o.airline} (${o.flightNumber}) • ${o.departureTime}-${o.arrivalTime} (${stopTxt}) → *${fmt(o.singPerPax)}/pax* (Total: ${fmt(o.singTotal)} | Cia: ${fmt(o.airlineDirectTotal)})`
+      );
+    });
+    lines.push("");
+  }
+
+  if (input.outboundTop.length > 0) {
+    const bestOut = input.outboundTop[0];
+    const bestRet = input.tripType === "ROUND_TRIP" ? input.returnTop[0] : undefined;
+    const combinedSing = bestOut.singTotal + (bestRet?.singTotal || 0);
+    const combinedCia = bestOut.airlineDirectTotal + (bestRet?.airlineDirectTotal || 0);
+    const combinedSavings = Math.max(0, combinedCia - combinedSing);
+    lines.push(
+      `💰 *Melhor combinação:* *${fmt(combinedSing)}* (Cia: ${fmt(combinedCia)} • *Economia de ${fmt(combinedSavings)}*)`
+    );
+  }
+
+  lines.push(`🔗 Ver e emitir online: ${input.searchUrl}`);
+
+  const formattedMessage = lines.join("\n");
+  const whatsappDeepLink = e164Digits
+    ? `https://wa.me/${e164Digits}?text=${encodeURIComponent(formattedMessage)}`
+    : "";
+
+  const whatsappWebhookUrl = process.env.WHATSAPP_WEBHOOK_URL?.trim();
+  const whatsappToken = process.env.WHATSAPP_WEBHOOK_TOKEN?.trim();
+  let whatsappSent = false;
+
+  if (whatsappWebhookUrl && e164Digits) {
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (whatsappToken) {
+        headers.Authorization = `Bearer ${whatsappToken}`;
+      }
+      const res = await fetch(whatsappWebhookUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          type: "API_FLIGHT_SEARCH_QUOTE",
+          phone: e164Digits,
+          adminName: input.adminName || "Administrador",
+          origin: input.origin,
+          destination: input.destination,
+          departureDate: input.departureDate,
+          returnDate: input.returnDate || null,
+          tripType: input.tripType,
+          message: formattedMessage,
+          searchUrl: input.searchUrl,
+        }),
+      });
+      whatsappSent = res.ok;
+    } catch (err) {
+      console.warn("[ApiSearchWhatsApp] Falha ao enviar WhatsApp webhook:", err);
+    }
+  }
+
+  return {
+    whatsappSent,
+    targetPhone: e164Digits,
+    formattedMessage,
+    whatsappDeepLink,
+  };
+}

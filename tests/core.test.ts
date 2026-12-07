@@ -31,6 +31,15 @@ import {
 } from "@/lib/routeIntelligence";
 import { extractNearby7DaysAndMonthHighlights } from "@/lib/monthlyCrawlerService";
 import { parseMcpJsonRpcPayload } from "@/lib/economilhaAlertsService";
+import {
+  calculateAgeOnDate,
+  generatePartnerApiKey,
+  hashApiKey,
+  generateOnboardingToken,
+  isValidWhatsAppPhone,
+  normalizeWhatsAppDigits,
+} from "@/lib/partnerApiAuth";
+import { buildSingOpenApiSpec } from "@/lib/openApiSpec";
 
 test("Auth: hashPassword gera hash scrypt e verifyPassword valida corretamente", () => {
   const hashed = hashPassword("SingTeste#2026");
@@ -824,4 +833,53 @@ test("Alertas EconoMilha MCP: parseia resposta Streamable HTTP (SSE data: e JSON
   const plainJson = '{"jsonrpc":"2.0","id":4,"result":{"structuredContent":{"used":2,"limit":10}}}';
   const parsedJson = parseMcpJsonRpcPayload(plainJson);
   assert.equal(parsedJson.result.structuredContent.used, 2);
+});
+
+test("Partner API v1: gera chave sk_sing_ com hash SHA-256, token 72h e valida/normaliza WhatsApp obrigatório", () => {
+  const { rawKey, keyPrefix, keyHash } = generatePartnerApiKey();
+  assert.ok(rawKey.startsWith("sk_sing_"));
+  assert.equal(keyPrefix, rawKey.slice(0, 16));
+  assert.equal(keyHash, hashApiKey(rawKey));
+  assert.equal(keyHash.length, 64);
+
+  const onboarding = generateOnboardingToken();
+  assert.ok(onboarding.token.length >= 24);
+  assert.ok(new Date(onboarding.expiresAtIso).getTime() > Date.now() + 70 * 60 * 60 * 1000);
+
+  assert.equal(isValidWhatsAppPhone("(11) 98888-7777"), true);
+  assert.equal(isValidWhatsAppPhone("+55 48 99123-4567"), true);
+  assert.equal(isValidWhatsAppPhone("12345"), false);
+  assert.equal(isValidWhatsAppPhone(""), false);
+
+  assert.equal(normalizeWhatsAppDigits("(11) 98888-7777"), "5511988887777");
+  assert.equal(normalizeWhatsAppDigits("+55 48 99123-4567"), "5548991234567");
+});
+
+test("Partner API v1: especificação OpenAPI 3.1 documenta segurança, lote de usuários, passageiros e busca", () => {
+  const spec = buildSingOpenApiSpec("https://www.singviagens.com.br");
+  assert.equal(spec.openapi, "3.1.0");
+  assert.ok(spec.components.securitySchemes.ApiKeyAuth);
+  assert.ok(spec.components.securitySchemes.BearerAuth);
+  assert.ok(spec.paths["/api/v1/health"]?.get);
+  assert.ok(spec.paths["/api/v1/users/batch"]?.post);
+  assert.ok(spec.paths["/api/v1/users/{email}/passengers"]?.get);
+  assert.ok(spec.paths["/api/v1/users/{email}/passengers"]?.post);
+  assert.ok(spec.paths["/api/v1/flights/search"]?.post);
+  assert.ok(
+    spec.components.schemas.BatchMemberInput.required.includes("phone"),
+    "Campo phone deve estar marcado como obrigatório no schema Swagger"
+  );
+  assert.ok(
+    spec.components.schemas.FlightSearchRequest.required.includes("adminEmail"),
+    "Campo adminEmail deve ser obrigatório na busca via API"
+  );
+  assert.ok(
+    spec.components.schemas.FlightSearchRequest.required.includes("passengerCpfs"),
+    "Campo passengerCpfs deve ser obrigatório na busca via API"
+  );
+
+  // Idade na data do voo (adulto, criança e bebê de colo)
+  assert.equal(calculateAgeOnDate("1988-05-14", "2027-02-17"), 38);
+  assert.equal(calculateAgeOnDate("2020-03-01", "2027-02-17"), 6);
+  assert.equal(calculateAgeOnDate("2026-06-10", "2027-02-17"), 0);
 });

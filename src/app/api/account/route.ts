@@ -1205,6 +1205,121 @@ export async function POST(request: Request) {
       });
     }
 
+    // 9. Validação de Token de Onboarding (Usuário Administrador criado via API externa)
+    if (body.action === "VALIDATE_ONBOARDING_TOKEN" && body.token) {
+      const token = String(body.token).trim();
+      const matchedUser = db.users.find(
+        (u) => u.apiOnboardingToken && u.apiOnboardingToken === token
+      );
+      if (!matchedUser) {
+        return NextResponse.json(
+          { error: "Link de ativação inválido ou já utilizado." },
+          { status: 404 }
+        );
+      }
+      if (
+        matchedUser.apiOnboardingExpiresAt &&
+        new Date(matchedUser.apiOnboardingExpiresAt).getTime() < Date.now()
+      ) {
+        return NextResponse.json(
+          { error: "Este link de ativação expirou. Solicite um novo link." },
+          { status: 410 }
+        );
+      }
+      return NextResponse.json({
+        valid: true,
+        user: {
+          name: matchedUser.name,
+          firstName: matchedUser.firstName || "",
+          lastName: matchedUser.lastName || "",
+          email: matchedUser.email,
+          phone: matchedUser.phone || "",
+          createdViaApi: Boolean(matchedUser.createdViaApi),
+          externalSource: matchedUser.externalSource || "",
+        },
+      });
+    }
+
+    // 10. Conclusão do Onboarding via API (Definir Senha OU Vincular Google / ID Apple)
+    if (body.action === "COMPLETE_API_ONBOARDING" && body.token) {
+      const token = String(body.token).trim();
+      const method = String(body.method || "PASSWORD").toUpperCase() as
+        | "PASSWORD"
+        | "GOOGLE"
+        | "APPLE";
+      const matchedUser = db.users.find(
+        (u) => u.apiOnboardingToken && u.apiOnboardingToken === token
+      );
+      if (!matchedUser) {
+        return NextResponse.json(
+          { error: "Link de ativação inválido ou já utilizado." },
+          { status: 404 }
+        );
+      }
+      if (
+        matchedUser.apiOnboardingExpiresAt &&
+        new Date(matchedUser.apiOnboardingExpiresAt).getTime() < Date.now()
+      ) {
+        return NextResponse.json(
+          { error: "Este link de ativação expirou. Solicite um novo link." },
+          { status: 410 }
+        );
+      }
+
+      if (method === "PASSWORD") {
+        const newPassword = String(body.password || "");
+        if (newPassword.length < 6) {
+          return NextResponse.json(
+            { error: "A nova senha deve ter pelo menos 6 caracteres." },
+            { status: 400 }
+          );
+        }
+        matchedUser.passwordHash = hashPassword(newPassword);
+        matchedUser.authProvider = "EMAIL";
+      } else if (method === "GOOGLE" || method === "APPLE") {
+        matchedUser.authProvider = method;
+      } else {
+        return NextResponse.json(
+          { error: "Método de vinculação inválido." },
+          { status: 400 }
+        );
+      }
+
+      matchedUser.emailVerified = true;
+      matchedUser.verifiedAt = new Date().toISOString();
+      matchedUser.apiOnboardingToken = null;
+      matchedUser.apiOnboardingExpiresAt = null;
+
+      await insertUserToSupabase(matchedUser);
+      writeDb(db);
+
+      const res = NextResponse.json({
+        success: true,
+        user: {
+          id: matchedUser.id,
+          name: matchedUser.name,
+          firstName: matchedUser.firstName || "",
+          lastName: matchedUser.lastName || "",
+          birthDate: matchedUser.birthDate || "",
+          cpf: matchedUser.cpf || "",
+          passport: matchedUser.passport || "",
+          passportExpiry: matchedUser.passportExpiry || "",
+          email: matchedUser.email,
+          phone: matchedUser.phone || "",
+          role: matchedUser.role,
+          emailVerified: true,
+          authProvider: matchedUser.authProvider || "EMAIL",
+          createdViaApi: Boolean(matchedUser.createdViaApi),
+        },
+      });
+      return attachSessionCookie(res, {
+        userId: matchedUser.id,
+        email: matchedUser.email,
+        name: matchedUser.name,
+        role: matchedUser.role,
+      });
+    }
+
     return NextResponse.json({ error: "Ação não reconhecida." }, { status: 400 });
   } catch (err) {
     console.error("Error in /api/account:", err);

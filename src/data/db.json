@@ -33,6 +33,10 @@
       "emailVerified": true,
       "verificationCode": "",
       "verifiedAt": "2026-11-15T09:34:58.090125+00:00",
+      "createdViaApi": false,
+      "externalSource": "",
+      "apiOnboardingToken": null,
+      "apiOnboardingExpiresAt": null,
       "createdAt": "2026-11-14T10:00:00+00:00"
     },
     {
@@ -52,6 +56,10 @@
       "emailVerified": true,
       "verificationCode": "",
       "verifiedAt": "2026-11-15T09:34:58.090125+00:00",
+      "createdViaApi": false,
+      "externalSource": "",
+      "apiOnboardingToken": null,
+      "apiOnboardingExpiresAt": null,
       "createdAt": "2026-11-14T11:00:00+00:00"
     },
     {
@@ -71,6 +79,10 @@
       "emailVerified": true,
       "verificationCode": "",
       "verifiedAt": "2026-11-15T09:34:58.090125+00:00",
+      "createdViaApi": false,
+      "externalSource": "",
+      "apiOnboardingToken": null,
+      "apiOnboardingExpiresAt": null,
       "createdAt": "2026-11-15T03:03:07.078653+00:00"
     },
     {
@@ -90,6 +102,10 @@
       "emailVerified": true,
       "verificationCode": "",
       "verifiedAt": "2026-11-15T09:34:58.090125+00:00",
+      "createdViaApi": false,
+      "externalSource": "",
+      "apiOnboardingToken": null,
+      "apiOnboardingExpiresAt": null,
       "createdAt": "2026-11-15T09:02:53.226+00:00"
     },
     {
@@ -109,10 +125,56 @@
       "emailVerified": true,
       "verificationCode": "",
       "verifiedAt": "2026-12-06T22:17:03.983+00:00",
+      "createdViaApi": false,
+      "externalSource": "",
+      "apiOnboardingToken": null,
+      "apiOnboardingExpiresAt": null,
       "createdAt": "2026-12-06T22:17:03.983+00:00"
+    },
+    {
+      "id": "usr-api-1796607870573-77e2",
+      "name": "Carlos Mendes",
+      "firstName": "Carlos",
+      "lastName": "Mendes",
+      "birthDate": "1988-05-14",
+      "cpf": "529.982.247-25",
+      "passport": "",
+      "passportExpiry": "",
+      "email": "e2e.partner.1796607869072@singviagens.test",
+      "passwordHash": "scrypt:8b76a7b1a45056a8c70a9c7d83688c7d:126195e8a0207886952e8f702b3e2fc7e2f46e230fecf8d857d48a14012b8ace5e8f4409c5c5b05c13e808d7ba9c45836b3607337bf2c8e67450f44c5c6cd849",
+      "phone": "5511988887777",
+      "role": "CUSTOMER",
+      "authProvider": "EMAIL",
+      "emailVerified": false,
+      "verificationCode": "",
+      "createdViaApi": true,
+      "externalSource": "e2e_suite",
+      "apiOnboardingToken": "QYqREgeR27yfMCfUNtFgKCMNPPmhLNqz",
+      "apiOnboardingExpiresAt": "2026-12-10T01:44:30.572+00:00",
+      "createdAt": "2026-12-07T01:44:30.572+00:00"
     }
   ],
   "searchHistory": [
+    {
+      "id": "sch-api-1796607875192",
+      "userId": "usr-api-1796607870573-77e2",
+      "userEmail": "e2e.partner.1796607869072@singviagens.test",
+      "origin": "GRU",
+      "destination": "REC",
+      "departureDate": "2027-02-17",
+      "returnDate": "2027-02-22",
+      "tripType": "ROUND_TRIP",
+      "adults": 2,
+      "childrenAges": [
+        7
+      ],
+      "cabinClass": "ECONOMY",
+      "lowestSingPrice": 1650,
+      "lowestAirlineDirectPrice": 2004,
+      "createdViaApi": true,
+      "externalSource": "E2E Temp Partner Key",
+      "createdAt": "2026-12-07T01:44:35.192Z"
+    },
     {
       "id": "sch-1796595534640",
       "userId": "usr-1796595423983",
@@ -127,6 +189,8 @@
       "cabinClass": "ECONOMY",
       "lowestSingPrice": 578,
       "lowestAirlineDirectPrice": 602,
+      "createdViaApi": false,
+      "externalSource": "",
       "createdAt": "2026-12-06T22:18:54.64+00:00"
     }
   ],
@@ -148,19 +212,19 @@
       "passengersSummary": "1 Adulto",
       "passengersDetails": [
         {
-          "typeLabel": "Adulto 1 (Titular)",
-          "frequentPassengerId": "PAX-TITULAR-usr-1796595423983",
-          "firstName": "Renata",
-          "lastName": "Alcantara Prates",
-          "birthDate": "1977-11-12",
           "cpf": "039.435.876-73",
           "email": "prates.754@gmail.com",
           "phone": "(31) 98422-8310",
-          "passport": "",
-          "passportExpiry": "",
-          "saveAsFrequentPassenger": true,
           "fullName": "Renata Alcantara Prates",
-          "documentCpfOrPassport": "039.435.876-73"
+          "lastName": "Alcantara Prates",
+          "passport": "",
+          "birthDate": "1977-11-12",
+          "firstName": "Renata",
+          "typeLabel": "Adulto 1 (Titular)",
+          "passportExpiry": "",
+          "frequentPassengerId": "PAX-TITULAR-usr-1796595423983",
+          "documentCpfOrPassport": "039.435.876-73",
+          "saveAsFrequentPassenger": true
         }
       ],
       "singTotalPrice": 578,
@@ -170,7 +234,7 @@
       "singProfitAmount": 26,
       "paymentMethod": "PIX",
       "status": "CONFIRMADO",
-      "createdAt": "2026-12-06T22:38:26.267Z"
+      "createdAt": "2026-12-06T22:38:26.267+00:00"
     }
   ]
 }

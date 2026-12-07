@@ -33,6 +33,8 @@ export interface SearchHistoryItem {
   cabinClass: string;
   lowestSingPrice: number;
   lowestAirlineDirectPrice: number;
+  createdViaApi?: boolean;
+  externalSource?: string;
   createdAt: string;
 }
 
@@ -64,6 +66,8 @@ export interface FrequentPassengerItem {
   phone?: string;
   passport?: string;
   passportExpiry?: string;
+  createdViaApi?: boolean;
+  externalSource?: string;
   createdAt: string;
 }
 
@@ -146,6 +150,10 @@ export interface UserAccount {
   emailVerified?: boolean;
   verificationCode?: string;
   verifiedAt?: string;
+  createdViaApi?: boolean;
+  externalSource?: string;
+  apiOnboardingToken?: string | null;
+  apiOnboardingExpiresAt?: string | null;
   createdAt: string;
 }
 
@@ -413,6 +421,10 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
                 : isSuperAdminEmail(u.email) || u.auth_provider !== "EMAIL",
             verificationCode: u.verification_code || "",
             verifiedAt: u.verified_at || undefined,
+            createdViaApi: Boolean(u.created_via_api),
+            externalSource: u.external_source || "",
+            apiOnboardingToken: u.api_onboarding_token || null,
+            apiOnboardingExpiresAt: u.api_onboarding_expires_at || null,
             createdAt: u.created_at,
           }))
         : fallback.users;
@@ -433,6 +445,8 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
             cabinClass: s.cabin_class || "ECONOMY",
             lowestSingPrice: Number(s.lowest_sing_price || 0),
             lowestAirlineDirectPrice: Number(s.lowest_airline_direct_price || 0),
+            createdViaApi: Boolean(s.created_via_api),
+            externalSource: s.external_source || "",
             createdAt: s.created_at,
           }))
         : fallback.searchHistory;
@@ -526,6 +540,8 @@ export async function insertSearchHistoryToSupabase(
         cabin_class: item.cabinClass,
         lowest_sing_price: item.lowestSingPrice,
         lowest_airline_direct_price: item.lowestAirlineDirectPrice,
+        created_via_api: Boolean(item.createdViaApi),
+        external_source: item.externalSource || "",
         created_at: item.createdAt,
       }),
     });
@@ -534,9 +550,9 @@ export async function insertSearchHistoryToSupabase(
   }
 }
 
-export async function insertUserToSupabase(user: UserAccount): Promise<void> {
+export async function insertUserToSupabase(user: UserAccount): Promise<{ ok: boolean; error?: string }> {
   try {
-    await fetch(`${SUPABASE_URL}/rest/v1/users?on_conflict=email`, {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/users?on_conflict=email`, {
       method: "POST",
       headers: supabaseHeaders({
         Prefer: "resolution=merge-duplicates,return=minimal",
@@ -562,11 +578,22 @@ export async function insertUserToSupabase(user: UserAccount): Promise<void> {
             : isSuperAdminEmail(user.email) || user.authProvider !== "EMAIL",
         verification_code: user.verificationCode || "",
         verified_at: user.verifiedAt || null,
+        created_via_api: Boolean(user.createdViaApi),
+        external_source: user.externalSource || "",
+        api_onboarding_token: user.apiOnboardingToken ?? null,
+        api_onboarding_expires_at: user.apiOnboardingExpiresAt ?? null,
         created_at: user.createdAt,
       }),
     });
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      console.error(`[Supabase] insertUserToSupabase HTTP ${res.status}: ${errTxt}`);
+      return { ok: false, error: `HTTP ${res.status}: ${errTxt}` };
+    }
+    return { ok: true };
   } catch (err) {
     console.error("Failed to insert user to Supabase:", err);
+    return { ok: false, error: err instanceof Error ? err.message : "Erro ao salvar usuário" };
   }
 }
 
@@ -716,6 +743,8 @@ export async function fetchFrequentPassengersFromSupabase(
       phone: r.phone || "",
       passport: r.passport || "",
       passportExpiry: r.passport_expiry || "",
+      createdViaApi: Boolean(r.created_via_api),
+      externalSource: r.external_source || "",
       createdAt: r.created_at,
     }));
     if (userEmail) {
@@ -752,6 +781,8 @@ export async function upsertFrequentPassengerToSupabase(
           phone: (pax.phone || "").trim(),
           passport: (pax.passport || "").trim(),
           passport_expiry: (pax.passportExpiry || "").trim(),
+          created_via_api: Boolean(pax.createdViaApi),
+          external_source: (pax.externalSource || "").trim(),
           created_at: pax.createdAt || new Date().toISOString(),
         }),
       }

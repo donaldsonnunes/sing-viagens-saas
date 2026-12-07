@@ -95,6 +95,20 @@ export default function ContaPage() {
   const [verificationNotice, setVerificationNotice] = useState("");
   const [resendingEmail, setResendingEmail] = useState(false);
 
+  // Estado de Onboarding para contas pré-cadastradas via API (?onboarding_token=...)
+  const [onboardingToken, setOnboardingToken] = useState<string | null>(null);
+  const [onboardingLoading, setOnboardingLoading] = useState(false);
+  const [onboardingUser, setOnboardingUser] = useState<{
+    name: string;
+    email: string;
+    phone?: string;
+    externalSource?: string;
+  } | null>(null);
+  const [onboardingPassword, setOnboardingPassword] = useState("");
+  const [onboardingConfirmPassword, setOnboardingConfirmPassword] = useState("");
+  const [onboardingError, setOnboardingError] = useState("");
+  const [onboardingSubmitting, setOnboardingSubmitting] = useState(false);
+
   // Modal de Login Social (Google / Apple ID)
   const [socialModalProvider, setSocialModalProvider] = useState<
     "GOOGLE" | "APPLE" | null
@@ -342,6 +356,38 @@ export default function ContaPage() {
       }
       if (modeParam === "register") {
         setAuthMode("REGISTER");
+      }
+      const apiToken = spInit.get("onboarding_token");
+      if (apiToken) {
+        setOnboardingToken(apiToken);
+        setOnboardingLoading(true);
+        setOnboardingError("");
+        fetch("/api/account", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "VALIDATE_ONBOARDING_TOKEN",
+            token: apiToken,
+          }),
+        })
+          .then((r) => r.json())
+          .then((data) => {
+            if (data.valid && data.user) {
+              setOnboardingUser(data.user);
+            } else {
+              setOnboardingError(
+                data.error ||
+                  "Link de ativação inválido ou expirado. Solicite um novo link ou acesse com sua conta."
+              );
+            }
+          })
+          .catch(() => {
+            setOnboardingError("Falha de conexão ao validar o link de ativação.");
+          })
+          .finally(() => {
+            setOnboardingLoading(false);
+          });
+        return;
       }
     }
 
@@ -610,6 +656,57 @@ export default function ContaPage() {
     }
   };
 
+  const handleCompleteApiOnboarding = async (
+    method: "PASSWORD" | "GOOGLE" | "APPLE"
+  ) => {
+    if (!onboardingToken) return;
+    setOnboardingError("");
+    if (method === "PASSWORD") {
+      if (onboardingPassword.length < 6) {
+        setOnboardingError("A senha deve ter no mínimo 6 caracteres.");
+        return;
+      }
+      if (onboardingPassword !== onboardingConfirmPassword) {
+        setOnboardingError("As senhas não coincidem. Confira e digite novamente.");
+        return;
+      }
+    }
+    setOnboardingSubmitting(true);
+    try {
+      const res = await fetch("/api/account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "COMPLETE_API_ONBOARDING",
+          token: onboardingToken,
+          method,
+          password: method === "PASSWORD" ? onboardingPassword : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setOnboardingError(
+          data.error || "Não foi possível concluir a ativação da conta."
+        );
+        return;
+      }
+      setOnboardingToken(null);
+      setOnboardingUser(null);
+      setOnboardingPassword("");
+      setOnboardingConfirmPassword("");
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+      if (data.user) {
+        saveSessionAndNotify(data.user);
+      }
+    } catch {
+      setOnboardingError("Erro de conexão ao ativar conta.");
+    } finally {
+      setOnboardingSubmitting(false);
+    }
+  };
+
   const handleLogout = async () => {
     try {
       await fetch("/api/account", {
@@ -719,7 +816,144 @@ export default function ContaPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Coluna Esquerda: Card de Login / Cadastro / Perfil */}
         <div className="lg:col-span-4">
-          {user ? (
+          {onboardingToken ? (
+            <div className="rounded-2xl bg-white border-2 border-[#BD9472] p-6 shadow-xl space-y-5 animate-fade-up">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#172C3B] text-[#BD9472] flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-[#BD9472] font-bold">
+                    Conta Pré-Cadastrada via API
+                  </span>
+                  <h3 className="text-base font-extrabold text-[#172C3B]">
+                    Ative seu Acesso de Administrador do Grupo
+                  </h3>
+                </div>
+              </div>
+
+              {onboardingLoading ? (
+                <div className="p-4 rounded-xl bg-[#FAF8F5] border border-gray-200 text-xs text-gray-600">
+                  Validando seu link seguro de ativação...
+                </div>
+              ) : onboardingUser ? (
+                <>
+                  <div className="p-3.5 rounded-xl bg-[#FAF8F5] border border-[#BD9472]/30 text-xs text-[#172C3B] space-y-1">
+                    <div className="font-extrabold text-sm">{onboardingUser.name}</div>
+                    <div className="text-gray-600">{onboardingUser.email}</div>
+                    {onboardingUser.phone && (
+                      <div className="text-gray-500 font-mono text-[11px]">
+                        WhatsApp: {onboardingUser.phone}
+                      </div>
+                    )}
+                    <p className="text-[11px] text-emerald-700 font-semibold pt-1">
+                      Seus passageiros frequentes já estão salvos e prontos para emissão! Escolha como deseja entrar:
+                    </p>
+                  </div>
+
+                  {onboardingError && (
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
+                      {onboardingError}
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleCompleteApiOnboarding("PASSWORD");
+                    }}
+                    className="space-y-3"
+                  >
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#172C3B] uppercase tracking-wider mb-1">
+                        Definir Senha de Acesso *
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={onboardingPassword}
+                        onChange={(e) => setOnboardingPassword(e.target.value)}
+                        placeholder="Mínimo 6 caracteres"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:border-[#BD9472] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#172C3B] uppercase tracking-wider mb-1">
+                        Confirmar Senha *
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={onboardingConfirmPassword}
+                        onChange={(e) => setOnboardingConfirmPassword(e.target.value)}
+                        placeholder="Repita sua senha"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:border-[#BD9472] focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={onboardingSubmitting}
+                      className="w-full py-3 rounded-xl bg-[#172C3B] text-white font-extrabold text-xs hover:bg-[#0E1B24] transition disabled:opacity-60"
+                    >
+                      {onboardingSubmitting
+                        ? "Ativando conta..."
+                        : "Definir Senha e Entrar Agora →"}
+                    </button>
+                  </form>
+
+                  <div className="relative flex items-center py-1">
+                    <div className="flex-grow border-t border-gray-200" />
+                    <span className="px-3 text-[10px] font-bold uppercase tracking-widest text-gray-400">
+                      ou vincule com 1 clique
+                    </span>
+                    <div className="flex-grow border-t border-gray-200" />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={onboardingSubmitting}
+                      onClick={() => handleCompleteApiOnboarding("GOOGLE")}
+                      className="inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-gray-300 bg-white text-xs font-bold text-[#1D1D1F] hover:bg-gray-50 transition disabled:opacity-60"
+                    >
+                      <GoogleLogoSvg />
+                      <span>Vincular Google</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={onboardingSubmitting}
+                      onClick={() => handleCompleteApiOnboarding("APPLE")}
+                      className="inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#09090B] text-white text-xs font-bold hover:bg-black/85 transition disabled:opacity-60"
+                    >
+                      <AppleLogoSvg />
+                      <span>Vincular ID Apple</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-3">
+                  <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
+                    {onboardingError || "Link de ativação inválido ou expirado."}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOnboardingToken(null);
+                      setOnboardingError("");
+                      if (typeof window !== "undefined") {
+                        window.history.replaceState(null, "", window.location.pathname);
+                      }
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-[#172C3B] text-white text-xs font-bold hover:bg-[#0E1B24] transition"
+                  >
+                    Ir para Login / Cadastro
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : user ? (
             <div className="rounded-2xl bg-[#172C3B] text-[#E8E2D9] p-6 border border-[#BD9472]/40 space-y-5 shadow-lg">
               <div className="flex items-center gap-3.5">
                 <div className="w-12 h-12 rounded-2xl bg-[#BD9472] text-[#0E1B24] flex items-center justify-center font-black text-xl shrink-0">

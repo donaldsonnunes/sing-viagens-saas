@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Activity,
   Tag,
@@ -14,6 +15,10 @@ import {
   Pause,
   Play,
   Trash2,
+  KeyRound,
+  Copy,
+  Check,
+  BookOpen,
 } from "lucide-react";
 
 export function AdminV3ModulesPanel() {
@@ -60,9 +65,28 @@ export function AdminV3ModulesPanel() {
     "AZUL",
   ]);
 
+  // Seção 11: Chaves de API Externa (Partner API v1) & Swagger
+  const [apiKeys, setApiKeys] = useState<any[]>([]);
+  const [apiKeysStatus, setApiKeysStatus] = useState<{
+    resendConfigured?: boolean;
+    whatsappWebhookConfigured?: boolean;
+    envMasterKeyConfigured?: boolean;
+  }>({});
+  const [newKeyName, setNewKeyName] = useState("");
+  const [newKeyRateLimit, setNewKeyRateLimit] = useState(60);
+  const [newKeyScopes, setNewKeyScopes] = useState<string[]>([
+    "users:write",
+    "passengers:write",
+    "flights:search",
+  ]);
+  const [createdRawKey, setCreatedRawKey] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState(false);
+  const [apiKeysLoading, setApiKeysLoading] = useState(false);
+  const [apiKeysError, setApiKeysError] = useState("");
+
   const loadAll = async () => {
     try {
-      const [ecoRes, cpnRes, portalRes, intelRes, auditRes, alertsRes] =
+      const [ecoRes, cpnRes, portalRes, intelRes, auditRes, alertsRes, keysRes] =
         await Promise.all([
           fetch("/api/economilha/status", { cache: "no-store" }),
           fetch("/api/coupons", { cache: "no-store" }),
@@ -70,6 +94,7 @@ export function AdminV3ModulesPanel() {
           fetch("/api/intelligence/routes", { cache: "no-store" }),
           fetch("/api/admin/quote-audit", { cache: "no-store" }),
           fetch("/api/admin/economilha-alerts", { cache: "no-store" }),
+          fetch("/api/admin/api-keys", { cache: "no-store" }),
         ]);
       if (ecoRes.ok) setEcoStatus(await ecoRes.json());
       if (cpnRes.ok) {
@@ -96,8 +121,84 @@ export function AdminV3ModulesPanel() {
         setEcoAlertsLimit(Number(al.limit ?? 10));
         if (al.error) setEcoAlertsError(al.error);
       }
+      if (keysRes.ok) {
+        const kd = await keysRes.json();
+        setApiKeys(Array.isArray(kd.keys) ? kd.keys : []);
+        setApiKeysStatus({
+          resendConfigured: Boolean(kd.resendConfigured),
+          whatsappWebhookConfigured: Boolean(kd.whatsappWebhookConfigured),
+          envMasterKeyConfigured: Boolean(kd.envMasterKeyConfigured),
+        });
+      }
     } catch {
       // ignore network error
+    }
+  };
+
+  const handleCreateApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setApiKeysError("");
+    setCreatedRawKey(null);
+    if (!newKeyName.trim()) {
+      setApiKeysError("Informe o nome do parceiro/sistema.");
+      return;
+    }
+    setApiKeysLoading(true);
+    try {
+      const res = await fetch("/api/admin/api-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "CREATE_KEY",
+          name: newKeyName.trim(),
+          scopes: newKeyScopes,
+          rateLimitPerMin: newKeyRateLimit,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setApiKeysError(data.error || "Não foi possível gerar a chave.");
+        return;
+      }
+      if (data.rawKey) setCreatedRawKey(data.rawKey);
+      if (Array.isArray(data.keys)) setApiKeys(data.keys);
+      setNewKeyName("");
+    } catch {
+      setApiKeysError("Erro de conexão ao gerar chave de API.");
+    } finally {
+      setApiKeysLoading(false);
+    }
+  };
+
+  const handleToggleApiKey = async (id: string, active: boolean) => {
+    setApiKeysLoading(true);
+    setApiKeysError("");
+    try {
+      const res = await fetch("/api/admin/api-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "TOGGLE_KEY", id, active }),
+      });
+      const data = await res.json();
+      if (Array.isArray(data.keys)) setApiKeys(data.keys);
+    } finally {
+      setApiKeysLoading(false);
+    }
+  };
+
+  const handleDeleteApiKey = async (id: string) => {
+    setApiKeysLoading(true);
+    setApiKeysError("");
+    try {
+      const res = await fetch("/api/admin/api-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "DELETE_KEY", id }),
+      });
+      const data = await res.json();
+      if (Array.isArray(data.keys)) setApiKeys(data.keys);
+    } finally {
+      setApiKeysLoading(false);
     }
   };
 
@@ -1142,6 +1243,252 @@ export function AdminV3ModulesPanel() {
                 </div>
               );
             })}
+          </div>
+        )}
+      </div>
+
+      {/* 11. APIs de Integração Externa (Partner API v1 — Chaves SHA-256 & Swagger) */}
+      <div className="rounded-2xl bg-white border border-[#172C3B]/25 p-6 sm:p-7 shadow-sm space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#0E1B24] text-[#BD9472] flex items-center justify-center">
+              <KeyRound className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="font-display text-base sm:text-lg font-extrabold text-[#172C3B]">
+                11. APIs de Integração (Chaves Partner API v1 & Swagger)
+              </h3>
+              <p className="text-xs text-zinc-500">
+                Gere chaves seguras (<code>sk_sing_...</code>) para receber grupos de integrantes, passageiros frequentes e pesquisas automáticas com envio no WhatsApp.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/api-docs"
+              target="_blank"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#172C3B] hover:bg-[#0E1B24] text-white text-xs font-extrabold transition"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#BD9472]" />
+              <span>Abrir Swagger (/api-docs)</span>
+            </Link>
+            <a
+              href="/api/docs/openapi.json"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-[#172C3B] text-xs font-mono font-bold transition"
+            >
+              openapi.json
+            </a>
+          </div>
+        </div>
+
+        {/* Status dos Canais de Disparo Automático */}
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+          <span
+            className={`px-2.5 py-1 rounded-full border font-bold ${
+              apiKeysStatus.resendConfigured
+                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                : "bg-amber-50 text-amber-800 border-amber-200"
+            }`}
+          >
+            E-mail Onboarding (RESEND_API_KEY):{" "}
+            {apiKeysStatus.resendConfigured ? "ATIVO" : "NÃO CONFIGURADO"}
+          </span>
+          <span
+            className={`px-2.5 py-1 rounded-full border font-bold ${
+              apiKeysStatus.whatsappWebhookConfigured
+                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                : "bg-amber-50 text-amber-800 border-amber-200"
+            }`}
+          >
+            WhatsApp Automático (WHATSAPP_WEBHOOK_URL):{" "}
+            {apiKeysStatus.whatsappWebhookConfigured ? "ATIVO" : "MODO DEEP-LINK"}
+          </span>
+          {apiKeysStatus.envMasterKeyConfigured && (
+            <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-bold">
+              SING_PARTNER_API_KEY (.env): ATIVA
+            </span>
+          )}
+        </div>
+
+        {createdRawKey && (
+          <div className="rounded-xl bg-emerald-50 border-2 border-emerald-400 p-4 space-y-2">
+            <div className="text-xs font-extrabold text-emerald-900 uppercase tracking-wider">
+              Nova Chave Gerada — Copie agora (exibida apenas 1 vez por segurança!)
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="flex-1 min-w-[220px] px-3 py-2 rounded-lg bg-white border border-emerald-300 font-mono text-xs font-bold text-[#09090B] break-all">
+                {createdRawKey}
+              </code>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(createdRawKey);
+                  setCopiedKey(true);
+                  setTimeout(() => setCopiedKey(false), 2500);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition"
+              >
+                {copiedKey ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedKey ? "Copiada!" : "Copiar Chave"}</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-emerald-800">
+              Envie no header <code>x-sing-api-key</code> ou <code>Authorization: Bearer &lt;chave&gt;</code>. No banco armazenamos apenas o hash SHA-256.
+            </p>
+          </div>
+        )}
+
+        <form
+          onSubmit={handleCreateApiKey}
+          className="rounded-xl bg-[#FAF8F5] border border-zinc-200 p-4 space-y-3"
+        >
+          <div className="text-xs font-extrabold text-[#172C3B] uppercase tracking-wider">
+            Gerar Nova Chave de Integração
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs">
+            <div className="sm:col-span-5">
+              <label className="block text-[11px] font-bold text-zinc-600 mb-1">
+                Nome do Sistema / Parceiro *
+              </label>
+              <input
+                type="text"
+                required
+                value={newKeyName}
+                onChange={(e) => setNewKeyName(e.target.value)}
+                placeholder="Ex.: ERP Corporativo, CRM Eventos SP"
+                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs text-[#09090B]"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-[11px] font-bold text-zinc-600 mb-1">
+                Rate Limit (req/min)
+              </label>
+              <input
+                type="number"
+                min={5}
+                max={600}
+                value={newKeyRateLimit}
+                onChange={(e) => setNewKeyRateLimit(Number(e.target.value) || 60)}
+                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-mono text-[#09090B]"
+              />
+            </div>
+            <div className="sm:col-span-4 flex items-end">
+              <button
+                type="submit"
+                disabled={apiKeysLoading}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#BD9472] hover:bg-[#D4AF8E] text-[#0E1B24] font-extrabold text-xs transition disabled:opacity-60"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{apiKeysLoading ? "Gerando..." : "Gerar Chave sk_sing_"}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="text-[11px] font-bold text-zinc-600">Escopos:</span>
+            {["users:write", "passengers:write", "flights:search"].map((scope) => {
+              const checked = newKeyScopes.includes(scope);
+              return (
+                <label
+                  key={scope}
+                  className="inline-flex items-center gap-1.5 font-mono text-[11px] cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setNewKeyScopes((prev) =>
+                          prev.includes(scope) ? prev : [...prev, scope]
+                        );
+                      } else {
+                        setNewKeyScopes((prev) => prev.filter((s) => s !== scope));
+                      }
+                    }}
+                  />
+                  <span>{scope}</span>
+                </label>
+              );
+            })}
+          </div>
+
+          {apiKeysError && (
+            <div className="text-xs font-bold text-red-700">{apiKeysError}</div>
+          )}
+        </form>
+
+        {apiKeys.length === 0 ? (
+          <div className="p-5 rounded-xl bg-zinc-50 border border-dashed border-zinc-300 text-center text-xs text-zinc-500">
+            Nenhuma chave de API cadastrada ainda. Crie sua primeira chave acima e teste em{" "}
+            <Link href="/api-docs" className="underline font-bold text-[#172C3B]">
+              /api-docs
+            </Link>
+            .
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {apiKeys.map((k) => (
+              <div
+                key={k.id}
+                className="rounded-xl border border-zinc-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-sm text-[#172C3B]">{k.name}</span>
+                    <code className="px-2 py-0.5 rounded bg-zinc-100 text-[11px] font-mono text-zinc-700">
+                      {k.keyPrefix}••••••
+                    </code>
+                    <span
+                      className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold ${
+                        k.active
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-red-50 text-red-700 border border-red-200"
+                      }`}
+                    >
+                      {k.active ? "ATIVA" : "REVOGADA"}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-500 font-mono">
+                    Escopos: {(k.scopes || []).join(", ")} • Limite: {k.rateLimitPerMin}/min • Usos:{" "}
+                    {k.usageCount || 0}
+                    {k.lastUsedAt
+                      ? ` • Último uso: ${new Date(k.lastUsedAt).toLocaleString("pt-BR")}`
+                      : ""}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={apiKeysLoading}
+                    onClick={() => handleToggleApiKey(k.id, !k.active)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-xs font-bold text-[#172C3B] transition"
+                  >
+                    {k.active ? (
+                      <>
+                        <Pause className="w-3.5 h-3.5" />
+                        <span>Revogar</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5" />
+                        <span>Reativar</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={apiKeysLoading}
+                    onClick={() => handleDeleteApiKey(k.id)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-xs font-bold text-red-700 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Excluir</span>
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>

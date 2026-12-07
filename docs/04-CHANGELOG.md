@@ -4,6 +4,27 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [3.3.0] — 2026-12-06
+### Adicionado (Partner API v1, Segurança por Chaves SHA-256, Onboarding por E-mail, WhatsApp Obrigatório & Swagger UI)
+- **Segurança & Chaves de API (`src/lib/partnerApiAuth.ts`, `src/app/api/admin/api-keys/route.ts`, `supabase/migrations/20261206222000_v3_3_partner_api_keys_and_onboarding.sql`)**:
+  - Nova tabela `public.api_keys` (RLS ativo, acesso revogado para `anon`/`authenticated`) armazenando apenas o hash **SHA-256** das chaves `sk_sing_...`, escopos granulares (`users:write`, `passengers:write`, `flights:search`), contador de uso e rate limit por minuto (`HTTP 429`).
+  - Aceita autenticação via `x-sing-api-key`, `x-api-key` ou `Authorization: Bearer sk_sing_...`, além de chave de ambiente opcional `SING_PARTNER_API_KEY`.
+  - Nova **Seção 11 no `/admin`** (`AdminV3ModulesPanel.tsx`) para gerar chaves (exibição única com botão copiar), revogar/reativar, excluir e abrir o Swagger em 1 clique.
+- **Flag `created_via_api` & Cadastro em Lote com Administrador Titular (`src/app/api/v1/users/batch/route.ts`, `src/app/api/v1/users/[email]/passengers/route.ts`, `src/lib/db.ts`)**:
+  - Adicionadas colunas `created_via_api`, `external_source`, `api_onboarding_token` e `api_onboarding_expires_at` em `public.users`, e `created_via_api` + `external_source` em `public.frequent_passengers` e `public.search_history`.
+  - `POST /api/v1/users/batch` valida de 1 a 50 integrantes exigindo **exatamente 1 `isGroupAdmin: true`** (criado como titular `CUSTOMER`, nunca `ADMIN` da plataforma) e **celular/WhatsApp (`phone`) obrigatório em TODOS os integrantes** para envio individual dos dados da passagem aérea.
+  - **Chaves únicas & comportamento não-destrutivo**: conta do administrador identificada por **`email`** (se já existir, **não é recriada** nem reenvia onboarding — `adminStatus: EXISTING`); passageiros frequentes identificados por **`adminEmail + cpf`** (os que já existem ficam `EXISTING` e apenas os CPFs faltantes são criados como `CREATED`).
+- **Onboarding Seguro por E-mail & Ativação na `/conta` (`src/lib/alertNotifier.ts`, `src/app/api/account/route.ts`, `src/app/conta/page.tsx`)**:
+  - Dispara automaticamente e-mail HTML (via `RESEND_API_KEY`) e aviso opcional no WhatsApp com link único válido por **72 horas** (`/conta?onboarding_token=...`), onde o administrador do grupo escolhe **definir sua senha** ou **vincular Google / ID Apple** (`VALIDATE_ONBOARDING_TOKEN` + `COMPLETE_API_ONBOARDING`).
+- **Pesquisa Automática de Voos com Retorno no WhatsApp (`src/app/api/v1/flights/search/route.ts`, `src/lib/alertNotifier.ts`)**:
+  - Exige obrigatoriamente **`adminEmail`** (administrador já cadastrado) e **`passengerCpfs`** (1 a 9 CPFs cadastrados na carteira daquele administrador), derivando automaticamente **Adultos (12+), Crianças (2–11) e Bebês (0–1)** pela data de nascimento na data do voo.
+  - Executa a cotação unificada de Ida (e Volta, quando `ROUND_TRIP`), grava no `search_history` com `created_via_api: true` e dispara automaticamente o resumo dos melhores valores e economia para o WhatsApp do administrador (`WHATSAPP_WEBHOOK_URL` + `formattedMessage` e `whatsappDeepLink`).
+- **Documentação Swagger / OpenAPI 3.1 Interativa (`src/lib/openApiSpec.ts`, `src/app/api/docs/openapi.json/route.ts`, `src/app/api-docs/page.tsx`)**:
+  - Especificação OpenAPI 3.1.0 completa em `/api/docs/openapi.json` e interface interativa Swagger UI em `/api-docs` cobrindo `/api/v1/health`, `/api/v1/users/batch`, `/api/v1/users/{email}/passengers` e `/api/v1/flights/search`.
+  - Cobertura ampliada para **18 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [3.2.0] — 2026-12-06
 ### Melhorado (Proteção de Login em Buscas Pagas, Ida e Volta Separadas por Trecho/Passageiro e Filtro de Assentos)
 - **Autenticação obrigatória para buscas em APIs cobradas (`src/app/api/flights/search/route.ts`, `src/components/FlightSearchExperience.tsx`)**:
