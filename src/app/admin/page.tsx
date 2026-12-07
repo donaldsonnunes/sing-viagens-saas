@@ -554,13 +554,22 @@ export default function AdminPricingPage() {
             </p>
           </div>
 
-          <Link
-            href="/pesquisa"
-            className="shrink-0 inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#BD9472] text-[#09090B] font-display font-bold text-xs sm:text-sm hover:bg-[#D4AF8E] transition shadow"
-          >
-            <span>Ver Resultado na Pesquisa</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              href="/admin/crm"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 text-[#09090B] font-display font-extrabold text-xs sm:text-sm hover:bg-emerald-400 transition shadow"
+            >
+              <span>CRM de Demandas de Viagens</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link
+              href="/pesquisa"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#BD9472] text-[#09090B] font-display font-bold text-xs sm:text-sm hover:bg-[#D4AF8E] transition shadow"
+            >
+              <span>Ver Resultado na Pesquisa</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
         </div>
       </section>
 

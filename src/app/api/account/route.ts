@@ -682,10 +682,9 @@ export async function POST(request: Request) {
       });
     }
 
-    // 5. Criação de Pedido no Checkout (com reserva PNR gratuita + validação server-side de preço e cupom)
+    // 5. Criação de Demanda de Viagem no Checkout (status inicial: SOLICITACAO_PENDENTE, sem PIX/PNR fictício)
     if (body.action === "CREATE_ORDER") {
       const session = getSessionFromRequest(request);
-      let pnr = `SNG${Math.floor(100 + Math.random() * 900)}`;
       const userEmail = String(
         session?.email || body.userEmail || "cliente@singviagens.com.br"
       ).toLowerCase();
@@ -782,106 +781,11 @@ export async function POST(request: Request) {
         }
       }
 
-      const verifiedOfferEarly = findVerifiedOfferForCheckout(
-        String(body.offerId || body.flightOfferId || "")
-      );
-      const isApiViagensBookableOffer =
-        Boolean(body.offerId) &&
-        verifiedOfferEarly?.sourceGateway !== "ECONOMILHA" &&
-        !String(body.offerId).startsWith("eco");
-
-      if (isApiViagensBookableOffer) {
-        try {
-          const nameParts = String(body.customerName || "CLIENTE SING")
-            .trim()
-            .toUpperCase()
-            .split(/\s+/);
-          const fallbackFirst = nameParts[0] || "CLIENTE";
-          const fallbackLast = nameParts.slice(1).join(" ") || "SING";
-          const cleanDigits = String(body.customerPhone || "11999998888").replace(
-            /\D/g,
-            ""
-          );
-          const areaCode = cleanDigits.slice(0, 2) || "11";
-          const phoneNum = cleanDigits.slice(2) || "999998888";
-
-          const apiPassengers =
-            passengersDetails.length > 0
-              ? passengersDetails.map((p) => {
-                  const parts = String(p.fullName || "")
-                    .trim()
-                    .toUpperCase()
-                    .split(/\s+/);
-                  const fName = (p.firstName || parts[0] || fallbackFirst)
-                    .trim()
-                    .toUpperCase();
-                  const lName = (
-                    p.lastName ||
-                    parts.slice(1).join(" ") ||
-                    fallbackLast
-                  )
-                    .trim()
-                    .toUpperCase();
-                  const lowerLabel = (p.typeLabel || "").toLowerCase();
-                  const isInfant =
-                    lowerLabel.includes("bebê") ||
-                    lowerLabel.includes("bebe") ||
-                    lowerLabel.includes("colo");
-                  const isChild = !isInfant && lowerLabel.includes("criança");
-                  const paxGender: "M" | "F" =
-                    p.gender === "F"
-                      ? "F"
-                      : p.gender === "M"
-                      ? "M"
-                      : body.gender === "F"
-                      ? "F"
-                      : "M";
-                  return {
-                    first_name: fName,
-                    last_name: lName,
-                    age_group: (isInfant ? "INF" : isChild ? "CHD" : "ADT") as
-                      | "ADT"
-                      | "CHD"
-                      | "INF",
-                    birth_date: p.birthDate || body.birthDate || "1990-05-20",
-                    gender: paxGender,
-                    cpf: String(
-                      p.cpf || p.documentCpfOrPassport || body.cpf || "39053344705"
-                    ).replace(/\D/g, ""),
-                  };
-                })
-              : [
-                  {
-                    first_name: fallbackFirst,
-                    last_name: fallbackLast,
-                    age_group: "ADT" as const,
-                    birth_date: body.birthDate || "1990-05-20",
-                    gender: (body.gender === "F" ? "F" : "M") as "M" | "F",
-                    cpf: String(body.cpf || "39053344705").replace(/\D/g, ""),
-                  },
-                ];
-
-          const bookingRes = await bookAirfareOnApiViagens({
-            offer_id: String(body.offerId),
-            passengers: apiPassengers,
-            contacts: [
-              {
-                name: `${fallbackFirst} ${fallbackLast}`,
-                email: userEmail,
-                country_code: "55",
-                area_code: areaCode,
-                number: phoneNum,
-              },
-            ],
-          });
-
-          if (bookingRes?.locator) {
-            pnr = bookingRes.locator;
-          }
-        } catch (bookErr) {
-          console.warn("Fallback local PNR no checkout:", bookErr);
-        }
-      }
+      // Fluxo Profissional de Demanda de Viagem (Emissão Assistida por Milhas):
+      // NÃO gera localizador fictício nem PIX falso na solicitação inicial.
+      // O registro entra no CRM com status inicial "SOLICITACAO_PENDENTE" para a equipe
+      // emitir as milhas, preencher o localizador oficial e disparar a cobrança PIX no WhatsApp.
+      const pnr = "AGUARDANDO";
 
       // Validação server-side do valor das ofertas em cache (Ida + Volta separadas; impede adulteração no navegador)
       const verifiedOffer = findVerifiedOfferForCheckout(
@@ -921,6 +825,14 @@ export async function POST(request: Request) {
             ? verifiedReturnOffer.pricingBreakdown.totalMilesCostWithTaxes
             : 0)
         : Number(body.milesCostTotal ?? Math.max(0, singTotalPrice - singProfitAmount));
+      const totalMilesRequired = verifiedOffer
+        ? Math.round(
+            Number(verifiedOffer.pricingBreakdown.totalMilesRequired || 0) +
+              (hasDistinctVerifiedReturn && verifiedReturnOffer
+                ? Number(verifiedReturnOffer.pricingBreakdown.totalMilesRequired || 0)
+                : 0)
+          )
+        : Math.max(0, Math.round(Number(body.totalMilesRequired || 0)));
       const verifiedAirlineDirectTotal = verifiedOffer
         ? verifiedOffer.pricingBreakdown.airlineDirectCashPriceTotal +
           (hasDistinctVerifiedReturn && verifiedReturnOffer
@@ -966,7 +878,7 @@ export async function POST(request: Request) {
         }
       }
 
-      const orderId = `ord-${Date.now()}`;
+      const orderId = `DEM-${Date.now()}`;
       const paymentMethod = (body.paymentMethod || "PIX") as
         | "PIX"
         | "CREDIT_CARD"
@@ -976,34 +888,7 @@ export async function POST(request: Request) {
         grossChargeBeforeCoupon - couponDiscountAmount
       );
 
-      let paymentIntent = null;
-      try {
-        paymentIntent = await createPaymentIntent({
-          orderId,
-          pnr,
-          amount: totalChargeAmount,
-          description: `Sing Viagens ${body.origin || "GRU"}-${body.destination || "GIG"} (${pnr})`,
-          payerEmail: userEmail,
-          payerName: body.customerName || "Cliente VIP Sing",
-          payerCpf: body.payerCpf || "",
-          paymentMethod,
-        });
-      } catch (payErr) {
-        console.error("[CREATE_ORDER] Payment gateway error:", payErr);
-        return NextResponse.json(
-          {
-            error:
-              payErr instanceof Error
-                ? payErr.message
-                : "Falha ao iniciar cobrança no gateway de pagamento.",
-          },
-          { status: 502 }
-        );
-      }
-
-      const initialStatus =
-        paymentIntent.status === "APPROVED" ? "CONFIRMADO" : "EM_EMISSAO";
-
+      const nowIso = new Date().toISOString();
       const newOrder = {
         id: orderId,
         pnr,
@@ -1016,11 +901,27 @@ export async function POST(request: Request) {
         airline: body.airline || "LATAM Airlines",
         origin: body.origin || "GRU",
         destination: body.destination || "GIG",
+        originCity:
+          String(body.originCity || "").trim() ||
+          (verifiedOffer?.originAirport
+            ? `${verifiedOffer.originAirport.city} (${verifiedOffer.originAirport.iata})`
+            : body.origin || "GRU"),
+        destinationCity:
+          String(body.destinationCity || "").trim() ||
+          (verifiedOffer?.destinationAirport
+            ? `${verifiedOffer.destinationAirport.city} (${verifiedOffer.destinationAirport.iata})`
+            : body.destination || "GIG"),
         departureDate: body.departureDate || "2026-12-10",
-        returnDate: body.returnDate,
+        returnDate: body.returnDate || undefined,
         passengersSummary: body.passengersSummary || "1 Adulto",
+        passengersCount: Math.max(
+          1,
+          passengersDetails.length || Number(body.passengersCount || 1)
+        ),
         passengersDetails,
+        totalMilesRequired,
         singTotalPrice: totalChargeAmount,
+        finalAmountBrl: totalChargeAmount,
         airlineDirectReferencePrice:
           verifiedAirlineDirectTotal ||
           Number(body.airlineDirectReferencePrice) ||
@@ -1029,38 +930,30 @@ export async function POST(request: Request) {
         milesCostTotal,
         singProfitAmount: Math.max(0, singProfitAmount - couponDiscountAmount),
         paymentMethod,
-        status: initialStatus as "CONFIRMADO" | "EM_EMISSAO",
-        createdAt: new Date().toISOString(),
+        status: "EM_EMISSAO" as const,
+        demandStatus: "SOLICITACAO_PENDENTE" as const,
+        milesSellerName: "",
+        milesSellerEmail: "",
+        emissionDatetime: null,
+        pixKey: "",
+        pixBeneficiary: "",
+        pixCopyPaste: "",
+        crmNotes: "",
+        whatsappPaymentSentAt: null,
+        updatedAt: nowIso,
+        createdAt: nowIso,
       };
       db.orders.unshift(newOrder);
       await insertOrderToSupabase(newOrder);
       writeDb(db);
-
-      // Disparo assíncrono não bloqueante de confirmação por E-mail (Resend) e WhatsApp
-      sendOrderConfirmationNotifications({
-        orderId: newOrder.id,
-        pnr: newOrder.pnr,
-        customerName: newOrder.customerName,
-        customerEmail: newOrder.userEmail,
-        customerPhone: newOrder.customerPhone,
-        origin: newOrder.origin,
-        destination: newOrder.destination,
-        departureDate: newOrder.departureDate,
-        returnDate: newOrder.returnDate,
-        airline: newOrder.airline,
-        flightCode: newOrder.flightCode,
-        passengersSummary: newOrder.passengersSummary,
-        totalAmountBrl: newOrder.singTotalPrice,
-        savingsAmountBrl: newOrder.savingsAmount,
-        status: newOrder.status,
-      }).catch(() => {});
 
       const updatedFrequentPassengers =
         await fetchFrequentPassengersFromSupabase(userEmail);
       return NextResponse.json({
         success: true,
         order: newOrder,
-        paymentIntent,
+        demandCreated: true,
+        paymentIntent: null,
         appliedCouponCode: appliedCouponCode || undefined,
         couponDiscountAmount,
         priceVerifiedServerSide: Boolean(verifiedOffer),

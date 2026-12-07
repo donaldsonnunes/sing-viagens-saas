@@ -1,0 +1,270 @@
+import type { PassengerDetailItem } from "@/lib/db";
+
+export type DemandStatus =
+  | "SOLICITACAO_PENDENTE"
+  | "SOLICITACAO_EM_ANDAMENTO"
+  | "PENDENTE_PAGAMENTO"
+  | "PAGAMENTO_REALIZADO"
+  | "PEDIDO_FINALIZADO"
+  | "CANCELADO";
+
+export const ACTIVE_DEMAND_PIPELINE: DemandStatus[] = [
+  "SOLICITACAO_PENDENTE",
+  "SOLICITACAO_EM_ANDAMENTO",
+  "PENDENTE_PAGAMENTO",
+  "PAGAMENTO_REALIZADO",
+  "PEDIDO_FINALIZADO",
+];
+
+export const ALL_DEMAND_STATUSES: DemandStatus[] = [
+  ...ACTIVE_DEMAND_PIPELINE,
+  "CANCELADO",
+];
+
+export interface DemandStatusMeta {
+  code: DemandStatus;
+  label: string;
+  shortLabel: string;
+  description: string;
+  legacyOrderStatus: "EM_EMISSAO" | "CONFIRMADO" | "CANCELADO";
+  badgeClass: string;
+  headerBgClass: string;
+}
+
+export const DEMAND_STATUS_META: Record<DemandStatus, DemandStatusMeta> = {
+  SOLICITACAO_PENDENTE: {
+    code: "SOLICITACAO_PENDENTE",
+    label: "Solicitação Pendente",
+    shortLabel: "Pendente",
+    description: "Demanda recém-criada pelo cliente aguardando análise da equipe.",
+    legacyOrderStatus: "EM_EMISSAO",
+    badgeClass: "bg-amber-50 text-amber-800 border-amber-300",
+    headerBgClass: "bg-amber-50/80 border-amber-200",
+  },
+  SOLICITACAO_EM_ANDAMENTO: {
+    code: "SOLICITACAO_EM_ANDAMENTO",
+    label: "Solicitação em Andamento",
+    shortLabel: "Em Andamento",
+    description: "Emissão em andamento com fornecedor/vendedor de milhas.",
+    legacyOrderStatus: "EM_EMISSAO",
+    badgeClass: "bg-blue-50 text-blue-800 border-blue-300",
+    headerBgClass: "bg-blue-50/80 border-blue-200",
+  },
+  PENDENTE_PAGAMENTO: {
+    code: "PENDENTE_PAGAMENTO",
+    label: "Pendente Pagamento",
+    shortLabel: "Pend. Pagamento",
+    description: "Localizador gerado e cobrança PIX enviada ao administrador.",
+    legacyOrderStatus: "EM_EMISSAO",
+    badgeClass: "bg-orange-50 text-orange-800 border-orange-300",
+    headerBgClass: "bg-orange-50/80 border-orange-200",
+  },
+  PAGAMENTO_REALIZADO: {
+    code: "PAGAMENTO_REALIZADO",
+    label: "Pagamento Realizado",
+    shortLabel: "Pago",
+    description: "Pagamento confirmado; pronto para envio dos bilhetes aos viajantes.",
+    legacyOrderStatus: "CONFIRMADO",
+    badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-300",
+    headerBgClass: "bg-emerald-50/80 border-emerald-200",
+  },
+  PEDIDO_FINALIZADO: {
+    code: "PEDIDO_FINALIZADO",
+    label: "Pedido Finalizado",
+    shortLabel: "Finalizado",
+    description: "Passagens emitidas, pagas e entregues a todos os passageiros.",
+    legacyOrderStatus: "CONFIRMADO",
+    badgeClass: "bg-[#172C3B] text-[#BD9472] border-[#BD9472]/50",
+    headerBgClass: "bg-slate-100 border-slate-300",
+  },
+  CANCELADO: {
+    code: "CANCELADO",
+    label: "Cancelado",
+    shortLabel: "Cancelado",
+    description: "Solicitação cancelada.",
+    legacyOrderStatus: "CANCELADO",
+    badgeClass: "bg-red-50 text-red-700 border-red-200",
+    headerBgClass: "bg-red-50/70 border-red-200",
+  },
+};
+
+export function normalizeDemandStatus(
+  demandStatus?: string | null,
+  legacyStatus?: string | null
+): DemandStatus {
+  const upper = String(demandStatus || "").trim().toUpperCase();
+  if ((ALL_DEMAND_STATUSES as string[]).includes(upper)) {
+    return upper as DemandStatus;
+  }
+  const leg = String(legacyStatus || "").trim().toUpperCase();
+  if (leg === "CANCELADO") return "CANCELADO";
+  if (leg === "CONFIRMADO") return "PEDIDO_FINALIZADO";
+  return "SOLICITACAO_PENDENTE";
+}
+
+export function formatWhatsAppE164(phone?: string | null): string {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length === 10 || digits.length === 11) {
+    return `55${digits}`;
+  }
+  return digits;
+}
+
+export interface DemandWhatsAppPayloadInput {
+  id: string;
+  pnr: string;
+  customerName: string;
+  customerPhone: string;
+  airline: string;
+  flightCode: string;
+  origin: string;
+  destination: string;
+  originCity?: string;
+  destinationCity?: string;
+  departureDate: string;
+  returnDate?: string;
+  passengersSummary: string;
+  passengersDetails?: PassengerDetailItem[];
+  totalMilesRequired?: number;
+  finalAmountBrl: number;
+  airlineDirectReferencePrice?: number;
+  pixKey: string;
+  pixBeneficiary?: string;
+  pixCopyPaste?: string;
+  emissionDatetime?: string | null;
+}
+
+/**
+ * Monta a mensagem de WhatsApp de cobrança + localizador para o administrador/titular
+ * ao mudar o status da demanda para PENDENTE_PAGAMENTO.
+ */
+export function buildAdminPaymentWhatsAppMessage(
+  demand: DemandWhatsAppPayloadInput
+): {
+  targetPhone: string;
+  formattedMessage: string;
+  whatsappDeepLink: string;
+} {
+  const targetPhone = formatWhatsAppE164(demand.customerPhone);
+  const fmtBrl = (v: number) =>
+    Number(v || 0).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    });
+
+  const routeFrom = demand.originCity || demand.origin;
+  const routeTo = demand.destinationCity || demand.destination;
+  const savings =
+    demand.airlineDirectReferencePrice &&
+    demand.airlineDirectReferencePrice > demand.finalAmountBrl
+      ? demand.airlineDirectReferencePrice - demand.finalAmountBrl
+      : 0;
+
+  const paxNames = Array.isArray(demand.passengersDetails)
+    ? demand.passengersDetails
+        .map((p) => {
+          const name =
+            p.fullName || `${p.firstName || ""} ${p.lastName || ""}`.trim();
+          const doc = p.cpf ? ` (CPF: ${p.cpf})` : "";
+          return name ? `• ${name}${doc}` : "";
+        })
+        .filter(Boolean)
+    : [];
+
+  const lines: string[] = [
+    `✈️ *Sing Viagens — Passagem Emitida & Dados para Pagamento*`,
+    ``,
+    `Olá, *${demand.customerName}*! Sua viagem foi emitida com sucesso pela nossa equipe. Confira os detalhes oficiais:`,
+    ``,
+    `🔖 *Localizador Oficial (PNR):* *${demand.pnr}*`,
+    `🛫 *Trecho:* ${routeFrom} → ${routeTo}`,
+    `🏢 *Companhia / Voo:* ${demand.airline} • ${demand.flightCode}`,
+    `📅 *Ida:* ${demand.departureDate}${
+      demand.returnDate ? ` | *Volta:* ${demand.returnDate}` : " (Somente Ida)"
+    }`,
+    `👥 *Passageiros (${demand.passengersSummary}):*`,
+    ...(paxNames.length > 0 ? paxNames : [`• ${demand.passengersSummary}`]),
+    ``,
+    `💰 *Valor Final da Viagem:* *${fmtBrl(demand.finalAmountBrl)}*`,
+  ];
+
+  if (savings > 0) {
+    lines.push(
+      `💚 *Economia garantida vs. Cia Aérea:* *${fmtBrl(savings)}*`
+    );
+  }
+
+  lines.push(
+    ``,
+    `💠 *Dados do PIX para Pagamento:*`,
+    `• *Chave PIX:* ${demand.pixKey}`,
+    ...(demand.pixBeneficiary
+      ? [`• *Favorecido:* ${demand.pixBeneficiary}`]
+      : []),
+    ...(demand.pixCopyPaste
+      ? [``, `📋 *PIX Copia e Cola:*`, demand.pixCopyPaste]
+      : []),
+    ``,
+    `Assim que realizar o pagamento, por favor envie o comprovante por aqui para concluirmos seu pedido e encaminharmos os dados do voo para cada passageiro. Qualquer dúvida estamos à disposição!`
+  );
+
+  const formattedMessage = lines.join("\n");
+  const whatsappDeepLink = targetPhone
+    ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(formattedMessage)}`
+    : "";
+
+  return { targetPhone, formattedMessage, whatsappDeepLink };
+}
+
+/**
+ * Monta mensagem individual para enviar o localizador oficial ao celular de cada passageiro.
+ */
+export function buildPassengerTicketWhatsAppMessage(
+  demand: Pick<
+    DemandWhatsAppPayloadInput,
+    | "pnr"
+    | "airline"
+    | "flightCode"
+    | "origin"
+    | "destination"
+    | "originCity"
+    | "destinationCity"
+    | "departureDate"
+    | "returnDate"
+  >,
+  passenger: PassengerDetailItem
+): {
+  targetPhone: string;
+  formattedMessage: string;
+  whatsappDeepLink: string;
+} {
+  const targetPhone = formatWhatsAppE164(passenger.phone);
+  const passengerName =
+    passenger.fullName ||
+    `${passenger.firstName || ""} ${passenger.lastName || ""}`.trim() ||
+    "Passageiro";
+  const routeFrom = demand.originCity || demand.origin;
+  const routeTo = demand.destinationCity || demand.destination;
+
+  const formattedMessage = [
+    `✈️ *Sing Viagens — Dados da Sua Passagem Aérea*`,
+    ``,
+    `Olá, *${passengerName}*! Seguem os dados oficiais do seu voo:`,
+    ``,
+    `🔖 *Localizador Oficial (PNR):* *${demand.pnr}*`,
+    `🛫 *Trecho:* ${routeFrom} → ${routeTo}`,
+    `🏢 *Companhia / Voo:* ${demand.airline} • ${demand.flightCode}`,
+    `📅 *Ida:* ${demand.departureDate}${
+      demand.returnDate ? ` | *Volta:* ${demand.returnDate}` : " (Somente Ida)"
+    }`,
+    ``,
+    `Você pode usar o localizador *${demand.pnr}* no app da companhia aérea para acompanhar seu voo e fazer o check-in quando for necessário. Boa viagem!`,
+  ].join("\n");
+
+  const whatsappDeepLink = targetPhone
+    ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(formattedMessage)}`
+    : "";
+
+  return { targetPhone, formattedMessage, whatsappDeepLink };
+}

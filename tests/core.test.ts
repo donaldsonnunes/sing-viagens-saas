@@ -40,6 +40,11 @@ import {
   normalizeWhatsAppDigits,
 } from "@/lib/partnerApiAuth";
 import { buildSingOpenApiSpec } from "@/lib/openApiSpec";
+import {
+  buildAdminPaymentWhatsAppMessage,
+  buildPassengerTicketWhatsAppMessage,
+  normalizeDemandStatus,
+} from "@/lib/travelDemandCrm";
 
 test("Auth: hashPassword gera hash scrypt e verifyPassword valida corretamente", () => {
   const hashed = hashPassword("SingTeste#2026");
@@ -882,4 +887,67 @@ test("Partner API v1: especificação OpenAPI 3.1 documenta segurança, lote de 
   assert.equal(calculateAgeOnDate("1988-05-14", "2027-02-17"), 38);
   assert.equal(calculateAgeOnDate("2020-03-01", "2027-02-17"), 6);
   assert.equal(calculateAgeOnDate("2026-06-10", "2027-02-17"), 0);
+});
+
+test("CRM de Demandas: normaliza status e gera mensagens WhatsApp (Cobrança PIX + Bilhete Passageiro)", () => {
+  assert.equal(normalizeDemandStatus(undefined, "EM_EMISSAO"), "SOLICITACAO_PENDENTE");
+  assert.equal(normalizeDemandStatus("PENDENTE_PAGAMENTO", "EM_EMISSAO"), "PENDENTE_PAGAMENTO");
+  assert.equal(normalizeDemandStatus(undefined, "CANCELADO"), "CANCELADO");
+
+  const chargeMsg = buildAdminPaymentWhatsAppMessage({
+    id: "DEM-123",
+    pnr: "X9K4LP",
+    customerName: "Carlos Mendes",
+    customerPhone: "(11) 98888-7777",
+    airline: "GOL Linhas Aéreas",
+    flightCode: "G3 1817 / G3 1311",
+    origin: "FLN",
+    destination: "CNF",
+    originCity: "Florianópolis (FLN)",
+    destinationCity: "Belo Horizonte (CNF)",
+    departureDate: "2027-02-17",
+    returnDate: "2027-02-22",
+    passengersSummary: "2 Adultos",
+    passengersDetails: [
+      {
+        typeLabel: "Adulto 1",
+        fullName: "Carlos Mendes",
+        cpf: "529.982.247-25",
+        documentCpfOrPassport: "529.982.247-25",
+        birthDate: "1988-05-14",
+        phone: "11988887777",
+      },
+    ],
+    finalAmountBrl: 578,
+    airlineDirectReferencePrice: 890,
+    pixKey: "financeiro@singviagens.com.br",
+    pixBeneficiary: "Sing Viagens e Turismo Ltda",
+  });
+
+  assert.equal(chargeMsg.targetPhone, "5511988887777");
+  assert.ok(chargeMsg.formattedMessage.includes("X9K4LP"));
+  assert.ok(chargeMsg.formattedMessage.includes("financeiro@singviagens.com.br"));
+  assert.ok(chargeMsg.whatsappDeepLink.startsWith("https://wa.me/5511988887777"));
+
+  const paxMsg = buildPassengerTicketWhatsAppMessage(
+    {
+      pnr: "X9K4LP",
+      airline: "GOL Linhas Aéreas",
+      flightCode: "G3 1817",
+      origin: "FLN",
+      destination: "CNF",
+      departureDate: "2027-02-17",
+      returnDate: "2027-02-22",
+    },
+    {
+      typeLabel: "Adulto 2",
+      fullName: "Ana Oliveira",
+      documentCpfOrPassport: "111.444.777-35",
+      birthDate: "1991-09-22",
+      phone: "(11) 97777-6666",
+    }
+  );
+  assert.equal(paxMsg.targetPhone, "5511977776666");
+  assert.ok(paxMsg.formattedMessage.includes("X9K4LP"));
+  assert.ok(paxMsg.formattedMessage.includes("Ana Oliveira"));
 });

@@ -94,6 +94,27 @@ export interface PurchaseOrderItem {
   singProfitAmount?: number;
   paymentMethod: "PIX" | "CREDIT_CARD" | "CORPORATE_INVOICE";
   status: "CONFIRMADO" | "EM_EMISSAO" | "CANCELADO";
+  demandStatus?:
+    | "SOLICITACAO_PENDENTE"
+    | "SOLICITACAO_EM_ANDAMENTO"
+    | "PENDENTE_PAGAMENTO"
+    | "PAGAMENTO_REALIZADO"
+    | "PEDIDO_FINALIZADO"
+    | "CANCELADO";
+  totalMilesRequired?: number;
+  passengersCount?: number;
+  originCity?: string;
+  destinationCity?: string;
+  milesSellerName?: string;
+  milesSellerEmail?: string;
+  emissionDatetime?: string | null;
+  finalAmountBrl?: number | null;
+  pixKey?: string;
+  pixBeneficiary?: string;
+  pixCopyPaste?: string;
+  crmNotes?: string;
+  whatsappPaymentSentAt?: string | null;
+  updatedAt?: string;
   createdAt: string;
 }
 
@@ -486,7 +507,30 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
               milesCostTotal: milesCost,
               singProfitAmount: profit,
               paymentMethod: o.payment_method || "PIX",
-              status: o.status || "CONFIRMADO",
+              status: o.status || "EM_EMISSAO",
+              demandStatus: o.demand_status || undefined,
+              totalMilesRequired: Number(o.total_miles_required || 0),
+              passengersCount: Number(
+                o.passengers_count ||
+                  (Array.isArray(o.passengers_details) && o.passengers_details.length > 0
+                    ? o.passengers_details.length
+                    : 1)
+              ),
+              originCity: o.origin_city || o.origin || "",
+              destinationCity: o.destination_city || o.destination || "",
+              milesSellerName: o.miles_seller_name || "",
+              milesSellerEmail: o.miles_seller_email || "",
+              emissionDatetime: o.emission_datetime || null,
+              finalAmountBrl:
+                o.final_amount_brl !== null && o.final_amount_brl !== undefined
+                  ? Number(o.final_amount_brl)
+                  : singTotal,
+              pixKey: o.pix_key || "",
+              pixBeneficiary: o.pix_beneficiary || "",
+              pixCopyPaste: o.pix_copy_paste || "",
+              crmNotes: o.crm_notes || "",
+              whatsappPaymentSentAt: o.whatsapp_payment_sent_at || null,
+              updatedAt: o.updated_at || o.created_at,
               createdAt: o.created_at,
             };
           })
@@ -628,11 +672,105 @@ export async function insertOrderToSupabase(order: PurchaseOrderItem): Promise<v
         sing_profit_amount: profit,
         payment_method: order.paymentMethod,
         status: order.status,
+        demand_status: order.demandStatus || "SOLICITACAO_PENDENTE",
+        total_miles_required: Math.round(Number(order.totalMilesRequired || 0)),
+        passengers_count: Math.max(
+          1,
+          Number(
+            order.passengersCount ||
+              (Array.isArray(order.passengersDetails)
+                ? order.passengersDetails.length
+                : 1)
+          )
+        ),
+        origin_city: order.originCity || order.origin,
+        destination_city: order.destinationCity || order.destination,
+        miles_seller_name: order.milesSellerName || "",
+        miles_seller_email: order.milesSellerEmail || "",
+        emission_datetime: order.emissionDatetime || null,
+        final_amount_brl:
+          order.finalAmountBrl !== undefined && order.finalAmountBrl !== null
+            ? Number(order.finalAmountBrl)
+            : order.singTotalPrice,
+        pix_key: order.pixKey || "",
+        pix_beneficiary: order.pixBeneficiary || "",
+        pix_copy_paste: order.pixCopyPaste || "",
+        crm_notes: order.crmNotes || "",
+        whatsapp_payment_sent_at: order.whatsappPaymentSentAt || null,
+        updated_at: order.updatedAt || order.createdAt,
         created_at: order.createdAt,
       }),
     });
   } catch (err) {
     console.error("Failed to insert order to Supabase:", err);
+  }
+}
+
+export async function updateOrderCrmInSupabase(
+  orderId: string,
+  patch: {
+    demandStatus?: string;
+    status?: "CONFIRMADO" | "EM_EMISSAO" | "CANCELADO";
+    pnr?: string;
+    milesSellerName?: string;
+    milesSellerEmail?: string;
+    emissionDatetime?: string | null;
+    finalAmountBrl?: number | null;
+    singTotalPrice?: number;
+    savingsAmount?: number;
+    pixKey?: string;
+    pixBeneficiary?: string;
+    pixCopyPaste?: string;
+    crmNotes?: string;
+    whatsappPaymentSentAt?: string | null;
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const payload: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (patch.demandStatus !== undefined) payload.demand_status = patch.demandStatus;
+    if (patch.status !== undefined) payload.status = patch.status;
+    if (patch.pnr !== undefined) payload.pnr = patch.pnr;
+    if (patch.milesSellerName !== undefined)
+      payload.miles_seller_name = patch.milesSellerName;
+    if (patch.milesSellerEmail !== undefined)
+      payload.miles_seller_email = patch.milesSellerEmail;
+    if (patch.emissionDatetime !== undefined)
+      payload.emission_datetime = patch.emissionDatetime;
+    if (patch.finalAmountBrl !== undefined)
+      payload.final_amount_brl = patch.finalAmountBrl;
+    if (patch.singTotalPrice !== undefined)
+      payload.sing_total_price = patch.singTotalPrice;
+    if (patch.savingsAmount !== undefined)
+      payload.savings_amount = patch.savingsAmount;
+    if (patch.pixKey !== undefined) payload.pix_key = patch.pixKey;
+    if (patch.pixBeneficiary !== undefined)
+      payload.pix_beneficiary = patch.pixBeneficiary;
+    if (patch.pixCopyPaste !== undefined)
+      payload.pix_copy_paste = patch.pixCopyPaste;
+    if (patch.crmNotes !== undefined) payload.crm_notes = patch.crmNotes;
+    if (patch.whatsappPaymentSentAt !== undefined)
+      payload.whatsapp_payment_sent_at = patch.whatsappPaymentSentAt;
+
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}`,
+      {
+        method: "PATCH",
+        headers: supabaseHeaders({ Prefer: "return=minimal" }),
+        body: JSON.stringify(payload),
+      }
+    );
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      return { ok: false, error: `HTTP ${res.status}: ${errTxt}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao atualizar demanda no CRM.",
+    };
   }
 }
 

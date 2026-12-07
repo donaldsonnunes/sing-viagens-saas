@@ -1924,20 +1924,29 @@ export default function ContaPage() {
                         {formatBRL(Number(ord.airlineDirectReferencePrice))}
                       </div>
 
-                      {/* Linha do Tempo Visual do Pedido (Etapa 3) */}
+                      {/* Linha do Tempo Visual da Demanda / Pedido */}
                       {!isCancelled && (() => {
-                        const depMs = new Date(`${ord.departureDate}T12:00:00`).getTime();
-                        const hoursUntilFlight = isNaN(depMs)
-                          ? 999
-                          : (depMs - Date.now()) / (1000 * 60 * 60);
-                        const checkinReady = hoursUntilFlight <= 48 && hoursUntilFlight >= -6;
-                        const paid = ord.status === "CONFIRMADO";
+                        const dStatus = String(
+                          ord.demandStatus ||
+                            (ord.status === "CONFIRMADO"
+                              ? "PEDIDO_FINALIZADO"
+                              : "SOLICITACAO_PENDENTE")
+                        ).toUpperCase();
+                        const orderIndexMap: Record<string, number> = {
+                          SOLICITACAO_PENDENTE: 0,
+                          SOLICITACAO_EM_ANDAMENTO: 1,
+                          PENDENTE_PAGAMENTO: 2,
+                          PAGAMENTO_REALIZADO: 3,
+                          PEDIDO_FINALIZADO: 4,
+                        };
+                        const currentIdx = orderIndexMap[dStatus] ?? 0;
                         const livePnr = livePnrStatusByOrder[ord.id];
                         const steps = [
-                          { label: "Pagamento", done: paid },
-                          { label: "Reserva PNR", done: Boolean(ord.pnr) },
-                          { label: "Bilhete Emitido", done: paid },
-                          { label: "Check-in (48h)", done: paid && checkinReady },
+                          { label: "Solicitação Pendente", done: currentIdx >= 0 },
+                          { label: "Em Andamento", done: currentIdx >= 1 },
+                          { label: "Pendente Pagamento", done: currentIdx >= 2 },
+                          { label: "Pagamento Realizado", done: currentIdx >= 3 },
+                          { label: "Pedido Finalizado", done: currentIdx >= 4 },
                         ];
                         return (
                           <div className="pt-2 space-y-1.5">
@@ -1956,6 +1965,15 @@ export default function ContaPage() {
                                 </span>
                               ))}
                             </div>
+                            {ord.pnr && ord.pnr !== "AGUARDANDO" ? (
+                              <div className="text-[11px] font-mono font-bold text-[#BD9472]">
+                                Localizador Oficial (PNR): {ord.pnr}
+                              </div>
+                            ) : (
+                              <div className="text-[11px] text-amber-200/90">
+                                Aguardando emissão do localizador oficial pela equipe Sing Viagens.
+                              </div>
+                            )}
                             {livePnr?.status && (
                               <div className="text-[10px] font-mono text-emerald-300">
                                 Status PNR ao vivo ({livePnr.checkedAt}): {livePnr.status}
@@ -1990,28 +2008,30 @@ export default function ContaPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center justify-end gap-1.5">
-                        {!isCancelled && (
-                          <button
-                            type="button"
-                            disabled={livePnrStatusByOrder[ord.id]?.loading}
-                            onClick={() => handleCheckLivePnr(ord.id, ord.pnr)}
-                            className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-white/10 text-[#E8E2D9] hover:bg-white/20 font-semibold transition disabled:opacity-50"
-                          >
-                            <span>
-                              {livePnrStatusByOrder[ord.id]?.loading
-                                ? "Consultando..."
-                                : "Status PNR"}
-                            </span>
-                          </button>
+                        {!isCancelled && ord.pnr && ord.pnr !== "AGUARDANDO" && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={livePnrStatusByOrder[ord.id]?.loading}
+                              onClick={() => handleCheckLivePnr(ord.id, ord.pnr)}
+                              className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-white/10 text-[#E8E2D9] hover:bg-white/20 font-semibold transition disabled:opacity-50"
+                            >
+                              <span>
+                                {livePnrStatusByOrder[ord.id]?.loading
+                                  ? "Consultando..."
+                                  : "Status PNR"}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedVoucherOrder(ord)}
+                              className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-[#BD9472] text-[#0E1B24] hover:bg-[#D4AF8E] font-extrabold transition"
+                            >
+                              <FileText className="w-3 h-3" />
+                              <span>Voucher / PDF</span>
+                            </button>
+                          </>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => setSelectedVoucherOrder(ord)}
-                          className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-[#BD9472] text-[#0E1B24] hover:bg-[#D4AF8E] font-extrabold transition"
-                        >
-                          <FileText className="w-3 h-3" />
-                          <span>Voucher / PDF</span>
-                        </button>
                         {!isCancelled ? (
                           <button
                             type="button"

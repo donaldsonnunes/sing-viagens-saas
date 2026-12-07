@@ -4,6 +4,22 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [3.4.0] — 2026-12-06
+### Adicionado (CRM de Demandas de Viagens, Pipeline de Emissão de Milhas & Remoção do PIX/PNR Fictício no Checkout)
+- **Migration CRM de Demandas (`supabase/migrations/20261206233000_v3_4_travel_demands_crm.sql`, `src/lib/db.ts`, `src/lib/travelDemandCrm.ts`)**:
+  - Evolução da tabela `public.orders` com `demand_status` (`SOLICITACAO_PENDENTE`, `SOLICITACAO_EM_ANDAMENTO`, `PENDENTE_PAGAMENTO`, `PAGAMENTO_REALIZADO`, `PEDIDO_FINALIZADO`, `CANCELADO`), `total_miles_required`, `passengers_count`, `origin_city`, `destination_city`, `miles_seller_name`, `miles_seller_email`, `emission_datetime`, `final_amount_brl`, `pix_key`, `pix_beneficiary`, `pix_copy_paste`, `crm_notes` e `whatsapp_payment_sent_at`.
+- **Checkout Transparente de Solicitação de Viagem (`src/app/checkout/page.tsx`, `src/app/api/account/route.ts`)**:
+  - Removida a geração imediata de PIX fictício e localizador falso ao finalizar a compra.
+  - Agora exibe resumo completo da solicitação criada (protocolo `DEM-...`, status inicial **Solicitação Pendente**, timeline de 5 etapas, trecho, datas, valor estimado, economia e lista de passageiros).
+- **Tela CRM Operacional Kanban/Lista (`/admin/crm`) & API (`/api/admin/demands`)**:
+  - Nova página dedicada `/admin/crm` (com botão em destaque no `/admin`) com visão **Kanban (5 colunas)** e **Lista**, filtros por etapa/busca e drawer lateral de gestão.
+  - Exibe automaticamente total de milhas, empresa aérea/voo, cidade origem/destino, datas ida/volta e todos os dados dos passageiros com botão de copiar 1 clique e botão individual **"Enviar Bilhete no Zap"** por passageiro.
+  - Permite preencher **Vendedor das milhas**, **E-mail do vendedor**, **Data/hora da emissão**, **Localizador Oficial (PNR)**, **Valor Final** e **Dados do PIX**, com botão **"Gerar WhatsApp (Localizador + PIX) & Mudar p/ Pendente Pagamento"** (suporta disparo automático via `WHATSAPP_WEBHOOK_URL` e abertura imediata 1-clique `wa.me` + copiar texto).
+  - Linha do tempo na `/conta` atualizada para refletir as 5 etapas reais e exibir Voucher/PNR somente após emissão oficial.
+  - Cobertura ampliada para **19 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [3.3.0] — 2026-12-06
 ### Adicionado (Partner API v1, Segurança por Chaves SHA-256, Onboarding por E-mail, WhatsApp Obrigatório & Swagger UI)
 - **Segurança & Chaves de API (`src/lib/partnerApiAuth.ts`, `src/app/api/admin/api-keys/route.ts`, `supabase/migrations/20261206222000_v3_3_partner_api_keys_and_onboarding.sql`)**:
