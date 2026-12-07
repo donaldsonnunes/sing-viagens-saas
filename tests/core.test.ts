@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildSupabaseOAuthAuthorizeUrl,
   hashPassword,
   verifyPassword,
   signSessionToken,
+  validateEmailVerificationCode,
   verifySessionToken,
 } from "@/lib/authSession";
 import {
@@ -1557,4 +1559,41 @@ test("Autocomplete Padrão Cia Aérea (v4.4): 5.500+ aeroportos mundiais, 'Todos
   assert.ok(findGlobalAirportByIata("LEC")); // Lençóis / Chapada Diamantina
   const bauru = searchGlobalAirports("bauru");
   assert.ok(bauru.results.some((a) => a.iata === "JTC"));
+});
+
+test("Segurança Auth (v4.4.1): VERIFY_EMAIL bloqueia conta já verificada/código vazio e OAuth Google exige prompt=select_account", () => {
+  // Conta já verificada (ex.: admin) NÃO pode jamais autenticar via VERIFY_EMAIL
+  assert.equal(
+    validateEmailVerificationCode({ emailVerified: true, verificationCode: "" }, "123456").valid,
+    false
+  );
+  assert.equal(
+    validateEmailVerificationCode({ emailVerified: undefined, verificationCode: "" }, "123456").valid,
+    false
+  );
+  // Conta não verificada sem código gerado também deve falhar
+  assert.equal(
+    validateEmailVerificationCode({ emailVerified: false, verificationCode: "" }, "123456").valid,
+    false
+  );
+  // Código incorreto falha
+  assert.equal(
+    validateEmailVerificationCode({ emailVerified: false, verificationCode: "654321" }, "123456").valid,
+    false
+  );
+  // Somente conta não verificada + código exato de 6 dígitos passa
+  assert.equal(
+    validateEmailVerificationCode({ emailVerified: false, verificationCode: "654321" }, "654321").valid,
+    true
+  );
+
+  // URL oficial OAuth Google deve sempre incluir prompt=select_account
+  const googleUrl = buildSupabaseOAuthAuthorizeUrl(
+    "https://lbbjgxvbjbsoaglsccun.supabase.co",
+    "google",
+    "https://www.singviagens.com.br"
+  );
+  assert.ok(googleUrl.includes("provider=google"));
+  assert.ok(googleUrl.includes("prompt=select_account"));
+  assert.ok(googleUrl.includes(encodeURIComponent("https://www.singviagens.com.br/conta")));
 });

@@ -4,6 +4,19 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.4.1] — 2026-12-07
+### Corrigido (Segurança Crítica P0 na Autenticação — Remoção de Login Social Simulado e Hardening de Sessão)
+- **Remoção do Botão Hardcoded de Admin e Modal Social Simulado (`src/app/conta/page.tsx`)**:
+  - Removido o modal legado de login social que sugeria diretamente o e-mail do administrador (`ADMIN`) em 1 clique e expunha dados de exemplo no cliente.
+  - Botões **Google (OAuth)** e **ID Apple (OAuth)** agora redirecionam diretamente para o fluxo oficial **OAuth 2.0 do Supabase Auth** com `prompt=select_account` no Google — abrindo o seletor real da(s) conta(s) conectadas no navegador do usuário, com tratamento amigável de erros de retorno.
+  - Removidos fallbacks residuais de e-mail administrativo em `src/app/conta/page.tsx`.
+- **Bloqueio de Bypasses no Backend (`src/app/api/account/route.ts`, `src/lib/authSession.ts`)**:
+  - Ação `SOCIAL_AUTH` sem token OAuth verificado **desativada com HTTP `403`** (apenas `SUPABASE_TOKEN_SYNC` validando JWT real em `/auth/v1/user` com e-mail verificado é aceita para login social).
+  - Corrigida brecha em `VERIFY_EMAIL` via `validateEmailVerificationCode`: agora exige `emailVerified === false`, código armazenado não vazio de 6 dígitos, comparação em tempo constante (`timingSafeEqual`) e invalidação imediata do código após o uso.
+  - Cobertura ampliada para **30 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [4.4.0] — 2026-12-07
 ### Adicionado (Autocomplete Padrão Grandes Cias Aéreas — 5.515 Aeroportos Mundiais, "Todos os Aeroportos" e Destinos Turísticos)
 - **Base Mundial Offline de Aeroportos Comerciais (`src/data/worldAirportsCompact.json`, `src/lib/worldAirportsSearch.ts`, `src/app/api/airports/search/route.ts`)**:

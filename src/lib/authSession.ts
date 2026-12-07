@@ -289,3 +289,61 @@ export function requireAnyAdminModule(
   }
   return { session, errorResponse: null };
 }
+
+/**
+ * Valida estritamente a confirmação de e-mail por código de 6 dígitos:
+ * - Contas já verificadas NÃO podem autenticar via VERIFY_EMAIL.
+ * - O código armazenado deve ser não-vazio (6 dígitos) e igual em tempo constante.
+ */
+export function validateEmailVerificationCode(
+  user: { emailVerified?: boolean; verificationCode?: string | null },
+  inputCode: string
+): { valid: boolean; reason?: string } {
+  if (user.emailVerified !== false) {
+    return {
+      valid: false,
+      reason: "Esta conta já está confirmada. Faça login usando seu e-mail e senha.",
+    };
+  }
+  const stored = String(user.verificationCode || "").trim();
+  const candidate = String(inputCode || "").trim();
+  if (!stored || stored.length < 6 || !candidate) {
+    return {
+      valid: false,
+      reason:
+        "Código de confirmação inválido ou expirado. Solicite um novo código ou faça login com senha.",
+    };
+  }
+  const a = Buffer.from(candidate, "utf-8");
+  const b = Buffer.from(stored, "utf-8");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return {
+      valid: false,
+      reason:
+        "Código de confirmação inválido. Verifique o código enviado ao seu e-mail e tente novamente.",
+    };
+  }
+  return { valid: true };
+}
+
+/**
+ * Monta URL oficial de OAuth 2.0 via Supabase Auth.
+ * Para Google, sempre inclui `prompt=select_account` para exibir o seletor oficial
+ * da(s) conta(s) realmente conectadas no navegador do usuário.
+ */
+export function buildSupabaseOAuthAuthorizeUrl(
+  supabaseUrl: string,
+  provider: "google" | "apple",
+  redirectOrigin: string
+): string {
+  const cleanBase = supabaseUrl.replace(/\/+$/, "");
+  const cleanOrigin = redirectOrigin.replace(/\/+$/, "");
+  const params = new URLSearchParams({
+    provider,
+    redirect_to: `${cleanOrigin}/conta`,
+  });
+  if (provider === "google") {
+    params.set("prompt", "select_account");
+  }
+  return `${cleanBase}/auth/v1/authorize?${params.toString()}`;
+}

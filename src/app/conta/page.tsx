@@ -113,19 +113,6 @@ export default function ContaPage() {
   const [onboardingError, setOnboardingError] = useState("");
   const [onboardingSubmitting, setOnboardingSubmitting] = useState(false);
 
-  // Modal de Login Social (Google / Apple ID)
-  const [socialModalProvider, setSocialModalProvider] = useState<
-    "GOOGLE" | "APPLE" | null
-  >(null);
-  const [socialEmail, setSocialEmail] = useState("");
-  const [socialFirstName, setSocialFirstName] = useState("");
-  const [socialLastName, setSocialLastName] = useState("");
-  const [socialBirthDate, setSocialBirthDate] = useState("");
-  const [socialCpf, setSocialCpf] = useState("");
-  const [socialPhone, setSocialPhone] = useState("");
-  const [socialPassport, setSocialPassport] = useState("");
-  const [socialPassportExpiry, setSocialPassportExpiry] = useState("");
-
   const [searchHistory, setSearchHistory] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [frequentPassengers, setFrequentPassengers] = useState<any[]>([]);
@@ -259,7 +246,11 @@ export default function ContaPage() {
     }
     setSavingPax(true);
     try {
-      const targetEmail = user?.email || "donaldson.nunes@gmail.com";
+      const targetEmail = user?.email || "";
+      if (!targetEmail) {
+        setPaxErrorMsg("Sessão expirada. Faça login novamente.");
+        return;
+      }
       const res = await fetch("/api/account", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -425,7 +416,31 @@ export default function ContaPage() {
       }
     }
 
-    // 1B. Verifica se retornou de um fluxo OAuth / Link de Confirmação do Supabase (#access_token=...)
+    // 1B. Verifica retorno de erro OAuth na URL (?error=... ou #error_description=...)
+    if (typeof window !== "undefined") {
+      const searchParamsErr = new URLSearchParams(window.location.search);
+      const hashParamsErr = new URLSearchParams(
+        window.location.hash.startsWith("#") ? window.location.hash.substring(1) : ""
+      );
+      const oauthErr =
+        searchParamsErr.get("error_description") ||
+        hashParamsErr.get("error_description") ||
+        searchParamsErr.get("error") ||
+        hashParamsErr.get("error");
+      if (oauthErr) {
+        const lowerErr = oauthErr.toLowerCase();
+        if (lowerErr.includes("unsupported provider") || lowerErr.includes("not enabled")) {
+          setAuthError(
+            "O login direto com Google/Apple ainda não está ativado no painel do Supabase. Por enquanto, acesse com seu e-mail e senha acima."
+          );
+        } else {
+          setAuthError(`Não foi possível concluir o login social: ${oauthErr}`);
+        }
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+    }
+
+    // 1C. Verifica se retornou de um fluxo OAuth / Link de Confirmação do Supabase (#access_token=...)
     if (typeof window !== "undefined" && window.location.hash.includes("access_token=")) {
       const params = new URLSearchParams(window.location.hash.substring(1));
       const accessToken = params.get("access_token");
@@ -442,6 +457,9 @@ export default function ContaPage() {
           .then((data) => {
             if (data.user) {
               saveSessionAndNotify(data.user);
+              window.history.replaceState(null, "", window.location.pathname);
+            } else if (data.error) {
+              setAuthError(data.error);
               window.history.replaceState(null, "", window.location.pathname);
             }
           });
@@ -601,63 +619,20 @@ export default function ContaPage() {
     }
   };
 
-  const handleSocialLoginConfirm = async (
-    provider: "GOOGLE" | "APPLE",
-    targetEmail: string,
-    targetFirstName: string,
-    targetLastName: string,
-    targetBirthDate?: string,
-    targetCpf?: string,
-    targetPhone?: string,
-    targetPassport?: string,
-    targetPassportExpiry?: string
-  ) => {
+  const handleRealOAuthRedirect = (provider: "google" | "apple") => {
+    if (typeof window === "undefined") return;
     setAuthError("");
-    if (targetCpf && !isValidCpf(targetCpf)) {
-      setAuthError(
-        "CPF inválido. Informe um CPF válido (para testes internos, dígitos repetidos são aceitos)."
-      );
-      return;
+    const params = new URLSearchParams({
+      provider,
+      redirect_to: `${window.location.origin}/conta`,
+    });
+    if (provider === "google") {
+      params.set("prompt", "select_account");
     }
-    const socialPassportCheck = validatePassportWithExpiry(
-      targetPassport,
-      targetPassportExpiry
-    );
-    if (!socialPassportCheck.valid) {
-      setAuthError(
-        socialPassportCheck.error || "Informe a data de vencimento do passaporte."
-      );
-      return;
-    }
-    setLoadingAuth(true);
-    try {
-      const res = await fetch("/api/account", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "SOCIAL_AUTH",
-          provider,
-          email: targetEmail,
-          name: `${targetFirstName} ${targetLastName}`.trim(),
-          firstName: targetFirstName,
-          lastName: targetLastName,
-          birthDate: targetBirthDate || "",
-          cpf: targetCpf || "",
-          phone: targetPhone || "",
-          passport: targetPassport || "",
-          passportExpiry: targetPassport?.trim() ? targetPassportExpiry || "" : "",
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        setAuthError(data.error || "Não foi possível autenticar.");
-        return;
-      }
-      setSocialModalProvider(null);
-      saveSessionAndNotify(data.user);
-    } finally {
-      setLoadingAuth(false);
-    }
+    window.location.href = `${SUPABASE_PROJECT_URL.replace(
+      /\/+$/,
+      ""
+    )}/auth/v1/authorize?${params.toString()}`;
   };
 
   const handleCompleteApiOnboarding = async (
@@ -782,7 +757,9 @@ export default function ContaPage() {
         status: newStatus,
       }),
     });
-    loadAccountData(user?.email || "donaldson.nunes@gmail.com");
+    if (user?.email) {
+      loadAccountData(user.email);
+    }
   };
 
   return (
@@ -1449,48 +1426,29 @@ export default function ContaPage() {
                 <div className="flex-grow border-t border-gray-200" />
               </div>
 
-              {/* Botões de Login Social como opção secundária */}
+              {/* Botões de Login Social OAuth 2.0 Oficial (Google / Apple) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    setSocialModalProvider("GOOGLE");
-                    setAuthError("");
-                    setSocialEmail("");
-                    setSocialFirstName("");
-                    setSocialLastName("");
-                    setSocialBirthDate("");
-                    setSocialCpf("");
-                    setSocialPhone("");
-                    setSocialPassport("");
-                    setSocialPassportExpiry("");
-                  }}
+                  onClick={() => handleRealOAuthRedirect("google")}
                   className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-white border border-gray-300 hover:border-[#172C3B] hover:bg-gray-50 text-[#09090B] font-bold text-xs transition shadow-2xs"
                 >
                   <GoogleLogoSvg />
-                  <span>Google</span>
+                  <span>Google (OAuth)</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setSocialModalProvider("APPLE");
-                    setAuthError("");
-                    setSocialEmail("");
-                    setSocialFirstName("");
-                    setSocialLastName("");
-                    setSocialBirthDate("");
-                    setSocialCpf("");
-                    setSocialPhone("");
-                    setSocialPassport("");
-                    setSocialPassportExpiry("");
-                  }}
+                  onClick={() => handleRealOAuthRedirect("apple")}
                   className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#09090B] hover:bg-[#172C3B] text-white font-bold text-xs transition shadow-2xs"
                 >
                   <AppleLogoSvg />
-                  <span>ID Apple</span>
+                  <span>ID Apple (OAuth)</span>
                 </button>
               </div>
+              <p className="text-[10px] text-center text-gray-400">
+                Autenticação OAuth 2.0 oficial — abre o seletor da conta realmente conectada no seu navegador.
+              </p>
             </div>
           )}
         </div>
@@ -2162,209 +2120,6 @@ export default function ContaPage() {
         </div>
       </div>
 
-      {/* Modal de Autenticação Google / ID Apple */}
-      {socialModalProvider && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-200 space-y-5 animate-fade-up">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                {socialModalProvider === "GOOGLE" ? (
-                  <GoogleLogoSvg />
-                ) : (
-                  <AppleLogoSvg />
-                )}
-                <h3 className="text-base font-extrabold text-[#09090B]">
-                  {socialModalProvider === "GOOGLE"
-                    ? "Entrar ou Cadastrar com Google"
-                    : "Entrar ou Cadastrar com ID Apple"}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSocialModalProvider(null)}
-                className="p-1 rounded-lg text-gray-400 hover:text-gray-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Opção 1: Seleção Rápida da Conta Google/Apple */}
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-gray-500">
-                Escolha uma conta para prosseguir na Sing Viagens:
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  handleSocialLoginConfirm(
-                    socialModalProvider,
-                    "donaldson.nunes@gmail.com",
-                    "Donaldson",
-                    "Nunes",
-                    "1985-04-12",
-                    "284.910.378-02",
-                    "(11) 99999-0000",
-                    "FP892341",
-                    "2032-06-15"
-                  )
-                }
-                className="w-full p-3 rounded-xl border border-[#BD9472] bg-[#FAF8F5] hover:bg-[#E8E2D9]/50 transition flex items-center justify-between text-left"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full bg-[#172C3B] text-[#BD9472] font-bold flex items-center justify-center text-sm">
-                    D
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-[#09090B] flex items-center gap-1.5">
-                      <span>Donaldson Nunes</span>
-                      <span className="px-1.5 py-0.5 rounded bg-[#172C3B] text-[#BD9472] text-[10px]">
-                        ADMIN
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-gray-500">
-                      donaldson.nunes@gmail.com
-                    </div>
-                  </div>
-                </div>
-                <ArrowRight className="w-4 h-4 text-[#172C3B]" />
-              </button>
-            </div>
-
-            {/* Opção 2: Digitar outra conta Google ou Apple ID já replicando dados de passageiro */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSocialLoginConfirm(
-                  socialModalProvider,
-                  socialEmail,
-                  socialFirstName,
-                  socialLastName,
-                  socialBirthDate,
-                  socialCpf,
-                  socialPhone,
-                  socialPassport,
-                  socialPassportExpiry
-                );
-              }}
-              className="space-y-2.5 pt-2 border-t border-gray-100"
-            >
-              <div className="text-xs font-semibold text-gray-600">
-                Ou cadastre/entre com sua conta{" "}
-                {socialModalProvider === "GOOGLE" ? "Google" : "ID Apple"} (replicando automaticamente no seu perfil de passageiro):
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  required
-                  value={socialFirstName}
-                  onChange={(e) => setSocialFirstName(e.target.value)}
-                  placeholder="Nome *"
-                  className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs text-[#09090B]"
-                />
-                <input
-                  type="text"
-                  required
-                  value={socialLastName}
-                  onChange={(e) => setSocialLastName(e.target.value)}
-                  placeholder="Sobrenome *"
-                  className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs text-[#09090B]"
-                />
-                <input
-                  type="date"
-                  required
-                  value={socialBirthDate}
-                  onChange={(e) => setSocialBirthDate(e.target.value)}
-                  className="w-full rounded-xl border border-gray-300 px-2.5 py-2 text-xs font-mono text-[#09090B]"
-                />
-                <input
-                  type="text"
-                  required
-                  value={socialCpf}
-                  onChange={(e) => setSocialCpf(e.target.value)}
-                  placeholder="CPF *"
-                  className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono text-[#09090B]"
-                />
-                <input
-                  type="text"
-                  value={socialPhone}
-                  onChange={(e) => setSocialPhone(e.target.value)}
-                  placeholder="Celular (opcional)"
-                  className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs text-[#09090B]"
-                />
-                <input
-                  type="text"
-                  value={socialPassport}
-                  onChange={(e) => {
-                    const val = e.target.value.toUpperCase();
-                    setSocialPassport(val);
-                    if (!val.trim()) setSocialPassportExpiry("");
-                  }}
-                  placeholder="Passaporte (opcional)"
-                  className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono text-[#09090B]"
-                />
-              </div>
-              {socialPassport.trim() !== "" && (
-                <div>
-                  <label className="block text-[11px] font-bold text-gray-600 mb-1">
-                    Data de Vencimento do Passaporte *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={socialPassportExpiry}
-                    onChange={(e) => setSocialPassportExpiry(e.target.value)}
-                    className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs text-[#09090B]"
-                  />
-                </div>
-              )}
-              <input
-                type="email"
-                required
-                value={socialEmail}
-                onChange={(e) => setSocialEmail(e.target.value)}
-                placeholder={
-                  socialModalProvider === "GOOGLE"
-                    ? "seuemail@gmail.com *"
-                    : "seuemail@icloud.com *"
-                }
-                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs text-[#09090B]"
-              />
-
-              {authError && (
-                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
-                  {authError}
-                </div>
-              )}
-
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  disabled={loadingAuth}
-                  className="flex-1 py-2.5 rounded-xl bg-[#172C3B] text-white font-bold text-xs hover:bg-[#09090B] transition"
-                >
-                  {loadingAuth
-                    ? "Conectando..."
-                    : `Continuar com ${
-                        socialModalProvider === "GOOGLE" ? "Google" : "ID Apple"
-                      }`}
-                </button>
-                <a
-                  href={`${SUPABASE_PROJECT_URL}/auth/v1/authorize?provider=${socialModalProvider.toLowerCase()}&redirect_to=${
-                    typeof window !== "undefined"
-                      ? encodeURIComponent(`${window.location.origin}/conta`)
-                      : ""
-                  }`}
-                  className="px-3 py-2.5 rounded-xl border border-gray-200 text-gray-600 hover:text-[#09090B] hover:border-gray-300 text-[11px] font-semibold flex items-center"
-                  title="Redirecionamento OAuth Direto Supabase"
-                >
-                  OAuth Direto
-                </a>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
       {selectedVoucherOrder && (
         <TicketVoucherModal
           order={selectedVoucherOrder}

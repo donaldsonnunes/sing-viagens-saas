@@ -30,6 +30,7 @@ import {
   getSessionFromRequest,
   hashPassword,
   requireAuth,
+  validateEmailVerificationCode,
   verifyPassword,
 } from "@/lib/authSession";
 import { findVerifiedOfferForCheckout } from "@/lib/flightGateway";
@@ -352,13 +353,12 @@ export async function POST(request: Request) {
         );
       }
 
-      if (
-        !inputCode ||
-        (targetUser.verificationCode && inputCode !== targetUser.verificationCode)
-      ) {
+      const codeValidation = validateEmailVerificationCode(targetUser, inputCode);
+      if (!codeValidation.valid) {
         return NextResponse.json(
           {
             error:
+              codeValidation.reason ||
               "Código de confirmação inválido. Verifique o código enviado ao seu e-mail e tente novamente.",
           },
           { status: 400 }
@@ -366,13 +366,15 @@ export async function POST(request: Request) {
       }
 
       targetUser.emailVerified = true;
+      targetUser.verificationCode = "";
       targetUser.verifiedAt = new Date().toISOString();
       await insertUserToSupabase(targetUser);
       writeDb(db);
 
-      const role = isSuperAdminEmail(targetUser.email)
+      const verifyAccess = resolveEffectiveAdminAccess(targetUser);
+      const role: "ADMIN" | "CUSTOMER" = verifyAccess.isAdminStaff
         ? "ADMIN"
-        : targetUser.role;
+        : "CUSTOMER";
 
       const res = NextResponse.json({
         verified: true,
@@ -388,6 +390,8 @@ export async function POST(request: Request) {
           email: targetUser.email,
           phone: targetUser.phone,
           role,
+          adminProfile: verifyAccess.adminProfile,
+          adminModules: verifyAccess.adminModules,
           emailVerified: true,
           authProvider: targetUser.authProvider || "EMAIL",
         },
@@ -397,6 +401,8 @@ export async function POST(request: Request) {
         email: targetUser.email,
         name: targetUser.name,
         role,
+        adminProfile: verifyAccess.adminProfile,
+        adminModules: verifyAccess.adminModules,
       });
     }
 
@@ -454,159 +460,15 @@ export async function POST(request: Request) {
       });
     }
 
-    // 3. Login / Cadastro Integrado com Google ou ID Apple (com replicação para Passageiro Frequente se informado)
+    // 3. Bloqueio de segurança: SOCIAL_AUTH sem token OAuth verificado não é permitido
     if (body.action === "SOCIAL_AUTH") {
-      const provider: "GOOGLE" | "APPLE" =
-        body.provider === "APPLE" ? "APPLE" : "GOOGLE";
-      const normalizedEmail = (body.email || "").trim().toLowerCase();
-      if (!normalizedEmail) {
-        return NextResponse.json(
-          { error: "Informe o e-mail da sua conta Google ou ID Apple." },
-          { status: 400 }
-        );
-      }
-
-      const role: "ADMIN" | "CUSTOMER" = isSuperAdminEmail(normalizedEmail)
-        ? "ADMIN"
-        : "CUSTOMER";
-
-      const fullParts = String(body.name || "")
-        .trim()
-        .split(/\s+/);
-      const firstName = String(
-        body.firstName || fullParts[0] || ""
-      ).trim();
-      const lastName = String(
-        body.lastName || fullParts.slice(1).join(" ") || ""
-      ).trim();
-      const birthDate = String(body.birthDate || "").trim();
-      const cpf = String(body.cpf || "").trim();
-      const phone = String(body.phone || "").trim();
-      const passport = String(body.passport || "")
-        .trim()
-        .toUpperCase();
-      const passportExpiry = String(body.passportExpiry || "").trim();
-
-      if (cpf && !isValidCpf(cpf)) {
-        return NextResponse.json(
-          {
-            error:
-              "CPF inválido. Informe um CPF válido (para testes internos, dígitos repetidos como 111.111.111-11 são aceitos).",
-          },
-          { status: 400 }
-        );
-      }
-      const socialPassportCheck = validatePassportWithExpiry(
-        passport,
-        passportExpiry
-      );
-      if (!socialPassportCheck.valid) {
-        return NextResponse.json(
-          { error: socialPassportCheck.error },
-          { status: 400 }
-        );
-      }
-
-      const existing = db.users.find((u) => u.email.toLowerCase() === normalizedEmail);
-      const computedName =
-        firstName && lastName
-          ? `${firstName} ${lastName}`
-          : body.name ||
-            existing?.name ||
-            (isSuperAdminEmail(normalizedEmail)
-              ? "Donaldson Nunes"
-              : normalizedEmail.split("@")[0]);
-
-      const userRecord = existing
-        ? {
-            ...existing,
-            name: computedName,
-            firstName: firstName || existing.firstName || "",
-            lastName: lastName || existing.lastName || "",
-            birthDate: birthDate || existing.birthDate || "",
-            cpf: cpf || existing.cpf || "",
-            passport: passport || existing.passport || "",
-            passportExpiry: passport
-              ? passportExpiry || existing.passportExpiry || ""
-              : existing.passportExpiry || "",
-            phone: phone || existing.phone || "",
-            role,
-            authProvider: provider,
-          }
-        : {
-            id: isSuperAdminEmail(normalizedEmail)
-              ? "usr-donaldson-admin"
-              : `usr-${provider.toLowerCase()}-${Date.now()}`,
-            name: computedName,
-            firstName,
-            lastName,
-            birthDate,
-            cpf,
-            passport,
-            passportExpiry: passport ? passportExpiry : "",
-            email: normalizedEmail,
-            passwordHash: "oauth_managed",
-            phone: phone || "(11) 99999-0000",
-            role,
-            authProvider: provider,
-            createdAt: new Date().toISOString(),
-          };
-
-      if (!existing) {
-        db.users.push(userRecord);
-      }
-      await insertUserToSupabase(userRecord);
-
-      if (firstName && lastName && birthDate && cpf) {
-        const existingPaxList =
-          await fetchFrequentPassengersFromSupabase(normalizedEmail);
-        const matched = existingPaxList.find(
-          (ep) => ep.cpf.replace(/\D/g, "") === cpf.replace(/\D/g, "")
-        );
-        await upsertFrequentPassengerToSupabase({
-          id: matched?.id || `PAX-TITULAR-${userRecord.id}`,
-          userEmail: normalizedEmail,
-          firstName,
-          lastName,
-          birthDate,
-          cpf,
-          email: normalizedEmail,
-          phone,
-          passport,
-          passportExpiry: passport ? passportExpiry : "",
-          createdAt: matched?.createdAt || new Date().toISOString(),
-        });
-      }
-
-      writeDb(db);
-
-      const socialAccess = resolveEffectiveAdminAccess(userRecord);
-      const socialRes = NextResponse.json({
-        user: {
-          id: userRecord.id,
-          name: userRecord.name,
-          firstName: userRecord.firstName,
-          lastName: userRecord.lastName,
-          birthDate: userRecord.birthDate,
-          cpf: userRecord.cpf,
-          passport: userRecord.passport,
-          passportExpiry: userRecord.passportExpiry || "",
-          email: userRecord.email,
-          phone: userRecord.phone,
-          role: socialAccess.isAdminStaff ? "ADMIN" : "CUSTOMER",
-          adminProfile: socialAccess.adminProfile,
-          adminModules: socialAccess.adminModules,
-          authProvider: userRecord.authProvider,
+      return NextResponse.json(
+        {
+          error:
+            "Autenticação social sem token OAuth verificado foi desativada por segurança. Utilize o login oficial Google/Apple (OAuth) ou e-mail e senha.",
         },
-      });
-      return attachSessionCookie(socialRes, {
-        userId: userRecord.id,
-        email: userRecord.email,
-        name: userRecord.name,
-        role: socialAccess.isAdminStaff ? "ADMIN" : "CUSTOMER",
-        adminProfile: socialAccess.adminProfile,
-        adminModules: socialAccess.adminModules,
-      });
+        { status: 403 }
+      );
     }
 
     // 4. Sincronização de Token OAuth Nativo do Supabase (#access_token)
@@ -624,7 +486,19 @@ export async function POST(request: Request) {
         );
       }
       const supaUser = await userRes.json();
-      const email = (supaUser.email || "").toLowerCase();
+      const email = String(supaUser.email || "").trim().toLowerCase();
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return NextResponse.json(
+          { error: "Conta OAuth sem e-mail válido verificado." },
+          { status: 401 }
+        );
+      }
+      if (!supaUser.email_confirmed_at && !supaUser.confirmed_at) {
+        return NextResponse.json(
+          { error: "O e-mail desta conta OAuth ainda não foi verificado pelo provedor." },
+          { status: 403 }
+        );
+      }
       const providerRaw = (supaUser.app_metadata?.provider || "google").toUpperCase();
       const provider: "GOOGLE" | "APPLE" | "EMAIL" =
         providerRaw === "APPLE"
