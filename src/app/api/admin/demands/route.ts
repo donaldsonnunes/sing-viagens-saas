@@ -8,6 +8,7 @@ import {
   type CrmAuditLogEntry,
 } from "@/lib/db";
 import { createPaymentIntent } from "@/lib/paymentGateway";
+import { createAsaasPixCharge, isAsaasConfigured } from "@/lib/asaasGateway";
 import { generateBacenPixPayload } from "@/lib/pixEmv";
 import {
   buildCardPaymentWhatsAppMessage,
@@ -93,7 +94,13 @@ export async function GET(request: Request) {
       pixBeneficiary:
         process.env.SING_PIX_BENEFICIARY?.trim() || "Sing Viagens e Turismo Ltda",
       whatsappWebhookConfigured: Boolean(process.env.WHATSAPP_WEBHOOK_URL?.trim()),
+      asaasConfigured: isAsaasConfigured(),
       mercadoPagoConfigured: Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()),
+      activePixGateway: isAsaasConfigured()
+        ? "ASAAS"
+        : process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()
+        ? "MERCADOPAGO"
+        : "EMV_BACEN",
       siteUrl: (
         process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br"
       ).replace(/\/+$/, ""),
@@ -246,9 +253,24 @@ export async function POST(request: Request) {
       let pixQrCodeBase64: string | null = null;
       let pixPaymentId = order.id;
       let pixProvider = "EMV_BACEN";
-      const pixExpiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+      let pixExpiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 
-      if (process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()) {
+      if (isAsaasConfigured()) {
+        const asaasPix = await createAsaasPixCharge({
+          orderId: order.id,
+          amountBrl,
+          description: `Sing Viagens • ${order.origin}→${order.destination} (${order.id})`,
+          customerName: order.customerName || "Cliente Sing",
+          customerEmail: order.userEmail || "",
+          customerCpf: order.payerCpf || order.passengersDetails?.[0]?.cpf || "",
+          customerPhone: order.customerPhone || "",
+        });
+        pixCopyPaste = asaasPix.pixCopyPaste;
+        pixQrCodeBase64 = asaasPix.pixQrCodeBase64;
+        pixPaymentId = asaasPix.paymentId;
+        pixExpiresAt = asaasPix.expiresAt;
+        pixProvider = "ASAAS";
+      } else if (process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()) {
         const intent = await createPaymentIntent({
           orderId: order.id,
           pnr: targetPnr,
@@ -268,7 +290,7 @@ export async function POST(request: Request) {
           return NextResponse.json(
             {
               error:
-                "Informe a Chave PIX da Sing Viagens (ou configure MERCADOPAGO_ACCESS_TOKEN) para gerar o PIX Copia e Cola.",
+                "Informe a Chave PIX da Sing Viagens (ou configure ASAAS_API_KEY) para gerar o PIX Copia e Cola.",
             },
             { status: 400 }
           );
@@ -293,7 +315,9 @@ export async function POST(request: Request) {
         actorName: session.name,
         action: "GENERATE_DYNAMIC_PIX",
         summary:
-          pixProvider === "MERCADOPAGO"
+          pixProvider === "ASAAS"
+            ? `PIX Dinâmico Asaas (#${pixPaymentId}) gerado no valor de R$ ${amountBrl.toFixed(2)}`
+            : pixProvider === "MERCADOPAGO"
             ? `PIX Dinâmico Mercado Pago (#${pixPaymentId}) gerado no valor de R$ ${amountBrl.toFixed(2)}`
             : `PIX Copia e Cola BACEN (EMV) gerado no valor de R$ ${amountBrl.toFixed(2)}`,
       });

@@ -188,7 +188,9 @@ export default function AdminCrmPage() {
     pixKey: "",
     pixBeneficiary: "Sing Viagens e Turismo Ltda",
     whatsappWebhookConfigured: false,
+    asaasConfigured: false,
     mercadoPagoConfigured: false,
+    activePixGateway: "EMV_BACEN",
     siteUrl: "https://www.singviagens.com.br",
     telegramAlertsConfigured: false,
   });
@@ -640,7 +642,9 @@ export default function AdminCrmPage() {
         setFormPixCopyPaste(data.pix.pixCopyPaste);
       }
       setFeedbackMsg(
-        data.pix?.provider === "MERCADOPAGO"
+        data.pix?.provider === "ASAAS"
+          ? "PIX Dinâmico Asaas gerado (QR Code + Copia e Cola)! Quando o cliente pagar, a baixa no CRM será automática."
+          : data.pix?.provider === "MERCADOPAGO"
           ? "PIX Dinâmico Mercado Pago gerado! Quando o cliente pagar, a baixa no CRM será automática."
           : "Código PIX Copia e Cola (padrão oficial BACEN EMV) gerado com valor exato e pronto para envio!"
       );
@@ -2236,6 +2240,8 @@ export default function AdminCrmPage() {
                       <span>
                         {generatingPix
                           ? "Gerando PIX..."
+                          : defaults.asaasConfigured
+                          ? "Gerar PIX Dinâmico (Asaas)"
                           : defaults.mercadoPagoConfigured
                           ? "Gerar PIX Dinâmico (Mercado Pago)"
                           : "Gerar PIX Copia e Cola (BACEN EMV)"}

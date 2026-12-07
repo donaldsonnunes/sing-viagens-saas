@@ -4,6 +4,18 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.3.0] — 2026-12-07
+### Adicionado (Integração Nativa Asaas API v3 — PIX Dinâmico Taxa Fixa + Baixa Automática no CRM)
+- **Gateway Asaas v3 (`src/lib/asaasGateway.ts`)**:
+  - Cadastro/busca inteligente de clientes por CPF/e-mail (`notificationDisabled: true`), emissão de cobrança `PIX` (`POST /v3/payments`) e recuperação de QR Code Base64 + PIX Copia e Cola dinâmico (`GET /v3/payments/{id}/pixQrCode`), com detecção automática de Sandbox vs Produção (`ASAAS_API_KEY` / `ASAAS_ENV`).
+- **Webhook Oficial Asaas (`src/app/api/payments/asaas/webhook/route.ts`)**:
+  - Validação em tempo constante do header `asaas-access-token` (`ASAAS_WEBHOOK_TOKEN`), baixa automática de eventos `PAYMENT_RECEIVED` / `PAYMENT_CONFIRMED` movendo a demanda no CRM para **`PAGAMENTO_REALIZADO`**, registrando auditoria e alertando a equipe no Telegram/WhatsApp.
+- **Prioridade no CRM & Portal VIP (`src/app/api/admin/demands/route.ts`, `src/app/admin/crm/page.tsx`, `src/app/acompanhar/[token]/page.tsx`)**:
+  - Quando `ASAAS_API_KEY` estiver configurada na Vercel, o botão do CRM assume automaticamente **"Gerar PIX Dinâmico (Asaas)"** e o `/acompanhar/[token]` exibe QR Code + atualização ao vivo pós-pagamento.
+  - Documentação atualizada em `docs/05-GUIA-DE-DEPLOY-PRODUCAO.md` e cobertura ampliada para **27 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [4.2.0] — 2026-12-07
 ### Adicionado (Link de Pagamento no Cartão de Crédito 1x–12x com Repasse Automático de Taxa & Baixa Automática)
 - **Migration & Motor Gross-up (`supabase/migrations/20261207141500_v4_2_credit_card_installments_and_fee_passthrough.sql`, `src/lib/cardInstallments.ts`, `src/lib/db.ts`)**:

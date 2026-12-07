@@ -66,6 +66,10 @@ import {
   calculateCardInstallmentOption,
 } from "@/lib/cardInstallments";
 import {
+  resolveAsaasBaseUrl,
+  verifyAsaasWebhookToken,
+} from "@/lib/asaasGateway";
+import {
   applyLcmUpdatesToPricingConfig,
   parseLcmBulletinText,
 } from "@/lib/lcmMilesParser";
@@ -1439,4 +1443,23 @@ test("Cartão Parcelado com Repasse de Taxa (v4.2): fórmula gross-up protege 10
   assert.ok(wa.formattedMessage.includes("1.500,00"));
   assert.ok(wa.formattedMessage.includes("pref_id=123"));
   assert.ok(wa.formattedMessage.includes("/acompanhar/trk_xyz"));
+});
+
+test("Gateway Asaas API v3 (v4.3): detecta produção vs sandbox e valida asaas-access-token em tempo constante", () => {
+  assert.equal(
+    resolveAsaasBaseUrl("$aact_prod_abc123", ""),
+    "https://api.asaas.com/v3"
+  );
+  assert.equal(
+    resolveAsaasBaseUrl("$aact_hmlg_xyz987", ""),
+    "https://api-sandbox.asaas.com/v3"
+  );
+  assert.equal(
+    resolveAsaasBaseUrl("$aact_prod_abc123", "sandbox"),
+    "https://api-sandbox.asaas.com/v3"
+  );
+
+  assert.equal(verifyAsaasWebhookToken("meu-segredo-32-chars", "meu-segredo-32-chars"), true);
+  assert.equal(verifyAsaasWebhookToken("token-errado", "meu-segredo-32-chars"), false);
+  assert.equal(verifyAsaasWebhookToken("", "meu-segredo-32-chars"), false);
 });

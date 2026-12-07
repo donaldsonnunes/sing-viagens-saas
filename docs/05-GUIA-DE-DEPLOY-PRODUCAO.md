@@ -74,13 +74,16 @@ Configure as variáveis abaixo em **Project Settings → Environment Variables**
 | `ECONOMILHA_API_KEY` | Chave da API EconoMilha v1 (e MCP de alertas) |
 | `ECONOMILHA_HISTORY_API_KEY` | *(Opcional)* Chave dedicada para `/radar` (se omitida, usa `ECONOMILHA_API_KEY`) |
 
-### PIX, Pagamentos & Baixa Automática (Onda 2)
+### PIX, Pagamentos & Baixa Automática (Asaas / Mercado Pago)
 | Variável | Descrição |
 | --- | --- |
-| `SING_PIX_KEY` | Chave PIX padrão da Sing Viagens (usada no CRM e no gerador BACEN EMV Copia e Cola) |
+| `ASAAS_API_KEY` | *(Recomendado p/ PIX — taxa fixa R$ 2,15)* Chave da API v3 do Asaas (`$aact_prod_...` ou `$aact_hmlg_...` para sandbox) — gera QR Code PIX + baixa automática via `/api/payments/asaas/webhook` |
+| `ASAAS_WEBHOOK_TOKEN` | *(Recomendado com Asaas)* Token secreto configurado no Webhook do Asaas (validado no header `asaas-access-token`) |
+| `ASAAS_ENV` | *(Opcional)* `sandbox` ou `production` (se omitido, detectado automaticamente pelo prefixo da chave) |
+| `SING_PIX_KEY` | Chave PIX padrão da Sing Viagens (fallback BACEN EMV Copia e Cola caso não use gateway) |
 | `SING_PIX_BENEFICIARY` | Nome do favorecido (`Sing Viagens e Turismo Ltda`) |
-| `MERCADOPAGO_ACCESS_TOKEN` | *(Opcional — ativa PIX Dinâmico)* Gera QR Code PNG + baixa automática no CRM via `/api/payments/webhook` |
-| `MERCADOPAGO_WEBHOOK_SECRET` | *(Recomendado com Mercado Pago)* Valida assinatura HMAC `x-signature` do webhook |
+| `MERCADOPAGO_ACCESS_TOKEN` | *(Opcional)* Alternativa para PIX/Cartão via Mercado Pago com webhook em `/api/payments/webhook` |
+| `MERCADOPAGO_WEBHOOK_SECRET` | *(Opcional com Mercado Pago)* Valida assinatura HMAC `x-signature` do webhook |
 
 ### Alertas da Equipe, Bot LCM & Automações (Ondas 1 e 3)
 | Variável | Descrição |

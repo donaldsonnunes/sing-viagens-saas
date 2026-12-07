@@ -478,7 +478,8 @@ export default function PublicClientTrackingPage() {
                     )}
 
                     <p className="text-[11px] text-gray-500">
-                      {data.payment.pixProvider === "MERCADOPAGO"
+                      {data.payment.pixProvider === "ASAAS" ||
+                      data.payment.pixProvider === "MERCADOPAGO"
                         ? "Baixa automática ativa: assim que você concluir o PIX, esta tela será atualizada automaticamente em instantes."
                         : "Após efetuar o PIX, envie o comprovante no WhatsApp da Sing Viagens para conclusão imediata do seu pedido."}
                     </p>
