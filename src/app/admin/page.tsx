@@ -581,6 +581,7 @@ export default function AdminPricingPage() {
       const url = new URL(window.location.href);
       url.searchParams.set("tab", key);
       window.history.replaceState({}, "", url.toString());
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
