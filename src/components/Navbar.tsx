@@ -144,11 +144,15 @@ export function Navbar() {
     return () => window.removeEventListener("sing-auth-change", syncUser);
   }, [pathname]);
 
+  const isAdminStaff = adminModules.length > 0;
   const canOpenAdminPanel =
     adminModules.includes("gerenciamento") || adminModules.includes("operacao");
-  const canOpenCrmOnly = adminModules.includes("crm") && !canOpenAdminPanel;
+  const canOpenCrm =
+    adminModules.includes("crm") || adminModules.includes("gerenciamento");
 
-  const navLinks = [
+  // Separação estrita de escopo: Usuários Administradores veem apenas módulos administrativos;
+  // Visitantes e Clientes veem a vitrine pública + CTA "Buscar Passagens".
+  const customerNavLinks = [
     { href: "/", label: "Início" },
     { href: "/radar", label: "Melhores Datas" },
     { href: "/servicos", label: "Shows & Destinos" },
@@ -157,39 +161,55 @@ export function Navbar() {
     { href: "/contato", label: "Contato" },
   ];
 
+  const adminNavLinks = [
+    ...(canOpenAdminPanel ? [{ href: "/admin", label: "Painel Admin" }] : []),
+    ...(canOpenCrm ? [{ href: "/admin/crm", label: "CRM Demandas" }] : []),
+    { href: "/admin/cotacoes", label: "Cotações Atendente" },
+    ...(canOpenAdminPanel ? [{ href: "/radar", label: "Radar Preços" }] : []),
+  ];
+
+  const activeNavLinks = isAdminStaff ? adminNavLinks : customerNavLinks;
+  const brandHref = isAdminStaff
+    ? canOpenAdminPanel
+      ? "/admin"
+      : "/admin/crm"
+    : "/";
+
   return (
     <div className="sticky top-0 z-50 px-3 sm:px-6 pt-3 pb-1 pointer-events-none">
-      <header className="pointer-events-auto max-w-6xl mx-auto rounded-2xl bg-[#12161E]/75 backdrop-blur-2xl saturate-150 border border-white/15 shadow-[0_12px_40px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.14)] text-white transition-all duration-300">
-        <div className="px-4 sm:px-5 h-16 flex items-center justify-between gap-3 overflow-hidden">
-          {/* Logo Limpo (Sem badge técnico v2.0) */}
-          <Link href="/" className="flex items-center gap-3 shrink-0 group">
+      <header className="pointer-events-auto max-w-7xl mx-auto rounded-2xl bg-[#12161E]/85 backdrop-blur-2xl saturate-150 border border-white/15 shadow-[0_12px_40px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.14)] text-white transition-all duration-300">
+        <div className="px-4 sm:px-5 h-16 flex items-center justify-between gap-2 sm:gap-3">
+          {/* Logo Limpo (Escopo adaptado para Admin vs Cliente) */}
+          <Link href={brandHref} className="flex items-center gap-2.5 shrink-0 group">
             <SingCompactSymbol className="w-9 h-9 transition-transform duration-300 group-hover:scale-105" />
             <div className="flex flex-col">
               <span className="font-display text-base font-bold tracking-tight text-white leading-none">
                 Sing<span className="text-[#BD9472]">Turismo</span>
               </span>
               <span className="text-[10px] text-[#E8E2D9]/65 tracking-wider uppercase mt-0.5">
-                Passagens & Eventos
+                {isAdminStaff ? "Workspace Admin" : "Passagens & Eventos"}
               </span>
             </div>
           </Link>
 
-          {/* Links Diretos Focados em Passagens */}
-          <nav className="hidden lg:flex items-center gap-1">
-            {navLinks.map((item) => {
+          {/* Navegação Central (Módulos Admin OU Vitrine Cliente) */}
+          <nav className="hidden lg:flex items-center gap-1 min-w-0">
+            {activeNavLinks.map((item) => {
               const isActive =
-                item.href === "/"
-                  ? pathname === "/"
+                item.href === "/" || item.href === "/admin"
+                  ? pathname === item.href
                   : pathname.startsWith(item.href);
 
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`whitespace-nowrap px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all duration-200 ${
+                  className={`whitespace-nowrap px-2.5 xl:px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all duration-200 ${
                     isActive
-                      ? "bg-white/10 text-white shadow-inner"
-                      : "text-zinc-400 hover:text-white hover:bg-white/5"
+                      ? isAdminStaff
+                        ? "bg-[#BD9472]/20 text-[#E8C9A9] border border-[#BD9472]/40 font-bold"
+                        : "bg-white/10 text-white shadow-inner"
+                      : "text-zinc-300 hover:text-white hover:bg-white/5"
                   }`}
                 >
                   {item.label}
@@ -198,53 +218,41 @@ export function Navbar() {
             })}
           </nav>
 
-          {/* Ações Direita */}
+          {/* Ações Direita (Sem corte e respeitando escopo Admin vs Cliente) */}
           <div className="hidden md:flex items-center gap-2 shrink-0">
-            {canOpenAdminPanel && (
-              <Link
-                href="/admin"
-                className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#BD9472]/15 border border-[#BD9472]/40 text-[#BD9472] hover:bg-[#BD9472]/25 transition"
-                title="Painel Administrativo"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#BD9472]" />
-                <span>Admin</span>
-              </Link>
-            )}
-            {canOpenCrmOnly && (
+            {isAdminStaff ? (
+              <>
+                <span className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#BD9472]/15 border border-[#BD9472]/35 text-[10px] font-mono font-bold uppercase text-[#BD9472]">
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <span>Admin</span>
+                </span>
+                <Link
+                  href="/conta"
+                  className="whitespace-nowrap flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white/5 border border-white/15 text-zinc-100 hover:border-[#BD9472]/50 hover:text-white transition"
+                >
+                  <User className="w-3.5 h-3.5 text-[#BD9472]" />
+                  <span>{userName ? userName.split(" ")[0] : "Conta"}</span>
+                </Link>
+              </>
+            ) : (
               <>
                 <Link
-                  href="/admin/cotacoes"
-                  className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-500/15 border border-sky-400/40 text-sky-300 hover:bg-sky-500/25 transition"
-                  title="Cotação via Atendente"
+                  href="/conta"
+                  className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-white/5 border border-white/10 text-zinc-200 hover:border-[#BD9472]/50 hover:text-white transition"
                 >
-                  <span>Cotações</span>
+                  <User className="w-3.5 h-3.5 text-[#BD9472]" />
+                  <span>{userName ? userName.split(" ")[0] : "Entrar / Cadastrar"}</span>
                 </Link>
+
                 <Link
-                  href="/admin/crm"
-                  className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/25 transition"
-                  title="CRM de Demandas de Viagens"
+                  href="/pesquisa"
+                  className="group relative whitespace-nowrap inline-flex items-center gap-1.5 px-3.5 xl:px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-[#BD9472] via-[#D4AF8E] to-[#BD9472] text-[#09090B] shadow-[0_0_20px_rgba(189,148,114,0.35)] hover:shadow-[0_0_28px_rgba(189,148,114,0.65)] transition-all duration-200"
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-300" />
-                  <span>CRM</span>
+                  <Plane className="w-3.5 h-3.5" />
+                  <span>Buscar Passagens</span>
                 </Link>
               </>
             )}
-
-            <Link
-              href="/conta"
-              className="whitespace-nowrap flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium bg-white/5 border border-white/10 text-zinc-200 hover:border-[#BD9472]/50 hover:text-white transition"
-            >
-              <User className="w-3.5 h-3.5 text-[#BD9472]" />
-              <span>{userName ? userName.split(" ")[0] : "Entrar / Cadastrar"}</span>
-            </Link>
-
-            <Link
-              href="/pesquisa"
-              className="group relative whitespace-nowrap inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-[#BD9472] via-[#D4AF8E] to-[#BD9472] text-[#09090B] shadow-[0_0_20px_rgba(189,148,114,0.35)] hover:shadow-[0_0_28px_rgba(189,148,114,0.65)] transition-all duration-200"
-            >
-              <Plane className="w-3.5 h-3.5" />
-              <span>Buscar Passagens</span>
-            </Link>
           </div>
 
           {/* Mobile Menu Trigger */}
@@ -261,7 +269,7 @@ export function Navbar() {
         {/* Mobile Drawer */}
         {mobileOpen && (
           <div className="lg:hidden border-t border-white/10 px-4 pt-3 pb-5 space-y-1.5 animate-fade-up">
-            {navLinks.map((item) => (
+            {activeNavLinks.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
@@ -272,21 +280,23 @@ export function Navbar() {
                 <ArrowUpRight className="w-3.5 h-3.5 text-[#BD9472]" />
               </Link>
             ))}
-            <div className="pt-3 grid grid-cols-2 gap-2">
+            <div className={`pt-3 grid ${isAdminStaff ? "grid-cols-1" : "grid-cols-2"} gap-2`}>
               <Link
                 href="/conta"
                 onClick={() => setMobileOpen(false)}
                 className="text-center py-2.5 rounded-xl text-xs font-semibold bg-white/5 border border-white/10 text-white"
               >
-                Minha Conta
+                {isAdminStaff ? "Minha Conta Admin" : "Minha Conta"}
               </Link>
-              <Link
-                href="/pesquisa"
-                onClick={() => setMobileOpen(false)}
-                className="text-center py-2.5 rounded-xl text-xs font-bold bg-[#BD9472] text-[#09090B]"
-              >
-                Pesquisar Voos
-              </Link>
+              {!isAdminStaff && (
+                <Link
+                  href="/pesquisa"
+                  onClick={() => setMobileOpen(false)}
+                  className="text-center py-2.5 rounded-xl text-xs font-bold bg-[#BD9472] text-[#09090B]"
+                >
+                  Buscar Passagens
+                </Link>
+              )}
             </div>
           </div>
         )}

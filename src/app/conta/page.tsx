@@ -800,6 +800,15 @@ export default function ContaPage() {
           </div>
           {user && (
             <div className="flex flex-wrap items-center gap-2.5">
+              {isAdmin && (
+                <Link
+                  href="/admin/cotacoes"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500 text-[#0E1B24] text-xs font-extrabold hover:bg-sky-400 transition shadow"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>Cotação via Atendente</span>
+                </Link>
+              )}
               {canOpenCrm && (
                 <Link
                   href="/admin/crm"
@@ -1011,6 +1020,13 @@ export default function ContaPage() {
                     .
                   </p>
                   <div className="space-y-1.5">
+                    <Link
+                      href="/admin/cotacoes"
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-sky-500 text-[#0E1B24] font-extrabold text-xs hover:bg-sky-400 transition"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Abrir Cotação via Atendente</span>
+                    </Link>
                     {canOpenCrm && (
                       <Link
                         href="/admin/crm"
@@ -1033,16 +1049,20 @@ export default function ContaPage() {
                 </div>
               )}
 
-              <p className="text-xs text-[#E8E2D9]/80 leading-relaxed pt-2 border-t border-white/10">
-                Suas pesquisas de passagens e emissões ficam salvas no Supabase em tempo real para você retomar com 1 clique.
-              </p>
+              {!isAdmin && (
+                <>
+                  <p className="text-xs text-[#E8E2D9]/80 leading-relaxed pt-2 border-t border-white/10">
+                    Suas pesquisas de passagens e emissões ficam salvas no Supabase em tempo real para você retomar com 1 clique.
+                  </p>
 
-              <Link
-                href="/pesquisa"
-                className="w-full block text-center py-3 rounded-xl bg-white/10 text-white font-bold text-xs hover:bg-white/20 transition border border-white/15"
-              >
-                Buscar Passagens Aéreas
-              </Link>
+                  <Link
+                    href="/pesquisa"
+                    className="w-full block text-center py-3 rounded-xl bg-white/10 text-white font-bold text-xs hover:bg-white/20 transition border border-white/15"
+                  >
+                    Buscar Passagens Aéreas
+                  </Link>
+                </>
+              )}
             </div>
           ) : pendingVerificationEmail ? (
             <div className="rounded-2xl bg-white border-2 border-[#BD9472] p-6 shadow-lg space-y-5 animate-fade-up">

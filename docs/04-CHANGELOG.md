@@ -4,6 +4,17 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.1.1] — 2026-12-07
+### Melhorado (Separação de Escopo Admin vs. Cliente na Navbar & Correção de Corte no "Buscar Passagens")
+- **Navbar com Escopo Estrito por Perfil (`src/components/Navbar.tsx`)**:
+  - Container ampliado de `max-w-6xl` para `max-w-7xl` e removido `overflow-hidden` que cortava a borda direita do botão **"Buscar Passagens"**.
+  - **Usuários Administradores (`isAdminStaff`)** agora visualizam exclusivamente o **Workspace Admin** (`Painel Admin`, `CRM Demandas`, `Cotações Atendente` e `Radar Preços` conforme módulos RBAC), sem links de vitrine pública e **sem** o botão cliente **"Buscar Passagens"**.
+  - **Visitantes e Clientes** continuam visualizando a vitrine completa e o botão **"Buscar Passagens"** com espaçamento responsivo sem cortes.
+- **Alinhamento em `/admin` e `/conta` (`src/app/admin/page.tsx`, `src/app/conta/page.tsx`)**:
+  - Removidos atalhos de busca pública para contas administrativas em `/admin` e `/conta`, adicionando acesso direto à **Cotação via Atendente** no card administrativo de `/conta`.
+
+---
+
 ## [4.1.0] — 2026-12-07
 ### Adicionado (Onda 3 — Lembretes Automáticos de Check-in 48h/24h, Bilhete PNG Enriquecido & Cartão PNG de Cotação)
 - **Migration & Domínio de Check-in (`supabase/migrations/20261207114500_v4_1_checkin_reminders_and_ticket_enrichment.sql`, `src/lib/checkinReminders.ts`, `src/lib/db.ts`)**:
