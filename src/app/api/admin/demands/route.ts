@@ -9,6 +9,10 @@ import {
 } from "@/lib/db";
 import { createPaymentIntent } from "@/lib/paymentGateway";
 import { generateBacenPixPayload } from "@/lib/pixEmv";
+import {
+  buildCardPaymentWhatsAppMessage,
+  calculateCardInstallmentOption,
+} from "@/lib/cardInstallments";
 import { listMilesSuppliers } from "@/lib/milesSuppliers";
 import {
   ALL_DEMAND_STATUSES,
@@ -345,6 +349,148 @@ export async function POST(request: Request) {
           trackingToken,
           trackingUrl,
         },
+      });
+    }
+
+    // Ação dedicada: Gerar Link de Pagamento no Cartão (1x-12x com Repasse Automático de Taxa / Gross-up)
+    if (action === "GENERATE_CARD_LINK") {
+      const netAmountBrl = Number(
+        body?.finalAmountBrl || order.finalAmountBrl || order.singTotalPrice || 0
+      );
+      const installments = Math.max(
+        1,
+        Math.min(12, Math.round(Number(body?.installments) || 6))
+      );
+      const customFeePercent =
+        body?.feePercent !== undefined && body?.feePercent !== ""
+          ? Number(body.feePercent)
+          : undefined;
+      const manualCardUrl = String(body?.manualCardUrl || "").trim();
+
+      if (!Number.isFinite(netAmountBrl) || netAmountBrl <= 0) {
+        return NextResponse.json(
+          {
+            error:
+              "Informe um Valor Final válido (maior que zero) antes de gerar o link do cartão.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const calc = calculateCardInstallmentOption(
+        netAmountBrl,
+        installments,
+        customFeePercent
+      );
+      const trackingToken = order.trackingToken || generateTrackingToken();
+      const siteBase = (
+        process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br"
+      ).replace(/\/+$/, "");
+      const trackingUrl = `${siteBase}/acompanhar/${trackingToken}`;
+
+      let cardCheckoutUrl = manualCardUrl;
+      let cardPaymentId = order.cardPaymentId || order.id;
+      let cardProvider = manualCardUrl ? "MANUAL" : "SIMULADO";
+
+      if (!manualCardUrl && process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()) {
+        const intent = await createPaymentIntent({
+          orderId: order.id,
+          pnr: String(body?.pnr || order.pnr || "AGUARDANDO").trim().toUpperCase(),
+          amount: calc.grossTotalWithFeeBrl,
+          description: `Sing Viagens • ${order.origin}→${order.destination} (${installments}x c/ taxas • ${order.id})`,
+          payerEmail: order.userEmail || "contato@singviagens.com.br",
+          payerName: order.customerName || "Cliente Sing",
+          payerCpf: order.payerCpf || "",
+          paymentMethod: "CREDIT_CARD",
+          maxInstallments: installments,
+          backUrl: trackingUrl,
+        });
+        cardCheckoutUrl = intent.checkoutUrl || "";
+        cardPaymentId = intent.paymentId;
+        cardProvider = "MERCADOPAGO";
+      }
+
+      const nowIso = new Date().toISOString();
+      const existingAudit: CrmAuditLogEntry[] = Array.isArray(order.crmAuditLog)
+        ? [...order.crmAuditLog]
+        : [];
+      existingAudit.unshift({
+        at: nowIso,
+        actorEmail: session.email,
+        actorName: session.name,
+        action: "GENERATE_CARD_LINK",
+        summary: `Link Cartão (${cardProvider}) configurado em até ${calc.installments}x de R$ ${calc.installmentValueBrl.toFixed(
+          2
+        )} (Total R$ ${calc.grossTotalWithFeeBrl.toFixed(
+          2
+        )} • Taxa repassada ${calc.feePercent}% • Líquido Sing R$ ${calc.netAmountToSingBrl.toFixed(
+          2
+        )})`,
+      });
+
+      const patchRes = await updateOrderCrmInSupabase(order.id, {
+        trackingToken,
+        finalAmountBrl: netAmountBrl,
+        singTotalPrice: netAmountBrl,
+        cardCheckoutUrl,
+        cardPaymentId,
+        cardInstallments: calc.installments,
+        cardFeePercent: calc.feePercent,
+        cardTotalWithFeeBrl: calc.grossTotalWithFeeBrl,
+        cardProvider,
+        lastUpdatedByEmail: session.email,
+        crmAuditLog: existingAudit.slice(0, 40),
+      });
+
+      if (!patchRes.ok) {
+        return NextResponse.json(
+          { error: patchRes.error || "Falha ao salvar dados do cartão." },
+          { status: 500 }
+        );
+      }
+
+      const updatedDemand = {
+        ...order,
+        trackingToken,
+        finalAmountBrl: netAmountBrl,
+        singTotalPrice: netAmountBrl,
+        cardCheckoutUrl,
+        cardPaymentId,
+        cardInstallments: calc.installments,
+        cardFeePercent: calc.feePercent,
+        cardTotalWithFeeBrl: calc.grossTotalWithFeeBrl,
+        cardProvider,
+        lastUpdatedByEmail: session.email,
+        crmAuditLog: existingAudit.slice(0, 40),
+        updatedAt: nowIso,
+      };
+
+      const whatsappProposal = buildCardPaymentWhatsAppMessage({
+        id: order.id,
+        pnr: String(body?.pnr || order.pnr || ""),
+        customerName: order.customerName,
+        customerPhone: order.customerPhone,
+        originCity: order.originCity || order.origin,
+        destinationCity: order.destinationCity || order.destination,
+        netPixAmountBrl: calc.netAmountToSingBrl,
+        installments: calc.installments,
+        grossTotalWithFeeBrl: calc.grossTotalWithFeeBrl,
+        installmentValueBrl: calc.installmentValueBrl,
+        cardCheckoutUrl,
+        trackingUrl,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        demand: updatedDemand,
+        card: {
+          provider: cardProvider,
+          paymentId: cardPaymentId,
+          checkoutUrl: cardCheckoutUrl,
+          ...calc,
+          trackingUrl,
+        },
+        whatsappProposal,
       });
     }
 
@@ -702,6 +848,9 @@ export async function POST(request: Request) {
         pixKey: updatedOrder.pixKey,
         pixBeneficiary: updatedOrder.pixBeneficiary,
         pixCopyPaste: updatedOrder.pixCopyPaste,
+        cardCheckoutUrl: updatedOrder.cardCheckoutUrl,
+        cardInstallments: updatedOrder.cardInstallments,
+        cardTotalWithFeeBrl: updatedOrder.cardTotalWithFeeBrl,
         trackingUrl,
         emissionDatetime: updatedOrder.emissionDatetime,
       });

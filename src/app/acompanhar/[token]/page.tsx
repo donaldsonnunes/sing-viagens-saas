@@ -18,6 +18,8 @@ import {
   CheckCircle2,
   ClipboardCopy,
   Clock,
+  CreditCard,
+  ExternalLink,
   Image as ImageIcon,
   MessageCircle,
   Plane,
@@ -27,6 +29,7 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import { buildCardInstallmentTable } from "@/lib/cardInstallments";
 
 interface PublicTrackingData {
   id: string;
@@ -66,6 +69,8 @@ interface PublicTrackingData {
   savingsAmount: number;
   emissionDatetime: string | null;
   pixPaidAt: string | null;
+  cardPaidAt?: string | null;
+  cardInstallments?: number;
   createdAt: string;
   updatedAt: string;
   payment: {
@@ -75,6 +80,11 @@ interface PublicTrackingData {
     pixQrCodeBase64: string | null;
     pixExpiresAt: string | null;
     pixProvider: string;
+    cardCheckoutUrl?: string;
+    cardInstallments?: number;
+    cardFeePercent?: number;
+    cardTotalWithFeeBrl?: number | null;
+    cardProvider?: string;
   } | null;
   supportWhatsapp: string;
 }
@@ -94,6 +104,7 @@ export default function PublicClientTrackingPage() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [showCardTable, setShowCardTable] = useState(false);
   const [ticketModalData, setTicketModalData] =
     useState<TicketCardRenderInput | null>(null);
 
@@ -276,12 +287,17 @@ export default function PublicClientTrackingPage() {
                 </div>
               )}
 
-              {data.pixPaidAt && (
+              {(data.pixPaidAt || data.cardPaidAt) && (
                 <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-900 font-bold flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>
-                    Pagamento PIX confirmado em{" "}
-                    {new Date(data.pixPaidAt).toLocaleString("pt-BR")}!
+                    {data.cardPaidAt
+                      ? `Pagamento no Cartão (${data.cardInstallments || 1}x) confirmado em ${new Date(
+                          data.cardPaidAt
+                        ).toLocaleString("pt-BR")}!`
+                      : `Pagamento PIX confirmado em ${new Date(
+                          data.pixPaidAt!
+                        ).toLocaleString("pt-BR")}!`}
                   </span>
                 </div>
               )}
@@ -467,6 +483,113 @@ export default function PublicClientTrackingPage() {
                         : "Após efetuar o PIX, envie o comprovante no WhatsApp da Sing Viagens para conclusão imediata do seu pedido."}
                     </p>
                   </div>
+                </div>
+
+                {/* Opção 2: Cartão de Crédito Parcelado (1x a 12x com taxa inclusa) */}
+                <div className="pt-4 border-t border-gray-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-950">
+                      <CreditCard className="w-4 h-4 text-indigo-600" />
+                      <span>Prefere parcelar no Cartão de Crédito (até 12x)?</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowCardTable((v) => !v)}
+                      className="text-[11px] font-bold text-indigo-700 hover:underline"
+                    >
+                      {showCardTable
+                        ? "Ocultar tabela 1x–12x"
+                        : "Ver simulação 1x a 12x"}
+                    </button>
+                  </div>
+
+                  {data.payment.cardCheckoutUrl ? (
+                    <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="text-xs space-y-0.5">
+                        <div className="font-extrabold text-indigo-950">
+                          Link de Cartão Pronto —{" "}
+                          {data.payment.cardInstallments &&
+                          data.payment.cardTotalWithFeeBrl
+                            ? `em até ${data.payment.cardInstallments}x de ${formatBRL(
+                                Math.round(
+                                  (data.payment.cardTotalWithFeeBrl /
+                                    data.payment.cardInstallments) *
+                                    100
+                                ) / 100
+                              )}`
+                            : "Parcelamento disponível"}
+                        </div>
+                        {data.payment.cardTotalWithFeeBrl && (
+                          <div className="text-[11px] text-indigo-800">
+                            Total no cartão com taxa de parcelamento:{" "}
+                            <strong className="font-mono">
+                              {formatBRL(data.payment.cardTotalWithFeeBrl)}
+                            </strong>{" "}
+                            (à vista no PIX sai por{" "}
+                            <strong className="font-mono">
+                              {formatBRL(data.finalAmountBrl)}
+                            </strong>
+                            )
+                          </div>
+                        )}
+                      </div>
+                      <a
+                        href={data.payment.cardCheckoutUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-extrabold transition shadow shrink-0"
+                      >
+                        <CreditCard className="w-4 h-4" />
+                        <span>Pagar no Cartão Agora</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-indigo-50/60 border border-indigo-200 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-indigo-950">
+                        Parcelamento em até <strong>12x no cartão</strong> (com taxa de
+                        parcelamento da operadora). Peça o link direto ao nosso consultor:
+                      </span>
+                      {data.supportWhatsapp && (
+                        <a
+                          href={`https://wa.me/${
+                            data.supportWhatsapp.length <= 11
+                              ? `55${data.supportWhatsapp}`
+                              : data.supportWhatsapp
+                          }?text=${encodeURIComponent(
+                            `Olá Sing Viagens! Gostaria do link para pagar minha viagem protocolo ${data.id} parcelado no cartão de crédito.`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-extrabold transition"
+                        >
+                          <CreditCard className="w-3.5 h-3.5" />
+                          <span>Pedir Link Cartão no WhatsApp</span>
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  {showCardTable && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 text-[11px]">
+                      {buildCardInstallmentTable(data.finalAmountBrl, 12).map(
+                        (row) => (
+                          <div
+                            key={row.installments}
+                            className="rounded-xl bg-[#FAF8F5] border border-gray-200 p-2.5"
+                          >
+                            <div className="font-mono font-extrabold text-[#172C3B]">
+                              {row.installments}x de{" "}
+                              {formatBRL(row.installmentValueBrl)}
+                            </div>
+                            <div className="text-[10px] text-gray-500">
+                              Total {formatBRL(row.grossTotalWithFeeBrl)}
+                            </div>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

@@ -153,6 +153,13 @@ export interface PurchaseOrderItem {
   pixExpiresAt?: string | null;
   pixPaidAt?: string | null;
   pixProvider?: string;
+  cardCheckoutUrl?: string;
+  cardPaymentId?: string | null;
+  cardInstallments?: number;
+  cardFeePercent?: number;
+  cardTotalWithFeeBrl?: number | null;
+  cardProvider?: string;
+  cardPaidAt?: string | null;
   baggageSummary?: string;
   outboundStopsLabel?: string;
   returnStopsLabel?: string;
@@ -614,6 +621,17 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
               pixExpiresAt: o.pix_expires_at || null,
               pixPaidAt: o.pix_paid_at || null,
               pixProvider: o.pix_provider || "",
+              cardCheckoutUrl: o.card_checkout_url || "",
+              cardPaymentId: o.card_payment_id || null,
+              cardInstallments: Number(o.card_installments || 1),
+              cardFeePercent: Number(o.card_fee_percent || 0),
+              cardTotalWithFeeBrl:
+                o.card_total_with_fee_brl !== null &&
+                o.card_total_with_fee_brl !== undefined
+                  ? Number(o.card_total_with_fee_brl)
+                  : null,
+              cardProvider: o.card_provider || "",
+              cardPaidAt: o.card_paid_at || null,
               baggageSummary: o.baggage_summary || "Mala de mão 10kg + item pessoal",
               outboundStopsLabel: o.outbound_stops_label || "",
               returnStopsLabel: o.return_stops_label || "",
@@ -818,6 +836,17 @@ export async function insertOrderToSupabase(order: PurchaseOrderItem): Promise<v
         pix_expires_at: order.pixExpiresAt || null,
         pix_paid_at: order.pixPaidAt || null,
         pix_provider: order.pixProvider || "",
+        card_checkout_url: order.cardCheckoutUrl || "",
+        card_payment_id: order.cardPaymentId || null,
+        card_installments: Number(order.cardInstallments || 1),
+        card_fee_percent: Number(order.cardFeePercent || 0),
+        card_total_with_fee_brl:
+          order.cardTotalWithFeeBrl !== undefined &&
+          order.cardTotalWithFeeBrl !== null
+            ? Number(order.cardTotalWithFeeBrl)
+            : null,
+        card_provider: order.cardProvider || "",
+        card_paid_at: order.cardPaidAt || null,
         baggage_summary: order.baggageSummary || "Mala de mão 10kg + item pessoal",
         outbound_stops_label: order.outboundStopsLabel || "",
         return_stops_label: order.returnStopsLabel || "",
@@ -872,6 +901,14 @@ export async function updateOrderCrmInSupabase(
     pixExpiresAt?: string | null;
     pixPaidAt?: string | null;
     pixProvider?: string;
+    cardCheckoutUrl?: string;
+    cardPaymentId?: string | null;
+    cardInstallments?: number;
+    cardFeePercent?: number;
+    cardTotalWithFeeBrl?: number | null;
+    cardProvider?: string;
+    cardPaidAt?: string | null;
+    paymentMethod?: "PIX" | "CREDIT_CARD" | "CORPORATE_INVOICE";
     baggageSummary?: string;
     outboundStopsLabel?: string;
     returnStopsLabel?: string;
@@ -951,6 +988,22 @@ export async function updateOrderCrmInSupabase(
       payload.pix_paid_at = patch.pixPaidAt;
     if (patch.pixProvider !== undefined)
       payload.pix_provider = patch.pixProvider;
+    if (patch.cardCheckoutUrl !== undefined)
+      payload.card_checkout_url = patch.cardCheckoutUrl;
+    if (patch.cardPaymentId !== undefined)
+      payload.card_payment_id = patch.cardPaymentId;
+    if (patch.cardInstallments !== undefined)
+      payload.card_installments = Math.max(1, Math.min(12, Math.round(patch.cardInstallments)));
+    if (patch.cardFeePercent !== undefined)
+      payload.card_fee_percent = patch.cardFeePercent;
+    if (patch.cardTotalWithFeeBrl !== undefined)
+      payload.card_total_with_fee_brl = patch.cardTotalWithFeeBrl;
+    if (patch.cardProvider !== undefined)
+      payload.card_provider = patch.cardProvider;
+    if (patch.cardPaidAt !== undefined)
+      payload.card_paid_at = patch.cardPaidAt;
+    if (patch.paymentMethod !== undefined)
+      payload.payment_method = patch.paymentMethod;
     if (patch.baggageSummary !== undefined)
       payload.baggage_summary = patch.baggageSummary;
     if (patch.outboundStopsLabel !== undefined)
@@ -1067,6 +1120,17 @@ export async function fetchOrderByTrackingTokenFromSupabase(
       pixExpiresAt: o.pix_expires_at || null,
       pixPaidAt: o.pix_paid_at || null,
       pixProvider: o.pix_provider || "",
+      cardCheckoutUrl: o.card_checkout_url || "",
+      cardPaymentId: o.card_payment_id || null,
+      cardInstallments: Number(o.card_installments || 1),
+      cardFeePercent: Number(o.card_fee_percent || 0),
+      cardTotalWithFeeBrl:
+        o.card_total_with_fee_brl !== null &&
+        o.card_total_with_fee_brl !== undefined
+          ? Number(o.card_total_with_fee_brl)
+          : null,
+      cardProvider: o.card_provider || "",
+      cardPaidAt: o.card_paid_at || null,
       baggageSummary: o.baggage_summary || "Mala de mão 10kg + item pessoal",
       outboundStopsLabel: o.outbound_stops_label || "",
       returnStopsLabel: o.return_stops_label || "",

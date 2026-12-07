@@ -15,6 +15,8 @@ export interface CreatePaymentInput {
   payerName: string;
   payerCpf: string;
   paymentMethod: "PIX" | "CREDIT_CARD" | "CORPORATE_INVOICE";
+  maxInstallments?: number;
+  backUrl?: string;
 }
 
 export interface PaymentIntentResult {
@@ -98,7 +100,13 @@ export async function createPaymentIntent(
     };
   }
 
-  // Cartão de Crédito via Checkout Pro (Preference)
+  // Cartão de Crédito via Checkout Pro (Preference) com limite de parcelas configurável
+  const maxInst = Math.max(
+    1,
+    Math.min(12, Math.round(Number(input.maxInstallments) || 12))
+  );
+  const returnUrl = input.backUrl || `${baseUrl}/conta`;
+
   const prefRes = await fetch(
     "https://api.mercadopago.com/checkout/preferences",
     {
@@ -119,15 +127,19 @@ export async function createPaymentIntent(
             unit_price: Number(input.amount.toFixed(2)),
           },
         ],
+        payment_methods: {
+          installments: maxInst,
+          excluded_payment_types: [{ id: "ticket" }, { id: "bank_transfer" }],
+        },
         payer: {
           email: input.payerEmail,
           name: firstName,
           surname: lastName,
         },
         back_urls: {
-          success: `${baseUrl}/conta`,
-          pending: `${baseUrl}/conta`,
-          failure: `${baseUrl}/checkout`,
+          success: returnUrl,
+          pending: returnUrl,
+          failure: returnUrl,
         },
         auto_return: "approved",
       }),

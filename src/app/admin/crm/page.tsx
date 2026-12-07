@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   ClipboardCopy,
   Clock,
+  CreditCard,
   ExternalLink,
   GripVertical,
   History,
@@ -45,6 +46,11 @@ import {
   type TicketCardRenderInput,
 } from "@/components/TicketShareImageModal";
 import type { CheckinReminderCandidate } from "@/lib/checkinReminders";
+import {
+  buildCardPaymentWhatsAppMessage,
+  calculateCardInstallmentOption,
+  getDefaultCardFeePercent,
+} from "@/lib/cardInstallments";
 
 interface CrmAuditEntry {
   at: string;
@@ -133,6 +139,13 @@ interface DemandRecord {
   pixExpiresAt?: string | null;
   pixPaidAt?: string | null;
   pixProvider?: string;
+  cardCheckoutUrl?: string;
+  cardPaymentId?: string | null;
+  cardInstallments?: number;
+  cardFeePercent?: number;
+  cardTotalWithFeeBrl?: number | null;
+  cardProvider?: string;
+  cardPaidAt?: string | null;
   baggageSummary?: string;
   outboundStopsLabel?: string;
   returnStopsLabel?: string;
@@ -205,6 +218,12 @@ export default function AdminCrmPage() {
   const [formPixKey, setFormPixKey] = useState("");
   const [formPixBeneficiary, setFormPixBeneficiary] = useState("");
   const [formPixCopyPaste, setFormPixCopyPaste] = useState("");
+  const [formCardInstallments, setFormCardInstallments] = useState(6);
+  const [formCardFeePercent, setFormCardFeePercent] = useState(
+    String(getDefaultCardFeePercent(6))
+  );
+  const [formCardCheckoutUrl, setFormCardCheckoutUrl] = useState("");
+  const [generatingCardLink, setGeneratingCardLink] = useState(false);
   const [formNotes, setFormNotes] = useState("");
 
   const [saving, setSaving] = useState(false);
@@ -322,6 +341,14 @@ export default function AdminCrmPage() {
       d.pixBeneficiary || defaults.pixBeneficiary || "Sing Viagens e Turismo Ltda"
     );
     setFormPixCopyPaste(d.pixCopyPaste || "");
+    const initInst = Math.max(1, Math.min(12, Number(d.cardInstallments || 6)));
+    setFormCardInstallments(initInst);
+    setFormCardFeePercent(
+      d.cardFeePercent && d.cardFeePercent > 0
+        ? String(d.cardFeePercent)
+        : String(getDefaultCardFeePercent(initInst))
+    );
+    setFormCardCheckoutUrl(d.cardCheckoutUrl || "");
     setFormNotes(d.crmNotes || "");
     setFeedbackMsg("");
     setErrorMsg("");
@@ -523,6 +550,59 @@ export default function AdminCrmPage() {
         )
       );
       setBoardToast("Erro de rede ao mover a demanda.");
+    }
+  };
+
+  const handleGenerateCardLink = async () => {
+    if (!selectedDemand) return;
+    setGeneratingCardLink(true);
+    setErrorMsg("");
+    setFeedbackMsg("");
+    try {
+      const res = await fetch("/api/admin/demands", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "GENERATE_CARD_LINK",
+          orderId: selectedDemand.id,
+          pnr: formPnr.trim() || selectedDemand.pnr || "AGUARDANDO",
+          finalAmountBrl: formFinalAmount
+            ? Number(formFinalAmount)
+            : selectedDemand.finalAmountBrl ?? selectedDemand.singTotalPrice,
+          installments: formCardInstallments,
+          feePercent:
+            formCardFeePercent !== "" ? Number(formCardFeePercent) : undefined,
+          manualCardUrl: formCardCheckoutUrl.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setErrorMsg(data.error || "Não foi possível gerar o link do cartão.");
+        return;
+      }
+      if (data.demand) {
+        setDemands((prev) =>
+          prev.map((item) => (item.id === data.demand.id ? data.demand : item))
+        );
+      }
+      if (data.card?.checkoutUrl) {
+        setFormCardCheckoutUrl(data.card.checkoutUrl);
+      }
+      setFeedbackMsg(
+        data.card?.provider === "MERCADOPAGO"
+          ? `Link Cartão Mercado Pago gerado (${data.card.installments}x de ${formatBRL(
+              data.card.installmentValueBrl
+            )} • Líquido Sing garantido: ${formatBRL(
+              data.card.netAmountToSingBrl
+            )}). Baixa automática ativa!`
+          : `Parcelamento no cartão salvo (${data.card?.installments}x de ${formatBRL(
+              data.card?.installmentValueBrl || 0
+            )} com repasse de taxa ${data.card?.feePercent}%).`
+      );
+    } catch {
+      setErrorMsg("Erro de rede ao gerar link do cartão.");
+    } finally {
+      setGeneratingCardLink(false);
     }
   };
 
@@ -2222,6 +2302,191 @@ export default function AdminCrmPage() {
                       className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono"
                     />
                   </div>
+
+                  {/* Link de Pagamento no Cartão de Crédito (1x-12x com Repasse Automático de Taxa) */}
+                  {(() => {
+                    const baseNet = Number(
+                      formFinalAmount ||
+                        selectedDemand.finalAmountBrl ||
+                        selectedDemand.singTotalPrice ||
+                        0
+                    );
+                    const cardCalc = calculateCardInstallmentOption(
+                      baseNet,
+                      formCardInstallments,
+                      formCardFeePercent !== ""
+                        ? Number(formCardFeePercent)
+                        : undefined
+                    );
+                    const originBase =
+                      typeof window !== "undefined"
+                        ? window.location.origin
+                        : defaults.siteUrl;
+                    const cardWa = buildCardPaymentWhatsAppMessage({
+                      id: selectedDemand.id,
+                      pnr: formPnr.trim() || selectedDemand.pnr,
+                      customerName: selectedDemand.customerName,
+                      customerPhone: selectedDemand.customerPhone,
+                      originCity: selectedDemand.originCity || selectedDemand.origin,
+                      destinationCity:
+                        selectedDemand.destinationCity || selectedDemand.destination,
+                      netPixAmountBrl: cardCalc.netAmountToSingBrl,
+                      installments: cardCalc.installments,
+                      grossTotalWithFeeBrl: cardCalc.grossTotalWithFeeBrl,
+                      installmentValueBrl: cardCalc.installmentValueBrl,
+                      cardCheckoutUrl: formCardCheckoutUrl.trim(),
+                      trackingUrl: selectedDemand.trackingToken
+                        ? `${originBase}/acompanhar/${selectedDemand.trackingToken}`
+                        : undefined,
+                    });
+                    return (
+                      <div className="sm:col-span-2 rounded-2xl bg-indigo-50/70 border border-indigo-200 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-950">
+                            <CreditCard className="w-4 h-4 text-indigo-700" />
+                            <span>
+                              Cartão de Crédito Parcelado (Repasse Automático de Taxa)
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={generatingCardLink}
+                            onClick={handleGenerateCardLink}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-extrabold transition shadow-xs disabled:opacity-60"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            <span>
+                              {generatingCardLink
+                                ? "Gerando Link..."
+                                : defaults.mercadoPagoConfigured &&
+                                  !formCardCheckoutUrl.trim()
+                                ? "Gerar Link Cartão (Mercado Pago)"
+                                : "Salvar Link & Parcelamento"}
+                            </span>
+                          </button>
+                        </div>
+
+                        {selectedDemand.cardPaidAt && (
+                          <div className="rounded-xl bg-emerald-50 border border-emerald-300 px-3 py-2 text-[11px] font-bold text-emerald-900">
+                            ✅ Pagamento no Cartão confirmado automaticamente em{" "}
+                            {new Date(selectedDemand.cardPaidAt).toLocaleString("pt-BR")} (
+                            {selectedDemand.cardInstallments || 1}x).
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div>
+                            <label className="block text-[10px] font-bold text-indigo-900 mb-1">
+                              Parcelas (1x a 12x)
+                            </label>
+                            <select
+                              value={formCardInstallments}
+                              onChange={(e) => {
+                                const n = Number(e.target.value);
+                                setFormCardInstallments(n);
+                                setFormCardFeePercent(
+                                  String(getDefaultCardFeePercent(n))
+                                );
+                              }}
+                              className="w-full rounded-xl border border-indigo-300 bg-white px-2.5 py-2 text-xs font-bold text-[#172C3B]"
+                            >
+                              {Array.from({ length: 12 }, (_, idx) => idx + 1).map(
+                                (n) => (
+                                  <option key={n} value={n}>
+                                    {n}x ({getDefaultCardFeePercent(n)}% taxa)
+                                  </option>
+                                )
+                              )}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-indigo-900 mb-1">
+                              Taxa Gateway (% gross-up)
+                            </label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min={0}
+                              max={45}
+                              value={formCardFeePercent}
+                              onChange={(e) => setFormCardFeePercent(e.target.value)}
+                              className="w-full rounded-xl border border-indigo-300 bg-white px-2.5 py-2 text-xs font-mono font-bold text-indigo-950"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-indigo-900 mb-1">
+                              Total no Cartão (c/ taxa)
+                            </label>
+                            <div className="rounded-xl border border-indigo-200 bg-white px-2.5 py-2 font-mono text-xs font-black text-indigo-900">
+                              {cardCalc.installments}x de{" "}
+                              {formatBRL(cardCalc.installmentValueBrl)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl bg-white border border-indigo-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="text-gray-600">
+                            Total Cartão:{" "}
+                            <strong className="font-mono text-indigo-950">
+                              {formatBRL(cardCalc.grossTotalWithFeeBrl)}
+                            </strong>{" "}
+                            (+{formatBRL(cardCalc.feeAmountBrl)} taxa)
+                          </span>
+                          <span className="font-bold text-emerald-700">
+                            Líquido Garantido Sing:{" "}
+                            <strong className="font-mono">
+                              {formatBRL(cardCalc.netAmountToSingBrl)}
+                            </strong>
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-[10px] font-bold text-indigo-900">
+                            Link de Pagamento Cartão (preenchido pelo Mercado Pago ou cole link externo Asaas/PagBank/InfinitePay)
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            <input
+                              type="url"
+                              value={formCardCheckoutUrl}
+                              onChange={(e) => setFormCardCheckoutUrl(e.target.value)}
+                              placeholder="https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=..."
+                              className="flex-1 min-w-[200px] rounded-xl border border-indigo-300 bg-white px-3 py-2 text-xs font-mono"
+                            />
+                            {formCardCheckoutUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyText("card-link", formCardCheckoutUrl)
+                                }
+                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-indigo-300 text-indigo-900 text-[11px] font-bold"
+                              >
+                                {copiedKey === "card-link" ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <ClipboardCopy className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {copiedKey === "card-link"
+                                    ? "Copiado!"
+                                    : "Copiar Link"}
+                                </span>
+                              </button>
+                            )}
+                            <a
+                              href={cardWa.whatsappDeepLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>Enviar Opção Cartão no Zap</span>
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
                       Observações Internas (não enviadas ao cliente)

@@ -138,6 +138,9 @@ export interface DemandWhatsAppPayloadInput {
   pixKey: string;
   pixBeneficiary?: string;
   pixCopyPaste?: string;
+  cardCheckoutUrl?: string;
+  cardInstallments?: number;
+  cardTotalWithFeeBrl?: number | null;
   trackingUrl?: string;
   emissionDatetime?: string | null;
 }
@@ -236,6 +239,22 @@ export function buildAdminPaymentWhatsAppMessage(
       : []),
     ...(demand.pixCopyPaste
       ? [``, `📋 *PIX Copia e Cola:*`, demand.pixCopyPaste]
+      : []),
+    ...(demand.cardCheckoutUrl
+      ? [
+          ``,
+          `💳 *Ou pague no Cartão de Crédito (parcelado com taxa inclusa):*`,
+          ...(demand.cardInstallments && demand.cardTotalWithFeeBrl
+            ? [
+                `• Em até *${demand.cardInstallments}x de ${fmtBrl(
+                  Math.round(
+                    (demand.cardTotalWithFeeBrl / demand.cardInstallments) * 100
+                  ) / 100
+                )}* (Total: ${fmtBrl(demand.cardTotalWithFeeBrl)})`,
+              ]
+            : []),
+          `🔗 ${demand.cardCheckoutUrl}`,
+        ]
       : []),
     ...(demand.trackingUrl
       ? [

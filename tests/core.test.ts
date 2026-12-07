@@ -61,6 +61,11 @@ import {
   getAirlineCheckinUrl,
 } from "@/lib/checkinReminders";
 import {
+  buildCardInstallmentTable,
+  buildCardPaymentWhatsAppMessage,
+  calculateCardInstallmentOption,
+} from "@/lib/cardInstallments";
+import {
   applyLcmUpdatesToPricingConfig,
   parseLcmBulletinText,
 } from "@/lib/lcmMilesParser";
@@ -1397,4 +1402,41 @@ test("Onda 3 (v4.1): lembretes automáticos de check-in (48h/24h), URLs de check
   assert.ok(msg.formattedMessage.includes("1 Mala despachada 23kg"));
   assert.ok(msg.formattedMessage.includes("latamairlines.com"));
   assert.ok(msg.pnrOnlyDeepLink.endsWith("text=LAT99X"));
+});
+
+test("Cartão Parcelado com Repasse de Taxa (v4.2): fórmula gross-up protege 100% da margem Sing e gera WhatsApp", () => {
+  // Se Sing precisa receber R$ 1.500,00 líquido e taxa em 10x é 10% -> bruto = 1500 / 0.90 = 1666.67
+  const calc10 = calculateCardInstallmentOption(1500, 10, 10);
+  assert.equal(calc10.netAmountToSingBrl, 1500);
+  assert.equal(calc10.grossTotalWithFeeBrl, 1666.67);
+  assert.equal(calc10.installmentValueBrl, 166.67);
+  assert.equal(calc10.feeAmountBrl, 166.67);
+  // Verificação reversa: descontando 10% do bruto sobra exatamente ~R$ 1.500,00 para a Sing
+  const netReceived = Math.round(calc10.grossTotalWithFeeBrl * 0.9 * 100) / 100;
+  assert.equal(netReceived, 1500);
+
+  const table = buildCardInstallmentTable(2000, 12);
+  assert.equal(table.length, 12);
+  assert.ok(table[0].grossTotalWithFeeBrl > 2000);
+  assert.ok(table[11].grossTotalWithFeeBrl > table[5].grossTotalWithFeeBrl);
+
+  const wa = buildCardPaymentWhatsAppMessage({
+    id: "DEM-CARD1",
+    pnr: "CRD99K",
+    customerName: "Fernanda Costa",
+    customerPhone: "(11) 98877-6655",
+    originCity: "São Paulo (GRU)",
+    destinationCity: "Lisboa (LIS)",
+    netPixAmountBrl: 1500,
+    installments: 10,
+    grossTotalWithFeeBrl: 1666.67,
+    installmentValueBrl: 166.67,
+    cardCheckoutUrl: "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=123",
+    trackingUrl: "https://www.singviagens.com.br/acompanhar/trk_xyz",
+  });
+  assert.equal(wa.targetPhone, "5511988776655");
+  assert.ok(wa.formattedMessage.includes("10x de R$"));
+  assert.ok(wa.formattedMessage.includes("1.500,00"));
+  assert.ok(wa.formattedMessage.includes("pref_id=123"));
+  assert.ok(wa.formattedMessage.includes("/acompanhar/trk_xyz"));
 });

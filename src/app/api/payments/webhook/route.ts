@@ -99,27 +99,57 @@ export async function POST(request: Request) {
             existingOrder?.singTotalPrice ??
             0
         );
+        const isCardPayment =
+          payment?.payment_type_id === "credit_card" ||
+          payment?.payment_type_id === "debit_card" ||
+          (payment?.payment_method_id &&
+            String(payment.payment_method_id).toLowerCase() !== "pix");
+        const paidInstallments = Math.max(
+          1,
+          Number(payment?.installments || existingOrder?.cardInstallments || 1)
+        );
 
         const nextAudit = [
           ...currentAudit,
           {
             at: nowIso,
             actorEmail: "webhook@mercadopago.com",
-            actorName: "Baixa Automática PIX (Mercado Pago)",
-            action: "PAGAMENTO_PIX_AUTOMATICO",
-            summary: `Pagamento PIX #${paymentId} confirmado automaticamente (${paidAmount.toLocaleString(
-              "pt-BR",
-              { style: "currency", currency: "BRL" }
-            )}) → Status alterado para Pagamento Realizado.`,
+            actorName: isCardPayment
+              ? "Baixa Automática Cartão (Mercado Pago)"
+              : "Baixa Automática PIX (Mercado Pago)",
+            action: isCardPayment
+              ? "PAGAMENTO_CARTAO_AUTOMATICO"
+              : "PAGAMENTO_PIX_AUTOMATICO",
+            summary: isCardPayment
+              ? `Pagamento Cartão #${paymentId} (${paidInstallments}x • ${paidAmount.toLocaleString(
+                  "pt-BR",
+                  { style: "currency", currency: "BRL" }
+                )}) aprovado automaticamente → Status alterado para Pagamento Realizado.`
+              : `Pagamento PIX #${paymentId} confirmado automaticamente (${paidAmount.toLocaleString(
+                  "pt-BR",
+                  { style: "currency", currency: "BRL" }
+                )}) → Status alterado para Pagamento Realizado.`,
           },
         ];
 
         await updateOrderCrmInSupabase(orderId, {
           status: "CONFIRMADO",
           demandStatus: "PAGAMENTO_REALIZADO",
-          pixPaymentId: String(paymentId),
-          pixPaidAt: nowIso,
-          pixProvider: "MERCADOPAGO",
+          ...(isCardPayment
+            ? {
+                paymentMethod: "CREDIT_CARD",
+                cardPaymentId: String(paymentId),
+                cardPaidAt: nowIso,
+                cardInstallments: paidInstallments,
+                cardTotalWithFeeBrl: paidAmount,
+                cardProvider: "MERCADOPAGO",
+              }
+            : {
+                paymentMethod: "PIX",
+                pixPaymentId: String(paymentId),
+                pixPaidAt: nowIso,
+                pixProvider: "MERCADOPAGO",
+              }),
           lastUpdatedByEmail: "webhook@mercadopago.com",
           crmAuditLog: nextAudit,
         });
@@ -132,7 +162,9 @@ export async function POST(request: Request) {
           destinationCity:
             existingOrder?.destinationCity || existingOrder?.destination,
           amountBrl: paidAmount,
-          provider: "Mercado Pago PIX",
+          provider: isCardPayment
+            ? `Mercado Pago Cartão (${paidInstallments}x)`
+            : "Mercado Pago PIX",
         }).catch(() => {});
       }
     } else if (

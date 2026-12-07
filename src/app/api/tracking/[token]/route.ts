@@ -83,6 +83,8 @@ export async function GET(
       savingsAmount: Number(order.savingsAmount || 0),
       emissionDatetime: order.emissionDatetime || null,
       pixPaidAt: order.pixPaidAt || null,
+      cardPaidAt: order.cardPaidAt || null,
+      cardInstallments: order.cardInstallments || 1,
       createdAt: order.createdAt,
       updatedAt: order.updatedAt || order.createdAt,
       payment:
@@ -95,6 +97,11 @@ export async function GET(
               pixQrCodeBase64: order.pixQrCodeBase64 || null,
               pixExpiresAt: order.pixExpiresAt || null,
               pixProvider: order.pixProvider || "MANUAL",
+              cardCheckoutUrl: order.cardCheckoutUrl || "",
+              cardInstallments: order.cardInstallments || 6,
+              cardFeePercent: order.cardFeePercent || 0,
+              cardTotalWithFeeBrl: order.cardTotalWithFeeBrl || null,
+              cardProvider: order.cardProvider || "",
             }
           : null,
       supportWhatsapp: (

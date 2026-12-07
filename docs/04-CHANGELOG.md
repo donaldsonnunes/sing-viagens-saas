@@ -4,6 +4,21 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.2.0] — 2026-12-07
+### Adicionado (Link de Pagamento no Cartão de Crédito 1x–12x com Repasse Automático de Taxa & Baixa Automática)
+- **Migration & Motor Gross-up (`supabase/migrations/20261207141500_v4_2_credit_card_installments_and_fee_passthrough.sql`, `src/lib/cardInstallments.ts`, `src/lib/db.ts`)**:
+  - Novas colunas `card_checkout_url`, `card_payment_id`, `card_installments`, `card_fee_percent`, `card_total_with_fee_brl`, `card_provider` e `card_paid_at` em `public.orders`.
+  - Fórmula de repasse real (*gross-up*: `valorBruto = valorLiquido / (1 - taxa/100)`) para 1x a 12x garantindo **100% da margem líquida da Sing Viagens** com taxa editável pelo operador.
+- **Geração de Link Cartão Mercado Pago + Baixa Automática via Webhook (`src/lib/paymentGateway.ts`, `src/app/api/admin/demands/route.ts`, `src/app/api/payments/webhook/route.ts`)**:
+  - Nova ação `GENERATE_CARD_LINK` no CRM gerando link real do **Mercado Pago Checkout Pro** (restrito a cartão e limitado ao nº de parcelas acordado, com retorno direto para `/acompanhar/trk_...`) ou salvando link externo manual (Asaas/PagBank/InfinitePay).
+  - Webhook `/api/payments/webhook` atualizado para reconhecer aprovações de cartão, gravar `card_paid_at`, mudar automaticamente para **`PAGAMENTO_REALIZADO`**, registrar `PAGAMENTO_CARTAO_AUTOMATICO` na auditoria e alertar a equipe.
+- **UI no CRM e no Portal VIP do Cliente (`src/app/admin/crm/page.tsx`, `src/app/acompanhar/[token]/page.tsx`, `src/lib/travelDemandCrm.ts`)**:
+  - Bloco interativo de **Cartão Parcelado (1x–12x)** no drawer do CRM com cálculo ao vivo, cópia de link e envio no WhatsApp (além da inclusão automática na mensagem de cobrança PIX quando preenchido).
+  - Portal `/acompanhar/[token]` exibe opção **Pagar no Cartão Agora** + simulador transparente **1x a 12x** ao lado do PIX à vista.
+  - Cobertura ampliada para **26 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [4.1.3] — 2026-12-07
 ### Adicionado (Coluna "Pedido Cancelado" + Arrastar e Soltar Cards no Kanban do CRM)
 - **Coluna 6 — Pedido Cancelado (`src/lib/travelDemandCrm.ts`, `src/app/admin/crm/page.tsx`)**:
