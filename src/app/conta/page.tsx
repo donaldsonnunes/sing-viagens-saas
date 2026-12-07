@@ -89,6 +89,10 @@ export default function ContaPage() {
   const [phone, setPhone] = useState("");
   const [authError, setAuthError] = useState("");
   const [loadingAuth, setLoadingAuth] = useState(false);
+  const [oauthProviders, setOauthProviders] = useState<{
+    google: boolean;
+    apple: boolean;
+  }>({ google: false, apple: false });
 
   // Estado de Validação / Confirmação de E-mail no Cadastro
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<
@@ -415,6 +419,19 @@ export default function ContaPage() {
         return;
       }
     }
+
+    // 1A-extra. Descobre quais provedores OAuth estão realmente ativados no Supabase
+    fetch("/api/account?mode=oauth_providers", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data === "object") {
+          setOauthProviders({
+            google: Boolean(data.google),
+            apple: Boolean(data.apple),
+          });
+        }
+      })
+      .catch(() => {});
 
     // 1B. Verifica retorno de erro OAuth na URL (?error=... ou #error_description=...)
     if (typeof window !== "undefined") {
@@ -1388,37 +1405,49 @@ export default function ContaPage() {
                 )}
               </form>
 
-              <div className="relative flex py-1 items-center">
-                <div className="flex-grow border-t border-gray-200" />
-                <span className="flex-shrink mx-3 text-[11px] font-medium text-gray-400 uppercase">
-                  ou acesse com Google / Apple (opcional)
-                </span>
-                <div className="flex-grow border-t border-gray-200" />
-              </div>
+              {(oauthProviders.google || oauthProviders.apple) && (
+                <>
+                  <div className="relative flex py-1 items-center">
+                    <div className="flex-grow border-t border-gray-200" />
+                    <span className="flex-shrink mx-3 text-[11px] font-medium text-gray-400 uppercase">
+                      ou acesse com sua conta conectada
+                    </span>
+                    <div className="flex-grow border-t border-gray-200" />
+                  </div>
 
-              {/* Botões de Login Social OAuth 2.0 Oficial (Google / Apple) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleRealOAuthRedirect("google")}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-white border border-gray-300 hover:border-[#172C3B] hover:bg-gray-50 text-[#09090B] font-bold text-xs transition shadow-2xs"
-                >
-                  <GoogleLogoSvg />
-                  <span>Google (OAuth)</span>
-                </button>
+                  {/* Botões de Login Social OAuth 2.0 Oficial (exibidos apenas quando ativos no Supabase) */}
+                  <div
+                    className={`grid grid-cols-1 ${
+                      oauthProviders.google && oauthProviders.apple ? "sm:grid-cols-2" : ""
+                    } gap-2.5`}
+                  >
+                    {oauthProviders.google && (
+                      <button
+                        type="button"
+                        onClick={() => handleRealOAuthRedirect("google")}
+                        className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-white border border-gray-300 hover:border-[#172C3B] hover:bg-gray-50 text-[#09090B] font-bold text-xs transition shadow-2xs"
+                      >
+                        <GoogleLogoSvg />
+                        <span>Entrar com Google</span>
+                      </button>
+                    )}
 
-                <button
-                  type="button"
-                  onClick={() => handleRealOAuthRedirect("apple")}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#09090B] hover:bg-[#172C3B] text-white font-bold text-xs transition shadow-2xs"
-                >
-                  <AppleLogoSvg />
-                  <span>ID Apple (OAuth)</span>
-                </button>
-              </div>
-              <p className="text-[10px] text-center text-gray-400">
-                Autenticação OAuth 2.0 oficial — abre o seletor da conta realmente conectada no seu navegador.
-              </p>
+                    {oauthProviders.apple && (
+                      <button
+                        type="button"
+                        onClick={() => handleRealOAuthRedirect("apple")}
+                        className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#09090B] hover:bg-[#172C3B] text-white font-bold text-xs transition shadow-2xs"
+                      >
+                        <AppleLogoSvg />
+                        <span>Entrar com ID Apple</span>
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-center text-gray-400">
+                    Autenticação OAuth 2.0 oficial — abre o seletor da conta realmente conectada no seu navegador.
+                  </p>
+                </>
+              )}
             </div>
           )}
         </div>

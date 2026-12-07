@@ -4,6 +4,14 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.4.3] — 2026-12-07
+### Corrigido (Detecção Dinâmica de Provedores OAuth Ativos no Supabase)
+- **Endpoint `/api/account?mode=oauth_providers` + Ocultação Inteligente (`src/app/api/account/route.ts`, `src/app/conta/page.tsx`)**:
+  - O servidor consulta `/auth/v1/settings` no Supabase Auth para verificar se `google` e `apple` estão realmente habilitados antes de exibir os botões de login social em `/conta`.
+  - Evita que usuários vejam a página de erro JSON `{"code":400,"error_code":"validation_failed","msg":"Unsupported provider: provider is not enabled"}` enquanto os provedores OAuth não estiverem ativados no painel do Supabase — e faz os botões aparecerem automaticamente assim que forem ativados.
+
+---
+
 ## [4.4.2] — 2026-12-07
 ### Melhorado (UX de Logout ao Lado do Nome do Usuário & Limpeza do Cabeçalho em `/conta`)
 - **Botão `Sair` Integrado ao Lado do Nome do Usuário (`src/components/Navbar.tsx`, `src/app/conta/page.tsx`)**:

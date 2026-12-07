@@ -41,6 +41,28 @@ import {
 import { resolveEffectiveAdminAccess } from "@/lib/adminRbac";
 
 export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+
+  // Consulta pública leve para saber quais provedores OAuth estão realmente ativos no Supabase
+  if (searchParams.get("mode") === "oauth_providers") {
+    try {
+      const settingsRes = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+        headers: { apikey: SUPABASE_KEY },
+        next: { revalidate: 60 },
+      });
+      if (!settingsRes.ok) {
+        return NextResponse.json({ google: false, apple: false });
+      }
+      const settings = await settingsRes.json();
+      return NextResponse.json({
+        google: Boolean(settings?.external?.google),
+        apple: Boolean(settings?.external?.apple),
+      });
+    } catch {
+      return NextResponse.json({ google: false, apple: false });
+    }
+  }
+
   const session = getSessionFromRequest(request);
   if (!session) {
     return NextResponse.json(
@@ -55,7 +77,6 @@ export async function GET(request: Request) {
     );
   }
 
-  const { searchParams } = new URL(request.url);
   const requestedEmail = (searchParams.get("email") || "").trim().toLowerCase();
   const email =
     session.role === "ADMIN" && requestedEmail
