@@ -16,6 +16,10 @@ import {
 } from "@/lib/assistedQuotes";
 import type { FlightOfferResult } from "@/lib/flightEngine";
 import {
+  QuoteProposalImageModal,
+  type QuoteProposalCardInput,
+} from "@/components/QuoteProposalImageModal";
+import {
   ArrowLeft,
   ArrowRight,
   Calendar,
@@ -24,6 +28,7 @@ import {
   ClipboardCopy,
   ExternalLink,
   FileText,
+  Image as ImageIcon,
   KanbanSquare,
   MessageCircle,
   Pencil,
@@ -156,6 +161,8 @@ export default function AdminAssistedQuotesPage() {
     formattedMessage: string;
     whatsappDeepLink: string;
   } | null>(null);
+  const [proposalCardData, setProposalCardData] =
+    useState<QuoteProposalCardInput | null>(null);
 
   // Modal de Conversão para o CRM ("Seguir Fluxo")
   const [convertingQuote, setConvertingQuote] = useState<AssistedQuoteItem | null>(null);
@@ -2057,6 +2064,44 @@ export default function AdminAssistedQuotesPage() {
                             <div className="flex flex-wrap items-center gap-2">
                               <button
                                 type="button"
+                                onClick={() =>
+                                  setProposalCardData({
+                                    id: q.id,
+                                    customerName: q.customerName,
+                                    customerPhone: q.customerPhone,
+                                    consultantName:
+                                      q.originatedByAdminName ||
+                                      q.originatedByAdminEmail,
+                                    origin: q.origin,
+                                    destination: q.destination,
+                                    originCity: q.originCity,
+                                    destinationCity: q.destinationCity,
+                                    tripType: q.tripType,
+                                    departureDate: q.departureDate,
+                                    returnDate: q.returnDate,
+                                    airline: q.airline,
+                                    flightCode: q.flightCode,
+                                    outboundDepartureTime: q.outboundDepartureTime,
+                                    outboundArrivalTime: q.outboundArrivalTime,
+                                    returnAirline: q.returnAirline,
+                                    returnFlightCode: q.returnFlightCode,
+                                    returnDepartureTime: q.returnDepartureTime,
+                                    returnArrivalTime: q.returnArrivalTime,
+                                    passengersSummary: q.passengersSummary,
+                                    cabinClass: q.cabinClass,
+                                    singTotalPrice: q.singTotalPrice,
+                                    airlineDirectReferencePrice:
+                                      q.airlineDirectReferencePrice,
+                                    savingsAmount: q.savingsAmount,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#172C3B] hover:bg-[#0E1B24] text-[#BD9472] text-xs font-extrabold transition"
+                              >
+                                <ImageIcon className="w-3.5 h-3.5" />
+                                <span>Cartão PNG da Proposta</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleSendExistingWhatsApp(q)}
                                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition"
                               >
@@ -2346,6 +2391,12 @@ export default function AdminAssistedQuotesPage() {
             </div>
           </div>
         </div>
+      )}
+      {proposalCardData && (
+        <QuoteProposalImageModal
+          proposal={proposalCardData}
+          onClose={() => setProposalCardData(null)}
+        />
       )}
     </div>
   );

@@ -51,6 +51,9 @@ interface PublicTrackingData {
   outboundArrivalTime: string;
   returnDepartureTime: string;
   returnArrivalTime: string;
+  baggageSummary?: string;
+  outboundStopsLabel?: string;
+  returnStopsLabel?: string;
   passengersSummary: string;
   passengersCount: number;
   passengers: Array<{
@@ -341,6 +344,9 @@ export default function PublicClientTrackingPage() {
                           outboundArrivalTime: data.outboundArrivalTime,
                           returnDepartureTime: data.returnDepartureTime,
                           returnArrivalTime: data.returnArrivalTime,
+                          baggageSummary: data.baggageSummary,
+                          outboundStopsLabel: data.outboundStopsLabel,
+                          returnStopsLabel: data.returnStopsLabel,
                         })
                       }
                       className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl bg-[#BD9472] hover:bg-[#D4AF8E] text-[#0E1B24] text-xs font-extrabold transition shadow"

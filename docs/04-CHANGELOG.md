@@ -4,6 +4,22 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.1.0] — 2026-12-07
+### Adicionado (Onda 3 — Lembretes Automáticos de Check-in 48h/24h, Bilhete PNG Enriquecido & Cartão PNG de Cotação)
+- **Migration & Domínio de Check-in (`supabase/migrations/20261207114500_v4_1_checkin_reminders_and_ticket_enrichment.sql`, `src/lib/checkinReminders.ts`, `src/lib/db.ts`)**:
+  - Novas colunas `baggage_summary`, `outbound_stops_label`, `return_stops_label`, `checkin_reminder_sent_at` e `return_checkin_reminder_sent_at` em `public.orders`.
+  - Motor `findUpcomingCheckinCandidates` identifica automaticamente voos de **Ida e Volta** em `PAGAMENTO_REALIZADO` / `PEDIDO_FINALIZADO` nas próximas 72h (classificando urgência `≤ 24h` e janela `48h`) e monta mensagem VIP com link oficial de check-in da Cia Aérea (`LATAM`, `GOL`, `AZUL`, `TAP`, `IBERIA`, `AMERICAN`, `AIR FRANCE`), horário, bagagem, conexão e localizador.
+- **Fila de Check-in 1-Clique no CRM & Suporte a Cron (`src/app/api/admin/checkin-reminders/route.ts`, `src/app/admin/crm/page.tsx`)**:
+  - Barra interativa **Fila de Check-in VIP (Próximas 72h)** no topo do `/admin/crm` com botão 1-clique por passageiro e selo `Enviado ✓` + registro no `crm_audit_log`.
+  - Suporte nativo a automação agendada (`GET /api/admin/checkin-reminders?cron=1` autenticado via `Bearer $CRON_SECRET`).
+- **Bilhete Visual PNG Enriquecido (`src/components/TicketShareImageModal.tsx`, `src/app/acompanhar/[token]/page.tsx`, `src/app/checkout/page.tsx`)**:
+  - O Cartão de Embarque VIP em PNG agora exibe **Escalas/Conexões** em cada trecho (`Voo Direto` ou `1 conexão em ...`) e faixa dedicada de **Franquia de Bagagem Inclusa**, preenchidos automaticamente no `/checkout` e editáveis no `/admin/crm`.
+- **Gerador de Proposta Visual de Cotação em PNG (`src/components/QuoteProposalImageModal.tsx`, `src/app/admin/cotacoes/page.tsx`)**:
+  - Novo botão **"Cartão PNG da Proposta"** em cada cotação registrada no `/admin/cotacoes`, gerando imagem VIP (`1080px`) com Logo Sing Viagens, horários de Ida/Volta, comparativo **Preço Cia Aérea (riscado) × Valor Sing Viagens** e destaque verde **"VOCÊ ECONOMIZA R$ X,XX (Y% OFF)"**, pronto para compartilhar no WhatsApp ou colar (`Ctrl+V`) no WhatsApp Web.
+  - Cobertura ampliada para **25 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [4.0.0] — 2026-12-07
 ### Adicionado (Onda 2 — PIX Dinâmico com Baixa Automática & Portal VIP de Acompanhamento sem Login)
 - **Migration PIX Dinâmico & Tracking Token (`supabase/migrations/20261207111500_v4_0_dynamic_pix_and_client_tracking.sql`, `src/lib/db.ts`)**:

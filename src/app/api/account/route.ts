@@ -962,6 +962,18 @@ export async function POST(request: Request) {
           String(body.returnFlightCode || "").trim() ||
           verifiedReturnOffer?.flightNumber ||
           "",
+        baggageSummary:
+          String(body.baggageSummary || "").trim() ||
+          verifiedOffer?.baggageIncluded ||
+          "Mala de mão 10kg + item pessoal",
+        outboundStopsLabel:
+          String(body.outboundStopsLabel || "").trim() ||
+          verifiedOffer?.stopsDescription ||
+          "",
+        returnStopsLabel:
+          String(body.returnStopsLabel || "").trim() ||
+          verifiedReturnOffer?.stopsDescription ||
+          "",
         passengersSummary: body.passengersSummary || "1 Adulto",
         passengersCount: Math.max(
           1,

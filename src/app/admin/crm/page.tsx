@@ -42,6 +42,7 @@ import {
   TicketShareImageModal,
   type TicketCardRenderInput,
 } from "@/components/TicketShareImageModal";
+import type { CheckinReminderCandidate } from "@/lib/checkinReminders";
 
 interface CrmAuditEntry {
   at: string;
@@ -130,6 +131,9 @@ interface DemandRecord {
   pixExpiresAt?: string | null;
   pixPaidAt?: string | null;
   pixProvider?: string;
+  baggageSummary?: string;
+  outboundStopsLabel?: string;
+  returnStopsLabel?: string;
   crmNotes?: string;
   whatsappPaymentSentAt?: string | null;
   createdAt: string;
@@ -153,6 +157,12 @@ function toDatetimeLocalValue(iso?: string | null): string {
 export default function AdminCrmPage() {
   const [demands, setDemands] = useState<DemandRecord[]>([]);
   const [suppliers, setSuppliers] = useState<MilesSupplierOption[]>([]);
+  const [checkinReminders, setCheckinReminders] = useState<
+    CheckinReminderCandidate[]
+  >([]);
+  const [sendingReminderKey, setSendingReminderKey] = useState<string | null>(
+    null
+  );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState("");
@@ -176,6 +186,11 @@ export default function AdminCrmPage() {
   const [formOutArrTime, setFormOutArrTime] = useState("");
   const [formRetDepTime, setFormRetDepTime] = useState("");
   const [formRetArrTime, setFormRetArrTime] = useState("");
+  const [formBaggageSummary, setFormBaggageSummary] = useState(
+    "Mala de mão 10kg + item pessoal"
+  );
+  const [formOutStopsLabel, setFormOutStopsLabel] = useState("");
+  const [formRetStopsLabel, setFormRetStopsLabel] = useState("");
   const [formTotalMiles, setFormTotalMiles] = useState("");
   const [formMilesPurchaseAmount, setFormMilesPurchaseAmount] = useState("");
   const [formSellerId, setFormSellerId] = useState("");
@@ -215,7 +230,12 @@ export default function AdminCrmPage() {
     setLoading(true);
     setAuthError("");
     try {
-      const res = await fetch("/api/admin/demands", { cache: "no-store" });
+      const [res, remRes] = await Promise.all([
+        fetch("/api/admin/demands", { cache: "no-store" }),
+        fetch("/api/admin/checkin-reminders?hours=72", { cache: "no-store" }).catch(
+          () => null
+        ),
+      ]);
       if (res.status === 401 || res.status === 403) {
         setAuthError(
           "Acesso restrito a administradores. Faça login em /conta com sua conta Admin."
@@ -231,6 +251,12 @@ export default function AdminCrmPage() {
       }
       if (data.defaults) {
         setDefaults((prev) => ({ ...prev, ...data.defaults }));
+      }
+      if (remRes && remRes.ok) {
+        const remData = await remRes.json().catch(() => null);
+        if (Array.isArray(remData?.reminders)) {
+          setCheckinReminders(remData.reminders);
+        }
       }
     } catch {
       setAuthError("Erro de conexão ao carregar demandas do CRM.");
@@ -272,6 +298,9 @@ export default function AdminCrmPage() {
     setFormOutArrTime(d.outboundArrivalTime || "");
     setFormRetDepTime(d.returnDepartureTime || "");
     setFormRetArrTime(d.returnArrivalTime || "");
+    setFormBaggageSummary(d.baggageSummary || "Mala de mão 10kg + item pessoal");
+    setFormOutStopsLabel(d.outboundStopsLabel || "");
+    setFormRetStopsLabel(d.returnStopsLabel || "");
     setFormTotalMiles(String(d.totalMilesRequired ?? 0));
     setFormMilesPurchaseAmount(
       String(d.milesPurchaseAmountBrl ?? d.milesCostTotal ?? "")
@@ -359,6 +388,9 @@ export default function AdminCrmPage() {
           outboundArrivalTime: formOutArrTime.trim(),
           returnDepartureTime: formRetDepTime.trim(),
           returnArrivalTime: formRetArrTime.trim(),
+          baggageSummary: formBaggageSummary.trim(),
+          outboundStopsLabel: formOutStopsLabel.trim(),
+          returnStopsLabel: formRetStopsLabel.trim(),
           totalMilesRequired: formTotalMiles !== "" ? Number(formTotalMiles) : undefined,
           milesPurchaseAmountBrl:
             formMilesPurchaseAmount !== ""
@@ -457,6 +489,38 @@ export default function AdminCrmPage() {
       setErrorMsg("Erro de rede ao gerar PIX Dinâmico.");
     } finally {
       setGeneratingPix(false);
+    }
+  };
+
+  const handleSendCheckinReminder = async (
+    orderId: string,
+    leg: "OUTBOUND" | "RETURN",
+    passengerIndex: number
+  ) => {
+    const k = `${orderId}-${leg}-${passengerIndex}`;
+    setSendingReminderKey(k);
+    try {
+      const res = await fetch("/api/admin/checkin-reminders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId, leg, passengerIndex }),
+      });
+      const data = await res.json();
+      if (res.ok && data.whatsappDispatch) {
+        if (
+          !data.whatsappDispatch.whatsappSent &&
+          data.whatsappDispatch.whatsappDeepLink
+        ) {
+          window.open(
+            data.whatsappDispatch.whatsappDeepLink,
+            "_blank",
+            "noopener,noreferrer"
+          );
+        }
+        loadDemands();
+      }
+    } finally {
+      setSendingReminderKey(null);
     }
   };
 
@@ -704,6 +768,87 @@ export default function AdminCrmPage() {
                 >
                   Filtrar Pendentes
                 </button>
+              </div>
+            )}
+
+            {/* Fila de Lembretes de Check-in (Voos nas próximas 72h — 48h/24h) */}
+            {checkinReminders.length > 0 && (
+              <div className="rounded-2xl bg-sky-50 border border-sky-200 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs">
+                    <Plane className="w-4 h-4 text-sky-700" />
+                    <span className="font-extrabold text-sky-950">
+                      Fila de Check-in VIP (Próximas 72h): {checkinReminders.length}{" "}
+                      voo(s) confirmado(s)
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-sky-800">
+                    Envie o lembrete com link de check-in, horário e localizador em 1 clique
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {checkinReminders.slice(0, 6).map((rem) => (
+                    <div
+                      key={`${rem.orderId}-${rem.leg}`}
+                      className={`rounded-xl border p-3 bg-white space-y-2 text-xs ${
+                        rem.urgency === "URGENT_24H" && !rem.alreadySentAt
+                          ? "border-orange-400 ring-1 ring-orange-200"
+                          : "border-sky-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-mono font-extrabold text-[#172C3B]">
+                          {rem.origin} → {rem.destination} • PNR {rem.pnr}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            rem.alreadySentAt
+                              ? "bg-emerald-100 text-emerald-800"
+                              : rem.urgency === "URGENT_24H"
+                              ? "bg-orange-500 text-white"
+                              : "bg-sky-100 text-sky-900"
+                          }`}
+                        >
+                          {rem.alreadySentAt
+                            ? "Enviado ✓"
+                            : `em ~${rem.hoursUntilFlight}h`}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-gray-600">
+                        <strong>{rem.legLabel}</strong> • {rem.flightDate}
+                        {rem.departureTime ? ` (${rem.departureTime})` : ""} •{" "}
+                        {rem.airline}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {rem.passengers.map((pax, pIdx) => {
+                          const rk = `${rem.orderId}-${rem.leg}-${pIdx}`;
+                          return (
+                            <button
+                              key={rk}
+                              type="button"
+                              disabled={sendingReminderKey === rk}
+                              onClick={() =>
+                                handleSendCheckinReminder(
+                                  rem.orderId,
+                                  rem.leg,
+                                  pIdx
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition disabled:opacity-60"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              <span>
+                                {sendingReminderKey === rk
+                                  ? "Enviando..."
+                                  : `Check-in: ${pax.fullName.split(" ")[0]}`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -1393,6 +1538,12 @@ export default function AdminCrmPage() {
                                       formRetDepTime || selectedDemand.returnDepartureTime,
                                     returnArrivalTime:
                                       formRetArrTime || selectedDemand.returnArrivalTime,
+                                    baggageSummary:
+                                      formBaggageSummary || selectedDemand.baggageSummary,
+                                    outboundStopsLabel:
+                                      formOutStopsLabel || selectedDemand.outboundStopsLabel,
+                                    returnStopsLabel:
+                                      formRetStopsLabel || selectedDemand.returnStopsLabel,
                                   })
                                 }
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#172C3B] hover:bg-[#0E1B24] text-[#BD9472] text-[10px] font-extrabold transition"
@@ -1541,6 +1692,46 @@ export default function AdminCrmPage() {
                       </div>
                     </div>
                   )}
+
+                  {/* Bagagem Inclusa e Escalas / Conexões (aparecem no Cartão PNG e Check-in) */}
+                  <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Franquia de Bagagem (PNG)
+                      </label>
+                      <input
+                        type="text"
+                        value={formBaggageSummary}
+                        onChange={(e) => setFormBaggageSummary(e.target.value)}
+                        placeholder="Mala de mão 10kg + item pessoal"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Escalas / Conexão Ida
+                      </label>
+                      <input
+                        type="text"
+                        value={formOutStopsLabel}
+                        onChange={(e) => setFormOutStopsLabel(e.target.value)}
+                        placeholder="Ex.: Voo Direto ou 1 conexão GRU"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Escalas / Conexão Volta
+                      </label>
+                      <input
+                        type="text"
+                        value={formRetStopsLabel}
+                        onChange={(e) => setFormRetStopsLabel(e.target.value)}
+                        placeholder="Ex.: Voo Direto ou 1 conexão BSB"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                  </div>
 
                   <div>
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
@@ -1897,6 +2088,12 @@ export default function AdminCrmPage() {
                           formRetDepTime || selectedDemand.returnDepartureTime,
                         returnArrivalTime:
                           formRetArrTime || selectedDemand.returnArrivalTime,
+                        baggageSummary:
+                          formBaggageSummary || selectedDemand.baggageSummary,
+                        outboundStopsLabel:
+                          formOutStopsLabel || selectedDemand.outboundStopsLabel,
+                        returnStopsLabel:
+                          formRetStopsLabel || selectedDemand.returnStopsLabel,
                       })
                     }
                     className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0E1B24] hover:bg-[#172C3B] text-[#BD9472] border border-[#BD9472]/50 font-extrabold text-xs transition shadow"

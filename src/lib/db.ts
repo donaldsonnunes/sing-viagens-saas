@@ -153,6 +153,11 @@ export interface PurchaseOrderItem {
   pixExpiresAt?: string | null;
   pixPaidAt?: string | null;
   pixProvider?: string;
+  baggageSummary?: string;
+  outboundStopsLabel?: string;
+  returnStopsLabel?: string;
+  checkinReminderSentAt?: string | null;
+  returnCheckinReminderSentAt?: string | null;
   crmNotes?: string;
   whatsappPaymentSentAt?: string | null;
   updatedAt?: string;
@@ -609,6 +614,11 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
               pixExpiresAt: o.pix_expires_at || null,
               pixPaidAt: o.pix_paid_at || null,
               pixProvider: o.pix_provider || "",
+              baggageSummary: o.baggage_summary || "Mala de mão 10kg + item pessoal",
+              outboundStopsLabel: o.outbound_stops_label || "",
+              returnStopsLabel: o.return_stops_label || "",
+              checkinReminderSentAt: o.checkin_reminder_sent_at || null,
+              returnCheckinReminderSentAt: o.return_checkin_reminder_sent_at || null,
               crmNotes: o.crm_notes || "",
               whatsappPaymentSentAt: o.whatsapp_payment_sent_at || null,
               updatedAt: o.updated_at || o.created_at,
@@ -808,6 +818,11 @@ export async function insertOrderToSupabase(order: PurchaseOrderItem): Promise<v
         pix_expires_at: order.pixExpiresAt || null,
         pix_paid_at: order.pixPaidAt || null,
         pix_provider: order.pixProvider || "",
+        baggage_summary: order.baggageSummary || "Mala de mão 10kg + item pessoal",
+        outbound_stops_label: order.outboundStopsLabel || "",
+        return_stops_label: order.returnStopsLabel || "",
+        checkin_reminder_sent_at: order.checkinReminderSentAt || null,
+        return_checkin_reminder_sent_at: order.returnCheckinReminderSentAt || null,
         crm_notes: order.crmNotes || "",
         whatsapp_payment_sent_at: order.whatsappPaymentSentAt || null,
         updated_at: order.updatedAt || order.createdAt,
@@ -857,6 +872,11 @@ export async function updateOrderCrmInSupabase(
     pixExpiresAt?: string | null;
     pixPaidAt?: string | null;
     pixProvider?: string;
+    baggageSummary?: string;
+    outboundStopsLabel?: string;
+    returnStopsLabel?: string;
+    checkinReminderSentAt?: string | null;
+    returnCheckinReminderSentAt?: string | null;
     crmNotes?: string;
     whatsappPaymentSentAt?: string | null;
   }
@@ -931,6 +951,16 @@ export async function updateOrderCrmInSupabase(
       payload.pix_paid_at = patch.pixPaidAt;
     if (patch.pixProvider !== undefined)
       payload.pix_provider = patch.pixProvider;
+    if (patch.baggageSummary !== undefined)
+      payload.baggage_summary = patch.baggageSummary;
+    if (patch.outboundStopsLabel !== undefined)
+      payload.outbound_stops_label = patch.outboundStopsLabel;
+    if (patch.returnStopsLabel !== undefined)
+      payload.return_stops_label = patch.returnStopsLabel;
+    if (patch.checkinReminderSentAt !== undefined)
+      payload.checkin_reminder_sent_at = patch.checkinReminderSentAt;
+    if (patch.returnCheckinReminderSentAt !== undefined)
+      payload.return_checkin_reminder_sent_at = patch.returnCheckinReminderSentAt;
     if (patch.crmNotes !== undefined) payload.crm_notes = patch.crmNotes;
     if (patch.whatsappPaymentSentAt !== undefined)
       payload.whatsapp_payment_sent_at = patch.whatsappPaymentSentAt;
@@ -1037,6 +1067,9 @@ export async function fetchOrderByTrackingTokenFromSupabase(
       pixExpiresAt: o.pix_expires_at || null,
       pixPaidAt: o.pix_paid_at || null,
       pixProvider: o.pix_provider || "",
+      baggageSummary: o.baggage_summary || "Mala de mão 10kg + item pessoal",
+      outboundStopsLabel: o.outbound_stops_label || "",
+      returnStopsLabel: o.return_stops_label || "",
       updatedAt: o.updated_at || o.created_at,
       createdAt: o.created_at,
     };

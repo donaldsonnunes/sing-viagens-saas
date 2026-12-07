@@ -56,6 +56,11 @@ import {
 } from "@/lib/assistedQuotes";
 import { computePixCrc16, generateBacenPixPayload } from "@/lib/pixEmv";
 import {
+  buildCheckinReminderWhatsAppMessage,
+  findUpcomingCheckinCandidates,
+  getAirlineCheckinUrl,
+} from "@/lib/checkinReminders";
+import {
   applyLcmUpdatesToPricingConfig,
   parseLcmBulletinText,
 } from "@/lib/lcmMilesParser";
@@ -1305,4 +1310,91 @@ test("Onda 2 (v4.0): gerador PIX BACEN EMV (CRC-16/CCITT) e link VIP /acompanhar
     )
   );
   assert.ok(wa.formattedMessage.includes(brcode));
+});
+
+test("Onda 3 (v4.1): lembretes automáticos de check-in (48h/24h), URLs de check-in por Cia e mensagem WhatsApp VIP", () => {
+  assert.ok(getAirlineCheckinUrl("LATAM Airlines").includes("latamairlines"));
+  assert.ok(getAirlineCheckinUrl("GOL Smiles").includes("voegol"));
+  assert.ok(getAirlineCheckinUrl("Ibéria").includes("iberia"));
+
+  const nowMs = new Date("2026-12-10T10:00:00-03:00").getTime();
+  const candidates = findUpcomingCheckinCandidates(
+    [
+      {
+        id: "DEM-URGENT",
+        pnr: "LAT99X",
+        demandStatus: "PEDIDO_FINALIZADO",
+        customerName: "Carlos Silva",
+        customerPhone: "11988887777",
+        airline: "LATAM Airlines",
+        flightCode: "LA3410",
+        origin: "GRU",
+        destination: "REC",
+        departureDate: "2026-12-11",
+        outboundDepartureTime: "08:00",
+        outboundArrivalTime: "11:15",
+        baggageSummary: "1 Mala despachada 23kg + mão 10kg",
+        outboundStopsLabel: "Voo Direto",
+        trackingToken: "trk_1234567890abcdef",
+      },
+      {
+        id: "DEM-PENDING-SKIP",
+        pnr: "GOL11Z",
+        demandStatus: "PENDENTE_PAGAMENTO",
+        customerName: "Não deve aparecer",
+        customerPhone: "11977776666",
+        airline: "GOL",
+        flightCode: "G31200",
+        origin: "GRU",
+        destination: "GIG",
+        departureDate: "2026-12-11",
+        outboundDepartureTime: "09:00",
+      },
+      {
+        id: "DEM-FAR-SKIP",
+        pnr: "AZU22K",
+        demandStatus: "PEDIDO_FINALIZADO",
+        customerName: "Voo distante",
+        customerPhone: "11966665555",
+        airline: "Azul",
+        flightCode: "AD4010",
+        origin: "VCP",
+        destination: "SSA",
+        departureDate: "2026-12-25",
+        outboundDepartureTime: "14:00",
+      },
+    ],
+    nowMs,
+    72
+  );
+
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].orderId, "DEM-URGENT");
+  assert.equal(candidates[0].urgency, "URGENT_24H");
+  assert.equal(candidates[0].hoursUntilFlight, 22);
+
+  const msg = buildCheckinReminderWhatsAppMessage({
+    passengerName: "Carlos Silva",
+    passengerPhone: "11988887777",
+    pnr: "LAT99X",
+    legLabel: "Voo de Ida",
+    airline: "LATAM Airlines",
+    flightCode: "LA3410",
+    originCity: "São Paulo (GRU)",
+    destinationCity: "Recife (REC)",
+    flightDate: "2026-12-11",
+    departureTime: "08:00",
+    arrivalTime: "11:15",
+    baggageSummary: "1 Mala despachada 23kg + mão 10kg",
+    stopsLabel: "Voo Direto",
+    hoursUntilFlight: 22,
+    trackingUrl: "https://www.singviagens.com.br/acompanhar/trk_1234567890abcdef",
+  });
+
+  assert.equal(msg.targetPhone, "5511988887777");
+  assert.ok(msg.formattedMessage.includes("LAT99X"));
+  assert.ok(msg.formattedMessage.includes("08:00 → 11:15"));
+  assert.ok(msg.formattedMessage.includes("1 Mala despachada 23kg"));
+  assert.ok(msg.formattedMessage.includes("latamairlines.com"));
+  assert.ok(msg.pnrOnlyDeepLink.endsWith("text=LAT99X"));
 });

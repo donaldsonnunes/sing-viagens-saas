@@ -31,6 +31,9 @@ export interface TicketCardRenderInput {
   outboundArrivalTime?: string;
   returnDepartureTime?: string;
   returnArrivalTime?: string;
+  baggageSummary?: string;
+  outboundStopsLabel?: string;
+  returnStopsLabel?: string;
 }
 
 const SING_LOGO_SVG = `<svg viewBox="0 0 128 128" width="128" height="128" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -107,7 +110,8 @@ async function renderTicketCardToBlob(
   const width = 1080;
   const paxShown = data.passengerNames.slice(0, 6);
   const extraPaxHeight = Math.max(0, paxShown.length - 1) * 42;
-  const height = (hasReturn ? 1320 : 1030) + extraPaxHeight;
+  const baggageBarHeight = 86;
+  const height = (hasReturn ? 1320 : 1030) + extraPaxHeight + baggageBarHeight;
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -241,7 +245,8 @@ async function renderTicketCardToBlob(
     airlineName: string,
     flightNum: string,
     depTime?: string,
-    arrTime?: string
+    arrTime?: string,
+    stopsLabel?: string
   ) => {
     const legH = 260;
     drawRoundedRect(ctx, cardX + 44, topY, cardW - 88, legH, 26);
@@ -279,6 +284,12 @@ async function renderTicketCardToBlob(
     ctx.font = "800 32px 'Segoe UI', Arial, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("✈", width / 2, topY + 106);
+
+    if (stopsLabel) {
+      ctx.fillStyle = "#0F766E";
+      ctx.font = "700 18px 'Segoe UI', Arial, sans-serif";
+      ctx.fillText(stopsLabel.slice(0, 30), width / 2, topY + 140);
+    }
 
     // Destino IATA + Cidade
     ctx.textAlign = "right";
@@ -342,7 +353,8 @@ async function renderTicketCardToBlob(
     data.airline,
     outFlight,
     data.outboundDepartureTime,
-    data.outboundArrivalTime
+    data.outboundArrivalTime,
+    data.outboundStopsLabel
   );
 
   if (hasReturn && data.returnDate) {
@@ -358,9 +370,29 @@ async function renderTicketCardToBlob(
       data.returnAirline || data.airline,
       retFlight,
       data.returnDepartureTime,
-      data.returnArrivalTime
+      data.returnArrivalTime,
+      data.returnStopsLabel
     );
   }
+
+  // Faixa de Franquia de Bagagem Inclusa
+  y += 24;
+  drawRoundedRect(ctx, cardX + 44, y, cardW - 88, 66, 18);
+  ctx.fillStyle = "#F0FDF4";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#86EFAC";
+  ctx.stroke();
+
+  ctx.fillStyle = "#166534";
+  ctx.font = "800 20px 'Segoe UI', Arial, sans-serif";
+  ctx.fillText(
+    `🧳 BAGAGEM: ${(
+      data.baggageSummary || "Mala de mão 10kg + item pessoal"
+    ).slice(0, 62)}`,
+    cardX + 74,
+    y + 41
+  );
 
   // Rodapé elegante
   const footerY = cardY + cardH - 96;

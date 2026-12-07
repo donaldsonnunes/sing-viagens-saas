@@ -682,6 +682,10 @@ export default function CheckoutPage() {
           selectedData?.returnOffer?.flightNumber ||
           selectedData?.returnOffer?.returnFlightNumber ||
           "",
+        baggageSummary:
+          offer?.baggageIncluded || "Mala de mão 10kg + item pessoal",
+        outboundStopsLabel: offer?.stopsDescription || "",
+        returnStopsLabel: selectedData?.returnOffer?.stopsDescription || "",
         passengersCount: normalizedPassengers.length,
         totalMilesRequired:
           Math.round(

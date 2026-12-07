@@ -390,6 +390,18 @@ export async function POST(request: Request) {
       body?.returnFlightCode !== undefined
         ? String(body.returnFlightCode).trim()
         : order.returnFlightCode || "";
+    const baggageSummary =
+      body?.baggageSummary !== undefined
+        ? String(body.baggageSummary).trim()
+        : order.baggageSummary || "Mala de mão 10kg + item pessoal";
+    const outboundStopsLabel =
+      body?.outboundStopsLabel !== undefined
+        ? String(body.outboundStopsLabel).trim()
+        : order.outboundStopsLabel || "";
+    const returnStopsLabel =
+      body?.returnStopsLabel !== undefined
+        ? String(body.returnStopsLabel).trim()
+        : order.returnStopsLabel || "";
     const totalMilesRequired =
       body?.totalMilesRequired !== undefined && body?.totalMilesRequired !== ""
         ? Math.max(0, Math.round(Number(body.totalMilesRequired) || 0))
@@ -569,6 +581,9 @@ export async function POST(request: Request) {
       returnArrivalTime,
       returnAirline,
       returnFlightCode,
+      baggageSummary,
+      outboundStopsLabel,
+      returnStopsLabel,
       totalMilesRequired,
       milesSellerId,
       milesSellerName,
@@ -613,6 +628,9 @@ export async function POST(request: Request) {
       returnArrivalTime,
       returnAirline,
       returnFlightCode,
+      baggageSummary,
+      outboundStopsLabel,
+      returnStopsLabel,
       totalMilesRequired,
       milesSellerId,
       milesSellerName,
