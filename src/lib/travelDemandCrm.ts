@@ -79,12 +79,12 @@ export const DEMAND_STATUS_META: Record<DemandStatus, DemandStatusMeta> = {
   },
   CANCELADO: {
     code: "CANCELADO",
-    label: "Cancelado",
+    label: "Pedido Cancelado",
     shortLabel: "Cancelado",
-    description: "Solicitação cancelada.",
+    description: "Pedido cancelado.",
     legacyOrderStatus: "CANCELADO",
     badgeClass: "bg-red-50 text-red-700 border-red-200",
-    headerBgClass: "bg-red-50/70 border-red-200",
+    headerBgClass: "bg-red-50/80 border-red-200",
   },
 };
 

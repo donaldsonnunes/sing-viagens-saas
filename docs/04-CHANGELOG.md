@@ -4,6 +4,15 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.1.3] — 2026-12-07
+### Adicionado (Coluna "Pedido Cancelado" + Arrastar e Soltar Cards no Kanban do CRM)
+- **Coluna 6 — Pedido Cancelado (`src/lib/travelDemandCrm.ts`, `src/app/admin/crm/page.tsx`)**:
+  - Kanban expandido para exibir todas as 6 colunas (`Solicitação Pendente`, `Solicitação em Andamento`, `Pendente Pagamento`, `Pagamento Realizado`, `Pedido Finalizado` e **`Pedido Cancelado`**), além dos atalhos **Cancelar Pedido** / **Reativar → Solicitação Pendente** no drawer.
+- **Drag-and-Drop entre Status no Kanban (`src/app/admin/crm/page.tsx`)**:
+  - Cards arrastáveis entre qualquer coluna com feedback visual de zona de destino, confirmação de segurança ao soltar em **Pedido Cancelado**, atualização otimista instantânea com rollback em caso de erro, persistência no Supabase e registro automático no `crm_audit_log`.
+
+---
+
 ## [4.1.2] — 2026-12-07
 ### Melhorado (Submenu Lateral Esquerdo no Painel Admin `/admin`)
 - **Navegação Lateral Fixa no `/admin` (`src/app/admin/page.tsx`, `src/components/AdminV3ModulesPanel.tsx`)**:

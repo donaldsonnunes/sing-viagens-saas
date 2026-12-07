@@ -19,6 +19,7 @@ import {
   ClipboardCopy,
   Clock,
   ExternalLink,
+  GripVertical,
   History,
   Image as ImageIcon,
   KanbanSquare,
@@ -36,6 +37,7 @@ import {
   UserCheck,
   Users,
   X,
+  XCircle,
 } from "lucide-react";
 
 import {
@@ -207,6 +209,9 @@ export default function AdminCrmPage() {
 
   const [saving, setSaving] = useState(false);
   const [generatingPix, setGeneratingPix] = useState(false);
+  const [draggedDemandId, setDraggedDemandId] = useState<string | null>(null);
+  const [dragOverStatus, setDragOverStatus] = useState<DemandStatus | null>(null);
+  const [boardToast, setBoardToast] = useState<string>("");
   const [feedbackMsg, setFeedbackMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -447,6 +452,80 @@ export default function AdminCrmPage() {
     }
   };
 
+  const handleDropCardOnStatus = async (targetStatus: DemandStatus) => {
+    const movingId = draggedDemandId;
+    setDraggedDemandId(null);
+    setDragOverStatus(null);
+    if (!movingId) return;
+
+    const card = demands.find((d) => d.id === movingId);
+    if (!card || card.demandStatus === targetStatus) return;
+
+    if (
+      targetStatus === "CANCELADO" &&
+      !window.confirm(
+        `Deseja realmente mover a demanda ${card.id} (${card.customerName}) para Pedido Cancelado?`
+      )
+    ) {
+      return;
+    }
+
+    const previousStatus = card.demandStatus;
+    // Atualização otimista imediata no Kanban
+    setDemands((prev) =>
+      prev.map((item) =>
+        item.id === movingId ? { ...item, demandStatus: targetStatus } : item
+      )
+    );
+    if (selectedId === movingId) {
+      setFormStatus(targetStatus);
+    }
+
+    try {
+      const res = await fetch("/api/admin/demands", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "UPDATE_DEMAND",
+          orderId: movingId,
+          demandStatus: targetStatus,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        // Rollback em caso de erro
+        setDemands((prev) =>
+          prev.map((item) =>
+            item.id === movingId ? { ...item, demandStatus: previousStatus } : item
+          )
+        );
+        setBoardToast(data.error || "Não foi possível mover a demanda.");
+        return;
+      }
+      if (data.demand) {
+        setDemands((prev) =>
+          prev.map((item) => (item.id === data.demand.id ? data.demand : item))
+        );
+      }
+      const noPnrHint =
+        targetStatus === "PENDENTE_PAGAMENTO" &&
+        (!card.pnr || card.pnr === "AGUARDANDO")
+          ? " — abra o card para preencher o PNR e gerar cobrança PIX no WhatsApp."
+          : "";
+      setBoardToast(
+        `${card.id} movido para "${DEMAND_STATUS_META[targetStatus].label}"${noPnrHint}`
+      );
+      setTimeout(() => setBoardToast(""), 5000);
+    } catch {
+      setDemands((prev) =>
+        prev.map((item) =>
+          item.id === movingId ? { ...item, demandStatus: previousStatus } : item
+        )
+      );
+      setBoardToast("Erro de rede ao mover a demanda.");
+    }
+  };
+
   const handleGenerateDynamicPix = async () => {
     if (!selectedDemand) return;
     setGeneratingPix(true);
@@ -674,7 +753,7 @@ export default function AdminCrmPage() {
         </div>
       </section>
 
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {authError ? (
           <div className="rounded-2xl bg-red-50 border border-red-200 p-6 text-center space-y-3">
             <div className="text-sm font-bold text-red-800">{authError}</div>
@@ -904,6 +983,19 @@ export default function AdminCrmPage() {
               </div>
             </div>
 
+            {boardToast && (
+              <div className="rounded-xl bg-[#0E1B24] text-white border border-[#BD9472]/50 px-4 py-3 text-xs font-bold flex items-center justify-between gap-2 shadow">
+                <span>{boardToast}</span>
+                <button
+                  type="button"
+                  onClick={() => setBoardToast("")}
+                  className="text-white/70 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
             {loading ? (
               <div className="rounded-2xl bg-white border border-gray-200 p-12 text-center text-sm text-gray-500">
                 Carregando demandas de viagens do Supabase...
@@ -919,140 +1011,226 @@ export default function AdminCrmPage() {
                 </p>
               </div>
             ) : viewMode === "KANBAN" ? (
-              /* VISÃO KANBAN (5 Colunas do Funil) */
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 items-start">
-                {ACTIVE_DEMAND_PIPELINE.map((colStatus, colIdx) => {
-                  const meta = DEMAND_STATUS_META[colStatus];
-                  const colItems = filteredDemands.filter(
-                    (d) => d.demandStatus === colStatus
-                  );
-                  return (
-                    <div
-                      key={colStatus}
-                      className="rounded-2xl bg-white border border-gray-200 overflow-hidden shadow-xs"
-                    >
+              /* VISÃO KANBAN (6 Colunas do Funil incluindo Pedido Cancelado + Arrastar e Soltar) */
+              <div className="space-y-2">
+                <div className="text-[11px] text-gray-500 flex items-center gap-1.5 px-1">
+                  <GripVertical className="w-3.5 h-3.5 text-[#BD9472]" />
+                  <span>
+                    Dica: <strong>arraste e solte</strong> qualquer card entre as 6 colunas (incluindo <strong>Pedido Cancelado</strong>) para mudar o status instantaneamente.
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 items-start">
+                  {ALL_DEMAND_STATUSES.map((colStatus, colIdx) => {
+                    const meta = DEMAND_STATUS_META[colStatus];
+                    const colItems = filteredDemands.filter(
+                      (d) => d.demandStatus === colStatus
+                    );
+                    const isDropTarget = dragOverStatus === colStatus;
+                    const isCancelCol = colStatus === "CANCELADO";
+                    return (
                       <div
-                        className={`px-4 py-3 border-b flex items-center justify-between ${meta.headerBgClass}`}
-                      >
-                        <div>
-                          <div className="text-[10px] font-mono uppercase font-bold text-gray-500">
-                            Etapa {colIdx + 1}
-                          </div>
-                          <div className="text-xs font-extrabold text-[#172C3B]">
-                            {meta.label}
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-full bg-white border border-gray-200 font-mono text-xs font-black text-[#172C3B]">
-                          {colItems.length}
-                        </span>
-                      </div>
-
-                      <div className="p-3 space-y-3 min-h-[180px] max-h-[72vh] overflow-y-auto">
-                        {colItems.length === 0 ? (
-                          <div className="p-4 rounded-xl border border-dashed border-gray-200 text-center text-[11px] text-gray-400">
-                            Sem demandas nesta etapa
-                          </div>
-                        ) : (
-                          colItems.map((d) => {
-                            const sla = computeDemandSlaStatus(
-                              d.createdAt,
-                              d.demandStatus,
-                              nowMs
+                        key={colStatus}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dragOverStatus !== colStatus) {
+                            setDragOverStatus(colStatus);
+                          }
+                        }}
+                        onDragLeave={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                            setDragOverStatus((cur) =>
+                              cur === colStatus ? null : cur
                             );
-                            const slaCardClasses =
-                              selectedId === d.id
-                                ? "border-[#BD9472] bg-[#FAF8F5] ring-2 ring-[#BD9472]/30"
-                                : sla.level === "CRITICAL"
-                                ? "border-red-400 border-l-4 bg-red-50/40 hover:border-red-500"
-                                : sla.level === "WARNING"
-                                ? "border-amber-400 border-l-4 bg-amber-50/40 hover:border-amber-500"
-                                : "border-gray-200 bg-white hover:border-[#BD9472]";
-                            return (
-                            <button
-                              key={d.id}
-                              type="button"
-                              onClick={() => openDemandDrawer(d)}
-                              className={`w-full text-left rounded-xl border p-3.5 space-y-2 transition hover:shadow-md ${slaCardClasses}`}
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          handleDropCardOnStatus(colStatus);
+                        }}
+                        className={`rounded-2xl bg-white border overflow-hidden shadow-xs transition ${
+                          isDropTarget
+                            ? isCancelCol
+                              ? "border-red-500 ring-2 ring-red-400/50 bg-red-50/30"
+                              : "border-[#BD9472] ring-2 ring-[#BD9472]/50 bg-[#FAF8F5]"
+                            : isCancelCol
+                            ? "border-red-200/80"
+                            : "border-gray-200"
+                        }`}
+                      >
+                        <div
+                          className={`px-3.5 py-3 border-b flex items-center justify-between ${meta.headerBgClass}`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-mono uppercase font-bold text-gray-500">
+                              {isCancelCol ? "Encerrado" : `Etapa ${colIdx + 1}`}
+                            </div>
+                            <div
+                              className={`text-xs font-extrabold truncate ${
+                                isCancelCol ? "text-red-800" : "text-[#172C3B]"
+                              }`}
                             >
-                              <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
-                                <span className="text-gray-400 truncate">{d.id}</span>
-                                <span
-                                  className={`px-1.5 py-0.5 rounded font-bold ${
-                                    d.pnr && d.pnr !== "AGUARDANDO"
-                                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                      : "bg-amber-50 text-amber-800 border border-amber-200"
+                              {meta.label}
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-gray-200 font-mono text-xs font-black text-[#172C3B] shrink-0">
+                            {colItems.length}
+                          </span>
+                        </div>
+
+                        <div className="p-2.5 space-y-2.5 min-h-[200px] max-h-[72vh] overflow-y-auto">
+                          {isDropTarget && (
+                            <div
+                              className={`p-2.5 rounded-xl border-2 border-dashed text-center text-[11px] font-extrabold ${
+                                isCancelCol
+                                  ? "border-red-400 bg-red-50 text-red-700"
+                                  : "border-[#BD9472] bg-[#FAF8F5] text-[#172C3B]"
+                              }`}
+                            >
+                              Soltar aqui → {meta.shortLabel}
+                            </div>
+                          )}
+                          {colItems.length === 0 ? (
+                            <div className="p-4 rounded-xl border border-dashed border-gray-200 text-center text-[11px] text-gray-400">
+                              {isCancelCol
+                                ? "Nenhum pedido cancelado"
+                                : "Sem demandas nesta etapa"}
+                            </div>
+                          ) : (
+                            colItems.map((d) => {
+                              const sla = computeDemandSlaStatus(
+                                d.createdAt,
+                                d.demandStatus,
+                                nowMs
+                              );
+                              const isDraggingThis = draggedDemandId === d.id;
+                              const slaCardClasses =
+                                selectedId === d.id
+                                  ? "border-[#BD9472] bg-[#FAF8F5] ring-2 ring-[#BD9472]/30"
+                                  : isCancelCol
+                                  ? "border-red-200 bg-red-50/25 hover:border-red-400 opacity-85"
+                                  : sla.level === "CRITICAL"
+                                  ? "border-red-400 border-l-4 bg-red-50/40 hover:border-red-500"
+                                  : sla.level === "WARNING"
+                                  ? "border-amber-400 border-l-4 bg-amber-50/40 hover:border-amber-500"
+                                  : "border-gray-200 bg-white hover:border-[#BD9472]";
+                              return (
+                                <div
+                                  key={d.id}
+                                  draggable
+                                  role="button"
+                                  tabIndex={0}
+                                  onDragStart={(e) => {
+                                    setDraggedDemandId(d.id);
+                                    e.dataTransfer.effectAllowed = "move";
+                                    e.dataTransfer.setData("text/plain", d.id);
+                                  }}
+                                  onDragEnd={() => {
+                                    setDraggedDemandId(null);
+                                    setDragOverStatus(null);
+                                  }}
+                                  onClick={() => openDemandDrawer(d)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      openDemandDrawer(d);
+                                    }
+                                  }}
+                                  className={`w-full text-left rounded-xl border p-3 space-y-1.5 transition hover:shadow-md cursor-grab active:cursor-grabbing select-none ${slaCardClasses} ${
+                                    isDraggingThis ? "opacity-40 scale-95" : ""
                                   }`}
                                 >
-                                  {d.pnr && d.pnr !== "AGUARDANDO"
-                                    ? `PNR: ${d.pnr}`
-                                    : "Sem PNR"}
-                                </span>
-                              </div>
-
-                              {sla.level !== "NONE" && (
-                                <div className="flex items-center justify-between gap-1">
-                                  <span
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                      sla.level === "CRITICAL"
-                                        ? "bg-red-600 text-white"
-                                        : sla.level === "WARNING"
-                                        ? "bg-amber-400 text-[#0E1B24]"
-                                        : "bg-gray-100 text-gray-600"
-                                    }`}
-                                  >
-                                    <Clock className="w-2.5 h-2.5" />
-                                    <span>{sla.label}</span>
-                                  </span>
-                                  {d.assignedOperatorEmail && (
-                                    <span className="text-[10px] text-gray-500 truncate max-w-[110px]">
-                                      Op: {d.assignedOperatorEmail.split("@")[0]}
+                                  <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
+                                    <span className="inline-flex items-center gap-1 text-gray-400 truncate">
+                                      <GripVertical className="w-3 h-3 text-gray-300 shrink-0" />
+                                      <span className="truncate">{d.id}</span>
                                     </span>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded font-bold shrink-0 ${
+                                        d.pnr && d.pnr !== "AGUARDANDO"
+                                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                          : "bg-amber-50 text-amber-800 border border-amber-200"
+                                      }`}
+                                    >
+                                      {d.pnr && d.pnr !== "AGUARDANDO"
+                                        ? d.pnr
+                                        : "Sem PNR"}
+                                    </span>
+                                  </div>
+
+                                  {sla.level !== "NONE" && (
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold ${
+                                          sla.level === "CRITICAL"
+                                            ? "bg-red-600 text-white"
+                                            : sla.level === "WARNING"
+                                            ? "bg-amber-400 text-[#0E1B24]"
+                                            : "bg-gray-100 text-gray-600"
+                                        }`}
+                                      >
+                                        <Clock className="w-2.5 h-2.5" />
+                                        <span>{sla.label}</span>
+                                      </span>
+                                      {d.assignedOperatorEmail && (
+                                        <span className="text-[9px] text-gray-500 truncate max-w-[90px]">
+                                          {d.assignedOperatorEmail.split("@")[0]}
+                                        </span>
+                                      )}
+                                    </div>
                                   )}
+
+                                  <div className="font-extrabold text-sm text-[#172C3B]">
+                                    {d.origin} → {d.destination}
+                                  </div>
+
+                                  <div className="text-[11px] font-bold text-orange-600 truncate">
+                                    {d.airline} • {d.flightCode}
+                                  </div>
+
+                                  <div className="text-[10px] text-gray-600 flex items-center gap-1">
+                                    <Calendar className="w-3 h-3 text-[#BD9472] shrink-0" />
+                                    <span className="truncate">
+                                      {d.departureDate}
+                                      {d.returnDate ? ` → ${d.returnDate}` : " (Ida)"}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center justify-between text-[10px] text-gray-600 pt-1 border-t border-gray-100">
+                                    <span className="inline-flex items-center gap-1 font-semibold">
+                                      <Users className="w-3 h-3 text-[#BD9472]" />
+                                      {d.passengersCount} pax
+                                    </span>
+                                    <span className="font-mono font-bold text-[#172C3B]">
+                                      {Number(d.totalMilesRequired || 0).toLocaleString(
+                                        "pt-BR"
+                                      )}{" "}
+                                      mi
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center justify-between pt-0.5">
+                                    <span className="text-[10px] text-gray-500 truncate max-w-[100px]">
+                                      {d.customerName}
+                                    </span>
+                                    <span
+                                      className={`text-xs font-black font-mono ${
+                                        isCancelCol
+                                          ? "text-red-600 line-through"
+                                          : "text-emerald-700"
+                                      }`}
+                                    >
+                                      {formatBRL(d.finalAmountBrl ?? d.singTotalPrice)}
+                                    </span>
+                                  </div>
                                 </div>
-                              )}
-
-                              <div className="font-extrabold text-sm text-[#172C3B]">
-                                {d.origin} → {d.destination}
-                              </div>
-
-                              <div className="text-[11px] font-bold text-orange-600">
-                                {d.airline} • {d.flightCode}
-                              </div>
-
-                              <div className="text-[11px] text-gray-600 flex items-center gap-1">
-                                <Calendar className="w-3 h-3 text-[#BD9472] shrink-0" />
-                                <span>
-                                  {d.departureDate}
-                                  {d.returnDate ? ` → ${d.returnDate}` : " (Só Ida)"}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center justify-between text-[11px] text-gray-600 pt-1 border-t border-gray-100">
-                                <span className="inline-flex items-center gap-1 font-semibold">
-                                  <Users className="w-3 h-3 text-[#BD9472]" />
-                                  {d.passengersCount} pax
-                                </span>
-                                <span className="font-mono font-bold text-[#172C3B]">
-                                  {Number(d.totalMilesRequired || 0).toLocaleString("pt-BR")} mi
-                                </span>
-                              </div>
-
-                              <div className="flex items-center justify-between pt-1">
-                                <span className="text-[11px] text-gray-500 truncate max-w-[120px]">
-                                  {d.customerName}
-                                </span>
-                                <span className="text-xs font-black text-emerald-700 font-mono">
-                                  {formatBRL(d.finalAmountBrl ?? d.singTotalPrice)}
-                                </span>
-                              </div>
-                            </button>
-                            );
-                          })
-                        )}
+                              );
+                            })
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             ) : (
               /* VISÃO LISTA DETALHADA */
@@ -1217,6 +1395,35 @@ export default function AdminCrmPage() {
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
                     <span>Concluir → Pedido Finalizado</span>
+                  </button>
+                )}
+                {selectedDemand.demandStatus !== "CANCELADO" ? (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Confirma cancelar a demanda ${selectedDemand.id} (${selectedDemand.customerName})?`
+                        )
+                      ) {
+                        handleSaveDemand("CANCELADO");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-extrabold transition"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>Cancelar Pedido</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleSaveDemand("SOLICITACAO_PENDENTE")}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-extrabold transition"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Reativar → Solicitação Pendente</span>
                   </button>
                 )}
               </div>
