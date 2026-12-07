@@ -43,6 +43,7 @@ import { buildSingOpenApiSpec } from "@/lib/openApiSpec";
 import {
   buildAdminPaymentWhatsAppMessage,
   buildPassengerTicketWhatsAppMessage,
+  buildTelegramSupplierShareMessage,
   normalizeDemandStatus,
 } from "@/lib/travelDemandCrm";
 
@@ -950,4 +951,34 @@ test("CRM de Demandas: normaliza status e gera mensagens WhatsApp (Cobrança PIX
   assert.equal(paxMsg.targetPhone, "5511977776666");
   assert.ok(paxMsg.formattedMessage.includes("X9K4LP"));
   assert.ok(paxMsg.formattedMessage.includes("Ana Oliveira"));
+
+  const tgMsg = buildTelegramSupplierShareMessage({
+    id: "DEM-123",
+    airline: "GOL Linhas Aéreas",
+    flightCode: "G3 1817 / G3 1311",
+    origin: "FLN",
+    destination: "CNF",
+    originCity: "Florianópolis (FLN)",
+    destinationCity: "Belo Horizonte (CNF)",
+    departureDate: "2027-02-17",
+    returnDate: "2027-02-22",
+    passengersSummary: "2 Adultos",
+    passengersCount: 2,
+    totalMilesRequired: 34000,
+    passengersDetails: [
+      {
+        typeLabel: "Adulto 1",
+        fullName: "Carlos Mendes",
+        cpf: "529.982.247-25",
+        documentCpfOrPassport: "529.982.247-25",
+        birthDate: "1988-05-14",
+        phone: "11988887777",
+      },
+    ],
+  });
+  assert.ok(tgMsg.telegramShareUrl.startsWith("https://t.me/share/url?"));
+  assert.ok(tgMsg.formattedMessage.includes("34.000 milhas"));
+  assert.ok(tgMsg.formattedMessage.includes("CARLOS MENDES"));
+  assert.ok(tgMsg.formattedMessage.includes("17/02/2027"));
+  assert.ok(!tgMsg.formattedMessage.includes("PIX"), "Não deve expor dados de PIX/margem para o vendedor");
 });

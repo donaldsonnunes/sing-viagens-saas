@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ACTIVE_DEMAND_PIPELINE,
   ALL_DEMAND_STATUSES,
+  buildTelegramSupplierShareMessage,
   DEMAND_STATUS_META,
   type DemandStatus,
 } from "@/lib/travelDemandCrm";
@@ -24,6 +25,7 @@ import {
   Save,
   Search,
   Send,
+  Share2,
   ShieldCheck,
   Sparkles,
   UserCheck,
@@ -125,6 +127,7 @@ export default function AdminCrmPage() {
   const [feedbackMsg, setFeedbackMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [showTelegramPreview, setShowTelegramPreview] = useState(false);
   const [lastWhatsappDispatch, setLastWhatsappDispatch] = useState<{
     whatsappSent: boolean;
     targetPhone: string;
@@ -182,7 +185,29 @@ export default function AdminCrmPage() {
     setFormNotes(d.crmNotes || "");
     setFeedbackMsg("");
     setErrorMsg("");
+    setShowTelegramPreview(false);
     setLastWhatsappDispatch(null);
+  };
+
+  const handleNativeShareToApps = async () => {
+    if (!selectedDemand) return;
+    const sharePayload = buildTelegramSupplierShareMessage(selectedDemand);
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: sharePayload.title,
+          text: sharePayload.formattedMessage,
+        });
+        setFeedbackMsg("Compartilhado com sucesso via menu do dispositivo!");
+        return;
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+    copyText("telegram-supplier", sharePayload.formattedMessage);
+    setFeedbackMsg(
+      "Texto amigável copiado! No computador sem menu nativo, clique em 'Abrir no Telegram' ou cole (Ctrl+V) direto na conversa."
+    );
   };
 
   const copyText = (key: string, value: string) => {
@@ -820,6 +845,77 @@ export default function AdminCrmPage() {
                   </span>
                 </div>
               </div>
+
+              {/* Bloco de Compartilhamento Rápido para Vendedor de Milhas (Telegram / App Celular) */}
+              {(() => {
+                const tgShare = buildTelegramSupplierShareMessage(selectedDemand);
+                return (
+                  <div className="rounded-2xl bg-sky-50 border border-sky-200 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-sky-900">
+                          Enviar para Vendedor de Milhas (Telegram / Balcão)
+                        </div>
+                        <p className="text-[11px] text-sky-800/80">
+                          Envia apenas dados do voo, milhas e passageiros em formato amigável (sem expor preço de venda ou margem).
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowTelegramPreview((v) => !v)}
+                        className="text-[11px] font-bold text-sky-800 underline hover:text-sky-950"
+                      >
+                        {showTelegramPreview ? "Ocultar prévia" : "Ver prévia do texto"}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={tgShare.telegramShareUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#229ED9] hover:bg-[#1b8abf] text-white text-xs font-extrabold transition shadow-sm"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Enviar no Telegram (Escolher Usuário)</span>
+                      </a>
+
+                      <button
+                        type="button"
+                        onClick={handleNativeShareToApps}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#172C3B] hover:bg-[#0E1B24] text-white text-xs font-extrabold transition shadow-sm"
+                      >
+                        <Share2 className="w-3.5 h-3.5 text-[#BD9472]" />
+                        <span>Compartilhar p/ App (Celular)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          copyText("telegram-supplier", tgShare.formattedMessage);
+                          setFeedbackMsg("Resumo para o Telegram copiado para a área de transferência!");
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-sky-300 hover:bg-sky-100 text-sky-900 text-xs font-bold transition"
+                      >
+                        {copiedKey === "telegram-supplier" ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <ClipboardCopy className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {copiedKey === "telegram-supplier" ? "Copiado!" : "Copiar Texto"}
+                        </span>
+                      </button>
+                    </div>
+
+                    {showTelegramPreview && (
+                      <pre className="whitespace-pre-wrap text-[11px] font-sans bg-white rounded-xl border border-sky-200 p-3 text-gray-800 max-h-64 overflow-y-auto">
+                        {tgShare.formattedMessage}
+                      </pre>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* 2. Passageiros da Viagem (Todos Visíveis + Copiar + Enviar Bilhete Individual) */}
               <div className="rounded-2xl bg-white border border-gray-200 p-4 space-y-3">

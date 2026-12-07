@@ -268,3 +268,104 @@ export function buildPassengerTicketWhatsAppMessage(
 
   return { targetPhone, formattedMessage, whatsappDeepLink };
 }
+
+function formatDateBr(iso?: string | null): string {
+  const s = String(iso || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split("-");
+    return `${d}/${m}/${y}`;
+  }
+  return s || "—";
+}
+
+/**
+ * Monta mensagem limpa e amigável para envio ao vendedor de milhas no Telegram
+ * (ou compartilhamento nativo do celular), contendo todos os dados do voo e dos
+ * passageiros necessários para emissão — SEM expor preço de venda ou margem da Sing.
+ */
+export function buildTelegramSupplierShareMessage(demand: {
+  id: string;
+  airline: string;
+  flightCode: string;
+  origin: string;
+  destination: string;
+  originCity?: string;
+  destinationCity?: string;
+  departureDate: string;
+  returnDate?: string;
+  passengersSummary: string;
+  passengersCount?: number;
+  totalMilesRequired?: number;
+  passengersDetails?: Array<Partial<PassengerDetailItem>>;
+}): {
+  title: string;
+  formattedMessage: string;
+  telegramShareUrl: string;
+} {
+  const routeFrom = demand.originCity || demand.origin;
+  const routeTo = demand.destinationCity || demand.destination;
+  const paxList = Array.isArray(demand.passengersDetails)
+    ? demand.passengersDetails
+    : [];
+  const paxCount = demand.passengersCount || paxList.length || 1;
+  const milesText =
+    demand.totalMilesRequired && demand.totalMilesRequired > 0
+      ? `${Number(demand.totalMilesRequired).toLocaleString("pt-BR")} milhas`
+      : "A confirmar";
+
+  const lines: string[] = [
+    `✈️ SOLICITAÇÃO DE EMISSÃO — SING VIAGENS`,
+    `Protocolo: ${demand.id}`,
+    ``,
+    `📌 DADOS DO VOO`,
+    `• Cia Aérea: ${demand.airline}`,
+    `• Voo(s): ${demand.flightCode}`,
+    `• Trecho: ${routeFrom} → ${routeTo}`,
+    `• Ida: ${formatDateBr(demand.departureDate)}`,
+    ...(demand.returnDate
+      ? [`• Volta: ${formatDateBr(demand.returnDate)}`]
+      : [`• Tipo: Somente Ida`]),
+    `• Milhas estimadas: ${milesText}`,
+    `• Passageiros: ${paxCount} (${demand.passengersSummary})`,
+    ``,
+    `👥 DADOS DOS PASSAGEIROS`,
+  ];
+
+  if (paxList.length === 0) {
+    lines.push(`(Nenhum passageiro detalhado)`);
+  } else {
+    paxList.forEach((p, idx) => {
+      const fullName = (
+        p.fullName || `${p.firstName || ""} ${p.lastName || ""}`.trim()
+      ).toUpperCase();
+      lines.push(``);
+      lines.push(`${idx + 1}. ${fullName || `PASSAGEIRO ${idx + 1}`}${p.typeLabel ? ` (${p.typeLabel})` : ""}`);
+      lines.push(`   • CPF: ${p.cpf || p.documentCpfOrPassport || "—"}`);
+      lines.push(`   • Nascimento: ${formatDateBr(p.birthDate)}`);
+      if (p.passport) {
+        lines.push(
+          `   • Passaporte: ${p.passport}${
+            p.passportExpiry ? ` (Validade: ${formatDateBr(p.passportExpiry)})` : ""
+          }`
+        );
+      }
+      if (p.phone) {
+        lines.push(`   • Celular: ${p.phone}`);
+      }
+      if (p.email) {
+        lines.push(`   • E-mail: ${p.email}`);
+      }
+    });
+  }
+
+  lines.push(``, `Por favor, confirmar disponibilidade e enviar o localizador assim que emitir. Obrigado!`);
+
+  const formattedMessage = lines.join("\n");
+  const title = `Emissão ${demand.origin} → ${demand.destination} (${demand.airline})`;
+  // Parâmetro url=%20 satisfaz o contrato oficial do t.me/share/url sem exibir link extra
+  const telegramShareUrl = `https://t.me/share/url?url=%20&text=${encodeURIComponent(
+    formattedMessage
+  )}`;
+
+  return { title, formattedMessage, telegramShareUrl };
+}
