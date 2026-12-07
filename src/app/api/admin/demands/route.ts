@@ -161,6 +161,30 @@ export async function POST(request: Request) {
       body?.pnr !== undefined
         ? String(body.pnr).trim().toUpperCase() || "AGUARDANDO"
         : order.pnr;
+    const outboundDepartureTime =
+      body?.outboundDepartureTime !== undefined
+        ? String(body.outboundDepartureTime).trim()
+        : order.outboundDepartureTime || "";
+    const outboundArrivalTime =
+      body?.outboundArrivalTime !== undefined
+        ? String(body.outboundArrivalTime).trim()
+        : order.outboundArrivalTime || "";
+    const returnDepartureTime =
+      body?.returnDepartureTime !== undefined
+        ? String(body.returnDepartureTime).trim()
+        : order.returnDepartureTime || "";
+    const returnArrivalTime =
+      body?.returnArrivalTime !== undefined
+        ? String(body.returnArrivalTime).trim()
+        : order.returnArrivalTime || "";
+    const returnAirline =
+      body?.returnAirline !== undefined
+        ? String(body.returnAirline).trim()
+        : order.returnAirline || "";
+    const returnFlightCode =
+      body?.returnFlightCode !== undefined
+        ? String(body.returnFlightCode).trim()
+        : order.returnFlightCode || "";
     const totalMilesRequired =
       body?.totalMilesRequired !== undefined && body?.totalMilesRequired !== ""
         ? Math.max(0, Math.round(Number(body.totalMilesRequired) || 0))
@@ -259,6 +283,12 @@ export async function POST(request: Request) {
       demandStatus: nextDemandStatus,
       status: legacyStatus,
       pnr,
+      outboundDepartureTime,
+      outboundArrivalTime,
+      returnDepartureTime,
+      returnArrivalTime,
+      returnAirline,
+      returnFlightCode,
       totalMilesRequired,
       milesSellerName,
       milesSellerEmail,
@@ -289,6 +319,12 @@ export async function POST(request: Request) {
       demandStatus: nextDemandStatus,
       status: legacyStatus,
       pnr,
+      outboundDepartureTime,
+      outboundArrivalTime,
+      returnDepartureTime,
+      returnArrivalTime,
+      returnAirline,
+      returnFlightCode,
       totalMilesRequired,
       milesSellerName,
       milesSellerEmail,
@@ -333,6 +369,12 @@ export async function POST(request: Request) {
         destinationCity: updatedOrder.destinationCity,
         departureDate: updatedOrder.departureDate,
         returnDate: updatedOrder.returnDate,
+        outboundDepartureTime: updatedOrder.outboundDepartureTime,
+        outboundArrivalTime: updatedOrder.outboundArrivalTime,
+        returnDepartureTime: updatedOrder.returnDepartureTime,
+        returnArrivalTime: updatedOrder.returnArrivalTime,
+        returnAirline: updatedOrder.returnAirline,
+        returnFlightCode: updatedOrder.returnFlightCode,
         passengersSummary: updatedOrder.passengersSummary,
         passengersDetails: updatedOrder.passengersDetails,
         totalMilesRequired: updatedOrder.totalMilesRequired,

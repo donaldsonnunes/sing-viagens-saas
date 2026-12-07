@@ -4,6 +4,18 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [3.7.0] — 2026-12-07
+### Adicionado (Bilhete Visual VIP em PNG com Logo Sing Viagens, Horários de Ida/Volta & Localizador Separado p/ WhatsApp)
+- **Persistência de Horários dos Voos (`supabase/migrations/20261207095000_v3_7_flight_times_and_boarding_card.sql`, `src/lib/db.ts`, `src/app/checkout/page.tsx`, `src/app/api/account/route.ts`, `src/app/api/admin/demands/route.ts`)**:
+  - Novas colunas `outbound_departure_time`, `outbound_arrival_time`, `return_departure_time`, `return_arrival_time`, `return_airline` e `return_flight_code` preenchidas automaticamente no `/checkout` e editáveis no `/admin/crm`.
+- **Gerador de Imagem PNG do Bilhete VIP (`src/components/TicketShareImageModal.tsx`)**:
+  - Gera instantaneamente cartão de embarque visual em PNG (`1080px`) com a **Logo oficial da Sing Viagens**, destaque do Localizador Oficial (PNR), nome(s) do(s) passageiro(s), trechos de Ida e Volta e **horários exatos em laranja negrito**.
+  - Ações de 1 clique: **Compartilhar Imagem (Celular / WhatsApp)** via Web Share API, **Copiar Imagem (`Ctrl+V` direto no WhatsApp Web)**, **Baixar PNG** e **Enviar/Copiar Somente o Localizador Separado** (`wa.me/<tel>?text=<PNR>`) para facilitar a cópia pelo cliente.
+- **Horários nas Mensagens de Texto (`src/lib/travelDemandCrm.ts`, `src/app/admin/crm/page.tsx`)**:
+  - Mensagens WhatsApp (cobrança e passageiro) e Telegram (vendedor de milhas) agora incluem os horários completos de Ida e Volta + link rápido `pnrOnlyDeepLink`.
+
+---
+
 ## [3.6.0] — 2026-12-07
 ### Adicionado (RBAC Multi-Perfis para Administradores — Módulos CRM, Gerenciamento e Operação)
 - **Migration & Domínio RBAC (`supabase/migrations/20261207091000_v3_6_admin_rbac_profiles.sql`, `src/lib/adminRbac.ts`, `src/lib/db.ts`)**:

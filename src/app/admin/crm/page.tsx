@@ -17,6 +17,7 @@ import {
   ClipboardCopy,
   Clock,
   ExternalLink,
+  Image as ImageIcon,
   KanbanSquare,
   ListFilter,
   MessageCircle,
@@ -32,6 +33,11 @@ import {
   Users,
   X,
 } from "lucide-react";
+
+import {
+  TicketShareImageModal,
+  type TicketCardRenderInput,
+} from "@/components/TicketShareImageModal";
 
 interface DemandRecord {
   id: string;
@@ -49,6 +55,12 @@ interface DemandRecord {
   destinationCity?: string;
   departureDate: string;
   returnDate?: string;
+  outboundDepartureTime?: string;
+  outboundArrivalTime?: string;
+  returnDepartureTime?: string;
+  returnArrivalTime?: string;
+  returnAirline?: string;
+  returnFlightCode?: string;
   passengersSummary: string;
   passengersCount: number;
   passengersDetails?: Array<{
@@ -117,6 +129,10 @@ export default function AdminCrmPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [formStatus, setFormStatus] = useState<DemandStatus>("SOLICITACAO_PENDENTE");
   const [formPnr, setFormPnr] = useState("");
+  const [formOutDepTime, setFormOutDepTime] = useState("");
+  const [formOutArrTime, setFormOutArrTime] = useState("");
+  const [formRetDepTime, setFormRetDepTime] = useState("");
+  const [formRetArrTime, setFormRetArrTime] = useState("");
   const [formTotalMiles, setFormTotalMiles] = useState("");
   const [formMilesPurchaseAmount, setFormMilesPurchaseAmount] = useState("");
   const [formSellerName, setFormSellerName] = useState("");
@@ -134,11 +150,14 @@ export default function AdminCrmPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showTelegramPreview, setShowTelegramPreview] = useState(false);
+  const [ticketModalData, setTicketModalData] = useState<TicketCardRenderInput | null>(null);
   const [lastWhatsappDispatch, setLastWhatsappDispatch] = useState<{
     whatsappSent: boolean;
     targetPhone: string;
     formattedMessage: string;
     whatsappDeepLink: string;
+    pnrOnlyText?: string;
+    pnrOnlyDeepLink?: string;
   } | null>(null);
 
   const selectedDemand = useMemo(
@@ -179,6 +198,10 @@ export default function AdminCrmPage() {
     setSelectedId(d.id);
     setFormStatus(d.demandStatus);
     setFormPnr(d.pnr === "AGUARDANDO" ? "" : d.pnr || "");
+    setFormOutDepTime(d.outboundDepartureTime || "");
+    setFormOutArrTime(d.outboundArrivalTime || "");
+    setFormRetDepTime(d.returnDepartureTime || "");
+    setFormRetArrTime(d.returnArrivalTime || "");
     setFormTotalMiles(String(d.totalMilesRequired ?? 0));
     setFormMilesPurchaseAmount(
       String(d.milesPurchaseAmountBrl ?? d.milesCostTotal ?? "")
@@ -260,6 +283,10 @@ export default function AdminCrmPage() {
           orderId: selectedDemand.id,
           demandStatus: targetStatus,
           pnr: formPnr.trim() || "AGUARDANDO",
+          outboundDepartureTime: formOutDepTime.trim(),
+          outboundArrivalTime: formOutArrTime.trim(),
+          returnDepartureTime: formRetDepTime.trim(),
+          returnArrivalTime: formRetArrTime.trim(),
           totalMilesRequired: formTotalMiles !== "" ? Number(formTotalMiles) : undefined,
           milesPurchaseAmountBrl:
             formMilesPurchaseAmount !== ""
@@ -862,13 +889,36 @@ export default function AdminCrmPage() {
                   </div>
                   <div>
                     <div className="text-[10px] text-gray-500 uppercase font-bold">
-                      Datas (Ida / Volta)
+                      Datas & Horários (Ida / Volta)
                     </div>
                     <div className="font-bold text-[#172C3B]">
                       {selectedDemand.departureDate}
-                      {selectedDemand.returnDate
-                        ? ` → ${selectedDemand.returnDate}`
-                        : " (Somente Ida)"}
+                      {(formOutDepTime || selectedDemand.outboundDepartureTime) && (
+                        <span className="text-orange-600 font-mono ml-1">
+                          ({formOutDepTime || selectedDemand.outboundDepartureTime}
+                          {formOutArrTime || selectedDemand.outboundArrivalTime
+                            ? `→${formOutArrTime || selectedDemand.outboundArrivalTime}`
+                            : ""}
+                          )
+                        </span>
+                      )}
+                      {selectedDemand.returnDate ? (
+                        <>
+                          {" "}
+                          → {selectedDemand.returnDate}
+                          {(formRetDepTime || selectedDemand.returnDepartureTime) && (
+                            <span className="text-orange-600 font-mono ml-1">
+                              ({formRetDepTime || selectedDemand.returnDepartureTime}
+                              {formRetArrTime || selectedDemand.returnArrivalTime
+                                ? `→${formRetArrTime || selectedDemand.returnArrivalTime}`
+                                : ""}
+                              )
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        " (Somente Ida)"
+                      )}
                     </div>
                   </div>
                 </div>
@@ -887,6 +937,14 @@ export default function AdminCrmPage() {
               {(() => {
                 const tgShare = buildTelegramSupplierShareMessage({
                   ...selectedDemand,
+                  outboundDepartureTime:
+                    formOutDepTime || selectedDemand.outboundDepartureTime,
+                  outboundArrivalTime:
+                    formOutArrTime || selectedDemand.outboundArrivalTime,
+                  returnDepartureTime:
+                    formRetDepTime || selectedDemand.returnDepartureTime,
+                  returnArrivalTime:
+                    formRetArrTime || selectedDemand.returnArrivalTime,
                   totalMilesRequired:
                     formTotalMiles !== ""
                       ? Number(formTotalMiles)
@@ -998,18 +1056,54 @@ export default function AdminCrmPage() {
                               {fullName}
                             </span>
                           </div>
-                          {pax.phone &&
-                            selectedDemand.pnr &&
-                            selectedDemand.pnr !== "AGUARDANDO" && (
+                          {(formPnr.trim() ||
+                            (selectedDemand.pnr && selectedDemand.pnr !== "AGUARDANDO")) && (
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => handleSendPassengerTicket(idx)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition"
+                                onClick={() =>
+                                  setTicketModalData({
+                                    pnr: (formPnr.trim() || selectedDemand.pnr).toUpperCase(),
+                                    recipientName: fullName,
+                                    recipientPhone: pax.phone || selectedDemand.customerPhone,
+                                    passengerNames: [fullName],
+                                    airline: selectedDemand.airline,
+                                    flightCode: selectedDemand.flightCode,
+                                    returnAirline: selectedDemand.returnAirline,
+                                    returnFlightCode: selectedDemand.returnFlightCode,
+                                    origin: selectedDemand.origin,
+                                    destination: selectedDemand.destination,
+                                    originCity: selectedDemand.originCity,
+                                    destinationCity: selectedDemand.destinationCity,
+                                    departureDate: selectedDemand.departureDate,
+                                    returnDate: selectedDemand.returnDate,
+                                    outboundDepartureTime:
+                                      formOutDepTime || selectedDemand.outboundDepartureTime,
+                                    outboundArrivalTime:
+                                      formOutArrTime || selectedDemand.outboundArrivalTime,
+                                    returnDepartureTime:
+                                      formRetDepTime || selectedDemand.returnDepartureTime,
+                                    returnArrivalTime:
+                                      formRetArrTime || selectedDemand.returnArrivalTime,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#172C3B] hover:bg-[#0E1B24] text-[#BD9472] text-[10px] font-extrabold transition"
                               >
-                                <MessageCircle className="w-3 h-3" />
-                                <span>Enviar Bilhete no Zap</span>
+                                <ImageIcon className="w-3 h-3" />
+                                <span>Bilhete PNG + Localizador</span>
                               </button>
-                            )}
+                              {pax.phone && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendPassengerTicket(idx)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  <span>Texto Zap</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                         <div className="flex flex-wrap gap-2 text-[11px] font-mono">
                           {[
@@ -1092,6 +1186,53 @@ export default function AdminCrmPage() {
                       className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-extrabold uppercase text-[#172C3B]"
                     />
                   </div>
+
+                  {/* Horários exatos dos voos (para cartão PNG e WhatsApp) */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-orange-700 mb-1">
+                      Horário Voo de Ida (Saída → Chegada)
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={formOutDepTime}
+                        onChange={(e) => setFormOutDepTime(e.target.value)}
+                        placeholder="Saída 10:40"
+                        className="w-full rounded-xl border border-orange-200 bg-orange-50/40 px-2.5 py-2 text-xs font-mono font-bold text-orange-900"
+                      />
+                      <input
+                        type="text"
+                        value={formOutArrTime}
+                        onChange={(e) => setFormOutArrTime(e.target.value)}
+                        placeholder="Chegada 19:00"
+                        className="w-full rounded-xl border border-orange-200 bg-orange-50/40 px-2.5 py-2 text-xs font-mono font-bold text-orange-900"
+                      />
+                    </div>
+                  </div>
+
+                  {selectedDemand.returnDate && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-orange-700 mb-1">
+                        Horário Voo de Volta (Saída → Chegada)
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={formRetDepTime}
+                          onChange={(e) => setFormRetDepTime(e.target.value)}
+                          placeholder="Saída 12:10"
+                          className="w-full rounded-xl border border-orange-200 bg-orange-50/40 px-2.5 py-2 text-xs font-mono font-bold text-orange-900"
+                        />
+                        <input
+                          type="text"
+                          value={formRetArrTime}
+                          onChange={(e) => setFormRetArrTime(e.target.value)}
+                          placeholder="Chegada 16:20"
+                          className="w-full rounded-xl border border-orange-200 bg-orange-50/40 px-2.5 py-2 text-xs font-mono font-bold text-orange-900"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
@@ -1315,6 +1456,49 @@ export default function AdminCrmPage() {
                   </button>
                 </div>
 
+                {(formPnr.trim() ||
+                  (selectedDemand.pnr && selectedDemand.pnr !== "AGUARDANDO")) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTicketModalData({
+                        pnr: (formPnr.trim() || selectedDemand.pnr).toUpperCase(),
+                        recipientName: selectedDemand.customerName,
+                        recipientPhone: selectedDemand.customerPhone,
+                        passengerNames: (selectedDemand.passengersDetails || []).map(
+                          (p) =>
+                            p.fullName ||
+                            `${p.firstName || ""} ${p.lastName || ""}`.trim()
+                        ),
+                        airline: selectedDemand.airline,
+                        flightCode: selectedDemand.flightCode,
+                        returnAirline: selectedDemand.returnAirline,
+                        returnFlightCode: selectedDemand.returnFlightCode,
+                        origin: selectedDemand.origin,
+                        destination: selectedDemand.destination,
+                        originCity: selectedDemand.originCity,
+                        destinationCity: selectedDemand.destinationCity,
+                        departureDate: selectedDemand.departureDate,
+                        returnDate: selectedDemand.returnDate,
+                        outboundDepartureTime:
+                          formOutDepTime || selectedDemand.outboundDepartureTime,
+                        outboundArrivalTime:
+                          formOutArrTime || selectedDemand.outboundArrivalTime,
+                        returnDepartureTime:
+                          formRetDepTime || selectedDemand.returnDepartureTime,
+                        returnArrivalTime:
+                          formRetArrTime || selectedDemand.returnArrivalTime,
+                      })
+                    }
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0E1B24] hover:bg-[#172C3B] text-[#BD9472] border border-[#BD9472]/50 font-extrabold text-xs transition shadow"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                    <span>
+                      Gerar Imagem PNG do Bilhete VIP (c/ Logo + Horários) + Localizador Separado
+                    </span>
+                  </button>
+                )}
+
                 {/* Prévia & Abertura 1-Clique do WhatsApp Gerado */}
                 {lastWhatsappDispatch && (
                   <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-4 space-y-3">
@@ -1322,7 +1506,7 @@ export default function AdminCrmPage() {
                       <span className="text-xs font-extrabold text-emerald-900">
                         Mensagem WhatsApp Pronta ({lastWhatsappDispatch.targetPhone})
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() =>
@@ -1337,6 +1521,17 @@ export default function AdminCrmPage() {
                           )}
                           <span>{copiedKey === "wa-msg" ? "Copiada!" : "Copiar Texto"}</span>
                         </button>
+                        {lastWhatsappDispatch.pnrOnlyDeepLink && (
+                          <a
+                            href={lastWhatsappDispatch.pnrOnlyDeepLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#172C3B] text-[#BD9472] text-[11px] font-extrabold"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>Enviar Só Localizador ({lastWhatsappDispatch.pnrOnlyText})</span>
+                          </a>
+                        )}
                         {lastWhatsappDispatch.whatsappDeepLink && (
                           <a
                             href={lastWhatsappDispatch.whatsappDeepLink}
@@ -1359,6 +1554,13 @@ export default function AdminCrmPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {ticketModalData && (
+        <TicketShareImageModal
+          ticketData={ticketModalData}
+          onClose={() => setTicketModalData(null)}
+        />
       )}
     </div>
   );

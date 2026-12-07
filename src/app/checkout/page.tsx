@@ -673,6 +673,15 @@ export default function CheckoutPage() {
           selectedData?.searchParams?.tripType === "ONE_WAY"
             ? undefined
             : selectedData?.searchParams?.returnDate || undefined,
+        outboundDepartureTime: offer?.departureTime || "",
+        outboundArrivalTime: offer?.arrivalTime || "",
+        returnDepartureTime: selectedData?.returnOffer?.departureTime || "",
+        returnArrivalTime: selectedData?.returnOffer?.arrivalTime || "",
+        returnAirline: selectedData?.returnOffer?.operatingAirlineName || "",
+        returnFlightCode:
+          selectedData?.returnOffer?.flightNumber ||
+          selectedData?.returnOffer?.returnFlightNumber ||
+          "",
         passengersCount: normalizedPassengers.length,
         totalMilesRequired:
           Math.round(

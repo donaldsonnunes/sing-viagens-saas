@@ -124,6 +124,12 @@ export interface DemandWhatsAppPayloadInput {
   destinationCity?: string;
   departureDate: string;
   returnDate?: string;
+  outboundDepartureTime?: string;
+  outboundArrivalTime?: string;
+  returnDepartureTime?: string;
+  returnArrivalTime?: string;
+  returnAirline?: string;
+  returnFlightCode?: string;
   passengersSummary: string;
   passengersDetails?: PassengerDetailItem[];
   totalMilesRequired?: number;
@@ -145,6 +151,8 @@ export function buildAdminPaymentWhatsAppMessage(
   targetPhone: string;
   formattedMessage: string;
   whatsappDeepLink: string;
+  pnrOnlyText: string;
+  pnrOnlyDeepLink: string;
 } {
   const targetPhone = formatWhatsAppE164(demand.customerPhone);
   const fmtBrl = (v: number) =>
@@ -155,6 +163,18 @@ export function buildAdminPaymentWhatsAppMessage(
 
   const routeFrom = demand.originCity || demand.origin;
   const routeTo = demand.destinationCity || demand.destination;
+  const outboundTimeLabel =
+    demand.outboundDepartureTime && demand.outboundArrivalTime
+      ? ` • 🕒 ${demand.outboundDepartureTime} → ${demand.outboundArrivalTime}`
+      : demand.outboundDepartureTime
+      ? ` • 🕒 ${demand.outboundDepartureTime}`
+      : "";
+  const returnTimeLabel =
+    demand.returnDepartureTime && demand.returnArrivalTime
+      ? ` • 🕒 ${demand.returnDepartureTime} → ${demand.returnArrivalTime}`
+      : demand.returnDepartureTime
+      ? ` • 🕒 ${demand.returnDepartureTime}`
+      : "";
   const savings =
     demand.airlineDirectReferencePrice &&
     demand.airlineDirectReferencePrice > demand.finalAmountBrl
@@ -178,11 +198,22 @@ export function buildAdminPaymentWhatsAppMessage(
     `Olá, *${demand.customerName}*! Sua viagem foi emitida com sucesso pela nossa equipe. Confira os detalhes oficiais:`,
     ``,
     `🔖 *Localizador Oficial (PNR):* *${demand.pnr}*`,
-    `🛫 *Trecho:* ${routeFrom} → ${routeTo}`,
-    `🏢 *Companhia / Voo:* ${demand.airline} • ${demand.flightCode}`,
-    `📅 *Ida:* ${demand.departureDate}${
-      demand.returnDate ? ` | *Volta:* ${demand.returnDate}` : " (Somente Ida)"
-    }`,
+    `🛫 *Ida:* ${routeFrom} → ${routeTo}`,
+    `📅 *Data Ida:* ${formatDateBr(demand.departureDate)}${outboundTimeLabel}`,
+    `🏢 *Cia / Voo Ida:* ${demand.airline} • ${demand.flightCode}`,
+    ...(demand.returnDate
+      ? [
+          `🛬 *Volta:* ${routeTo} → ${routeFrom}`,
+          `📅 *Data Volta:* ${formatDateBr(demand.returnDate)}${returnTimeLabel}`,
+          ...(demand.returnAirline || demand.returnFlightCode
+            ? [
+                `🏢 *Cia / Voo Volta:* ${demand.returnAirline || demand.airline} • ${
+                  demand.returnFlightCode || demand.flightCode
+                }`,
+              ]
+            : []),
+        ]
+      : [`• *Tipo:* Somente Ida`]),
     `👥 *Passageiros (${demand.passengersSummary}):*`,
     ...(paxNames.length > 0 ? paxNames : [`• ${demand.passengersSummary}`]),
     ``,
@@ -213,12 +244,24 @@ export function buildAdminPaymentWhatsAppMessage(
   const whatsappDeepLink = targetPhone
     ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(formattedMessage)}`
     : "";
+  const pnrOnlyText = String(demand.pnr || "").trim().toUpperCase();
+  const pnrOnlyDeepLink =
+    targetPhone && pnrOnlyText
+      ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(pnrOnlyText)}`
+      : "";
 
-  return { targetPhone, formattedMessage, whatsappDeepLink };
+  return {
+    targetPhone,
+    formattedMessage,
+    whatsappDeepLink,
+    pnrOnlyText,
+    pnrOnlyDeepLink,
+  };
 }
 
 /**
- * Monta mensagem individual para enviar o localizador oficial ao celular de cada passageiro.
+ * Monta mensagem individual para enviar o localizador oficial e horários ao celular de cada passageiro,
+ * incluindo também o link/texto contendo SOMENTE o localizador para fácil cópia no WhatsApp.
  */
 export function buildPassengerTicketWhatsAppMessage(
   demand: Pick<
@@ -232,12 +275,20 @@ export function buildPassengerTicketWhatsAppMessage(
     | "destinationCity"
     | "departureDate"
     | "returnDate"
+    | "outboundDepartureTime"
+    | "outboundArrivalTime"
+    | "returnDepartureTime"
+    | "returnArrivalTime"
+    | "returnAirline"
+    | "returnFlightCode"
   >,
   passenger: PassengerDetailItem
 ): {
   targetPhone: string;
   formattedMessage: string;
   whatsappDeepLink: string;
+  pnrOnlyText: string;
+  pnrOnlyDeepLink: string;
 } {
   const targetPhone = formatWhatsAppE164(passenger.phone);
   const passengerName =
@@ -246,6 +297,18 @@ export function buildPassengerTicketWhatsAppMessage(
     "Passageiro";
   const routeFrom = demand.originCity || demand.origin;
   const routeTo = demand.destinationCity || demand.destination;
+  const outTime =
+    demand.outboundDepartureTime && demand.outboundArrivalTime
+      ? ` • 🕒 *${demand.outboundDepartureTime} → ${demand.outboundArrivalTime}*`
+      : demand.outboundDepartureTime
+      ? ` • 🕒 *${demand.outboundDepartureTime}*`
+      : "";
+  const retTime =
+    demand.returnDepartureTime && demand.returnArrivalTime
+      ? ` • 🕒 *${demand.returnDepartureTime} → ${demand.returnArrivalTime}*`
+      : demand.returnDepartureTime
+      ? ` • 🕒 *${demand.returnDepartureTime}*`
+      : "";
 
   const formattedMessage = [
     `✈️ *Sing Viagens — Dados da Sua Passagem Aérea*`,
@@ -253,11 +316,23 @@ export function buildPassengerTicketWhatsAppMessage(
     `Olá, *${passengerName}*! Seguem os dados oficiais do seu voo:`,
     ``,
     `🔖 *Localizador Oficial (PNR):* *${demand.pnr}*`,
-    `🛫 *Trecho:* ${routeFrom} → ${routeTo}`,
-    `🏢 *Companhia / Voo:* ${demand.airline} • ${demand.flightCode}`,
-    `📅 *Ida:* ${demand.departureDate}${
-      demand.returnDate ? ` | *Volta:* ${demand.returnDate}` : " (Somente Ida)"
-    }`,
+    `🛫 *Voo de Ida:* ${routeFrom} → ${routeTo}`,
+    `📅 *Data Ida:* ${formatDateBr(demand.departureDate)}${outTime}`,
+    `🏢 *Cia / Voo:* ${demand.airline} • ${demand.flightCode}`,
+    ...(demand.returnDate
+      ? [
+          ``,
+          `🛬 *Voo de Volta:* ${routeTo} → ${routeFrom}`,
+          `📅 *Data Volta:* ${formatDateBr(demand.returnDate)}${retTime}`,
+          ...(demand.returnAirline || demand.returnFlightCode
+            ? [
+                `🏢 *Cia / Voo Volta:* ${demand.returnAirline || demand.airline} • ${
+                  demand.returnFlightCode || demand.flightCode
+                }`,
+              ]
+            : []),
+        ]
+      : []),
     ``,
     `Você pode usar o localizador *${demand.pnr}* no app da companhia aérea para acompanhar seu voo e fazer o check-in quando for necessário. Boa viagem!`,
   ].join("\n");
@@ -265,8 +340,19 @@ export function buildPassengerTicketWhatsAppMessage(
   const whatsappDeepLink = targetPhone
     ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(formattedMessage)}`
     : "";
+  const pnrOnlyText = String(demand.pnr || "").trim().toUpperCase();
+  const pnrOnlyDeepLink =
+    targetPhone && pnrOnlyText
+      ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(pnrOnlyText)}`
+      : "";
 
-  return { targetPhone, formattedMessage, whatsappDeepLink };
+  return {
+    targetPhone,
+    formattedMessage,
+    whatsappDeepLink,
+    pnrOnlyText,
+    pnrOnlyDeepLink,
+  };
 }
 
 function formatDateBr(iso?: string | null): string {
@@ -293,6 +379,10 @@ export function buildTelegramSupplierShareMessage(demand: {
   destinationCity?: string;
   departureDate: string;
   returnDate?: string;
+  outboundDepartureTime?: string;
+  outboundArrivalTime?: string;
+  returnDepartureTime?: string;
+  returnArrivalTime?: string;
   passengersSummary: string;
   passengersCount?: number;
   totalMilesRequired?: number;
@@ -333,9 +423,23 @@ export function buildTelegramSupplierShareMessage(demand: {
     `• Cia Aérea: ${demand.airline}`,
     `• Voo(s): ${demand.flightCode}`,
     `• Trecho: ${routeFrom} → ${routeTo}`,
-    `• Ida: ${formatDateBr(demand.departureDate)}`,
+    `• Ida: ${formatDateBr(demand.departureDate)}${
+      demand.outboundDepartureTime && demand.outboundArrivalTime
+        ? ` (${demand.outboundDepartureTime} → ${demand.outboundArrivalTime})`
+        : demand.outboundDepartureTime
+        ? ` (${demand.outboundDepartureTime})`
+        : ""
+    }`,
     ...(demand.returnDate
-      ? [`• Volta: ${formatDateBr(demand.returnDate)}`]
+      ? [
+          `• Volta: ${formatDateBr(demand.returnDate)}${
+            demand.returnDepartureTime && demand.returnArrivalTime
+              ? ` (${demand.returnDepartureTime} → ${demand.returnArrivalTime})`
+              : demand.returnDepartureTime
+              ? ` (${demand.returnDepartureTime})`
+              : ""
+          }`,
+        ]
       : [`• Tipo: Somente Ida`]),
     `• Total de milhas: ${milesText}`,
     `• Valor de compra das milhas: ${purchaseText}`,

@@ -916,6 +916,10 @@ test("CRM de Demandas: normaliza status e gera mensagens WhatsApp (Cobrança PIX
     destinationCity: "Belo Horizonte (CNF)",
     departureDate: "2027-02-17",
     returnDate: "2027-02-22",
+    outboundDepartureTime: "10:40",
+    outboundArrivalTime: "19:00",
+    returnDepartureTime: "12:10",
+    returnArrivalTime: "16:20",
     passengersSummary: "2 Adultos",
     passengersDetails: [
       {
@@ -935,8 +939,12 @@ test("CRM de Demandas: normaliza status e gera mensagens WhatsApp (Cobrança PIX
 
   assert.equal(chargeMsg.targetPhone, "5511988887777");
   assert.ok(chargeMsg.formattedMessage.includes("X9K4LP"));
+  assert.ok(chargeMsg.formattedMessage.includes("10:40 → 19:00"));
+  assert.ok(chargeMsg.formattedMessage.includes("12:10 → 16:20"));
   assert.ok(chargeMsg.formattedMessage.includes("financeiro@singviagens.com.br"));
   assert.ok(chargeMsg.whatsappDeepLink.startsWith("https://wa.me/5511988887777"));
+  assert.equal(chargeMsg.pnrOnlyText, "X9K4LP");
+  assert.equal(chargeMsg.pnrOnlyDeepLink, "https://wa.me/5511988887777?text=X9K4LP");
 
   const paxMsg = buildPassengerTicketWhatsAppMessage(
     {
@@ -947,6 +955,10 @@ test("CRM de Demandas: normaliza status e gera mensagens WhatsApp (Cobrança PIX
       destination: "CNF",
       departureDate: "2027-02-17",
       returnDate: "2027-02-22",
+      outboundDepartureTime: "10:40",
+      outboundArrivalTime: "19:00",
+      returnDepartureTime: "12:10",
+      returnArrivalTime: "16:20",
     },
     {
       typeLabel: "Adulto 2",
@@ -958,7 +970,10 @@ test("CRM de Demandas: normaliza status e gera mensagens WhatsApp (Cobrança PIX
   );
   assert.equal(paxMsg.targetPhone, "5511977776666");
   assert.ok(paxMsg.formattedMessage.includes("X9K4LP"));
+  assert.ok(paxMsg.formattedMessage.includes("10:40 → 19:00"));
+  assert.ok(paxMsg.formattedMessage.includes("12:10 → 16:20"));
   assert.ok(paxMsg.formattedMessage.includes("Ana Oliveira"));
+  assert.equal(paxMsg.pnrOnlyDeepLink, "https://wa.me/5511977776666?text=X9K4LP");
 
   const tgMsg = buildTelegramSupplierShareMessage({
     id: "DEM-123",

@@ -934,6 +934,30 @@ export async function POST(request: Request) {
             : body.destination || "GIG"),
         departureDate: body.departureDate || "2026-12-10",
         returnDate: body.returnDate || undefined,
+        outboundDepartureTime:
+          String(body.outboundDepartureTime || "").trim() ||
+          verifiedOffer?.departureTime ||
+          "",
+        outboundArrivalTime:
+          String(body.outboundArrivalTime || "").trim() ||
+          verifiedOffer?.arrivalTime ||
+          "",
+        returnDepartureTime:
+          String(body.returnDepartureTime || "").trim() ||
+          verifiedReturnOffer?.departureTime ||
+          "",
+        returnArrivalTime:
+          String(body.returnArrivalTime || "").trim() ||
+          verifiedReturnOffer?.arrivalTime ||
+          "",
+        returnAirline:
+          String(body.returnAirline || "").trim() ||
+          verifiedReturnOffer?.operatingAirlineName ||
+          "",
+        returnFlightCode:
+          String(body.returnFlightCode || "").trim() ||
+          verifiedReturnOffer?.flightNumber ||
+          "",
         passengersSummary: body.passengersSummary || "1 Adulto",
         passengersCount: Math.max(
           1,

@@ -97,6 +97,12 @@ export interface PurchaseOrderItem {
   destination: string;
   departureDate: string;
   returnDate?: string;
+  outboundDepartureTime?: string;
+  outboundArrivalTime?: string;
+  returnDepartureTime?: string;
+  returnArrivalTime?: string;
+  returnAirline?: string;
+  returnFlightCode?: string;
   passengersSummary: string;
   passengersDetails?: PassengerDetailItem[];
   singTotalPrice: number;
@@ -521,6 +527,12 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
               destination: o.destination,
               departureDate: o.departure_date,
               returnDate: o.return_date || undefined,
+              outboundDepartureTime: o.outbound_departure_time || "",
+              outboundArrivalTime: o.outbound_arrival_time || "",
+              returnDepartureTime: o.return_departure_time || "",
+              returnArrivalTime: o.return_arrival_time || "",
+              returnAirline: o.return_airline || "",
+              returnFlightCode: o.return_flight_code || "",
               passengersSummary: o.passengers_summary,
               passengersDetails: Array.isArray(o.passengers_details)
                 ? o.passengers_details
@@ -703,6 +715,12 @@ export async function insertOrderToSupabase(order: PurchaseOrderItem): Promise<v
         destination: order.destination,
         departure_date: order.departureDate,
         return_date: order.returnDate || null,
+        outbound_departure_time: order.outboundDepartureTime || "",
+        outbound_arrival_time: order.outboundArrivalTime || "",
+        return_departure_time: order.returnDepartureTime || "",
+        return_arrival_time: order.returnArrivalTime || "",
+        return_airline: order.returnAirline || "",
+        return_flight_code: order.returnFlightCode || "",
         passengers_summary: order.passengersSummary,
         passengers_details: order.passengersDetails || [],
         sing_total_price: order.singTotalPrice,
@@ -758,6 +776,12 @@ export async function updateOrderCrmInSupabase(
     demandStatus?: string;
     status?: "CONFIRMADO" | "EM_EMISSAO" | "CANCELADO";
     pnr?: string;
+    outboundDepartureTime?: string;
+    outboundArrivalTime?: string;
+    returnDepartureTime?: string;
+    returnArrivalTime?: string;
+    returnAirline?: string;
+    returnFlightCode?: string;
     totalMilesRequired?: number;
     milesSellerName?: string;
     milesSellerEmail?: string;
@@ -783,6 +807,18 @@ export async function updateOrderCrmInSupabase(
     if (patch.demandStatus !== undefined) payload.demand_status = patch.demandStatus;
     if (patch.status !== undefined) payload.status = patch.status;
     if (patch.pnr !== undefined) payload.pnr = patch.pnr;
+    if (patch.outboundDepartureTime !== undefined)
+      payload.outbound_departure_time = patch.outboundDepartureTime;
+    if (patch.outboundArrivalTime !== undefined)
+      payload.outbound_arrival_time = patch.outboundArrivalTime;
+    if (patch.returnDepartureTime !== undefined)
+      payload.return_departure_time = patch.returnDepartureTime;
+    if (patch.returnArrivalTime !== undefined)
+      payload.return_arrival_time = patch.returnArrivalTime;
+    if (patch.returnAirline !== undefined)
+      payload.return_airline = patch.returnAirline;
+    if (patch.returnFlightCode !== undefined)
+      payload.return_flight_code = patch.returnFlightCode;
     if (patch.totalMilesRequired !== undefined)
       payload.total_miles_required = Math.max(0, Math.round(patch.totalMilesRequired));
     if (patch.milesSellerName !== undefined)
