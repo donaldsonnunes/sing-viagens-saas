@@ -219,8 +219,19 @@ function buildEconomilhaHeaders(apiKey: string, withJsonBody = false): Record<st
 
 function findAirportOrFallback(iata: string, fallback: string): Airport {
   const clean = (iata || "").trim().toUpperCase();
+  const matched = AIRPORTS.find((a) => a.iata === clean);
+  if (matched) return matched;
+  if (/^[A-Z]{3}$/.test(clean)) {
+    return {
+      iata: clean,
+      city: clean,
+      name: `Aeroporto ${clean}`,
+      stateOrCountry: "Aeroporto IATA",
+      country: "Outros",
+      isInternational: true,
+    };
+  }
   return (
-    AIRPORTS.find((a) => a.iata === clean) ||
     AIRPORTS.find((a) => a.iata === fallback) ||
     AIRPORTS[0]
   );

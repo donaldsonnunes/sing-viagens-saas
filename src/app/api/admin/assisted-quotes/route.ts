@@ -27,6 +27,7 @@ import {
   updateAssistedQuoteInSupabase,
 } from "@/lib/assistedQuotesDb";
 import { notifyTeamNewTravelDemand } from "@/lib/alertNotifier";
+import { isSameCityAirports } from "@/data/airports";
 
 async function dispatchWhatsAppWebhookIfConfigured(payload: {
   type: string;
@@ -182,6 +183,15 @@ export async function POST(request: Request) {
       if (!origin || !destination || origin.length !== 3 || destination.length !== 3) {
         return NextResponse.json(
           { error: "Informe códigos IATA válidos (3 letras) para Origem e Destino." },
+          { status: 400 }
+        );
+      }
+      if (isSameCityAirports(origin, destination)) {
+        return NextResponse.json(
+          {
+            error:
+              "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes.",
+          },
           { status: 400 }
         );
       }
@@ -342,6 +352,17 @@ export async function POST(request: Request) {
         patch.origin = String(body.origin).trim().toUpperCase().slice(0, 3);
       if (body.destination !== undefined)
         patch.destination = String(body.destination).trim().toUpperCase().slice(0, 3);
+      const effectiveOrigin = patch.origin ?? existing.origin;
+      const effectiveDestination = patch.destination ?? existing.destination;
+      if (isSameCityAirports(effectiveOrigin, effectiveDestination)) {
+        return NextResponse.json(
+          {
+            error:
+              "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes.",
+          },
+          { status: 400 }
+        );
+      }
       if (body.originCity !== undefined) patch.originCity = String(body.originCity).trim();
       if (body.destinationCity !== undefined)
         patch.destinationCity = String(body.destinationCity).trim();

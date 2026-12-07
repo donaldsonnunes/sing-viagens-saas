@@ -61,6 +61,11 @@ import {
   getAirlineCheckinUrl,
 } from "@/lib/checkinReminders";
 import {
+  AIRPORTS,
+  isSameCityAirports,
+  searchAirports,
+} from "@/data/airports";
+import {
   buildCardInstallmentTable,
   buildCardPaymentWhatsAppMessage,
   calculateCardInstallmentOption,
@@ -1462,4 +1467,48 @@ test("Gateway Asaas API v3 (v4.3): detecta produção vs sandbox e valida asaas-
   assert.equal(verifyAsaasWebhookToken("meu-segredo-32-chars", "meu-segredo-32-chars"), true);
   assert.equal(verifyAsaasWebhookToken("token-errado", "meu-segredo-32-chars"), false);
   assert.equal(verifyAsaasWebhookToken("", "meu-segredo-32-chars"), false);
+});
+
+test("Catálogo Global de Aeroportos e Bloqueio de Mesma Cidade (v4.3.1)", () => {
+  // Base completa de aeroportos comerciais do Brasil + hubs internacionais
+  assert.ok(AIRPORTS.length >= 180, `Esperado >= 180 aeroportos, obtido ${AIRPORTS.length}`);
+
+  // Sem códigos IATA duplicados
+  const uniqueIatas = new Set(AIRPORTS.map((a) => a.iata));
+  assert.equal(uniqueIatas.size, AIRPORTS.length);
+
+  // Mesma cidade mesmo em aeroportos diferentes (BR e Internacional)
+  assert.equal(isSameCityAirports("GRU", "CGH"), true);
+  assert.equal(isSameCityAirports("GRU", "VCP"), true);
+  assert.equal(isSameCityAirports("GIG", "SDU"), true);
+  assert.equal(isSameCityAirports("CNF", "PLU"), true);
+  assert.equal(isSameCityAirports("EZE", "AEP"), true);
+  assert.equal(isSameCityAirports("JFK", "EWR"), true);
+  assert.equal(isSameCityAirports("JFK", "LGA"), true);
+  assert.equal(isSameCityAirports("LHR", "LGW"), true);
+  assert.equal(isSameCityAirports("CDG", "ORY"), true);
+  assert.equal(isSameCityAirports("HND", "NRT"), true);
+  assert.equal(isSameCityAirports("FCO", "CIA"), true);
+  assert.equal(isSameCityAirports("IST", "SAW"), true);
+
+  // Cidades distintas devem ser permitidas
+  assert.equal(isSameCityAirports("GRU", "GIG"), false);
+  assert.equal(isSameCityAirports("CGH", "SDU"), false);
+  assert.equal(isSameCityAirports("FLN", "NVT"), false);
+  assert.equal(isSameCityAirports("GRU", "LIS"), false);
+
+  // Busca sem acento encontra capitais e regionais
+  assert.ok(searchAirports("maceio").some((a) => a.iata === "MCZ"));
+  assert.ok(searchAirports("florianopolis").some((a) => a.iata === "FLN"));
+  assert.ok(searchAirports("navegantes").some((a) => a.iata === "NVT"));
+  assert.ok(searchAirports("juazeiro").some((a) => a.iata === "JDO"));
+  assert.ok(searchAirports("toquio").some((a) => a.iata === "HND" || a.iata === "NRT"));
+
+  // Ao excluir mesma cidade de GRU (São Paulo), nenhum aeroporto de SP pode aparecer no destino
+  const spExcluded = searchAirports("sao paulo", { excludeSameCityAsIata: "GRU" });
+  assert.equal(spExcluded.length, 0);
+  const cghExcluded = searchAirports("CGH", { excludeSameCityAsIata: "GRU" });
+  assert.equal(cghExcluded.length, 0);
+  const rioExcluded = searchAirports("rio de janeiro", { excludeSameCityAsIata: "SDU" });
+  assert.equal(rioExcluded.length, 0);
 });

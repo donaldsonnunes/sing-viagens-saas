@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { fetchDatabaseFromSupabase } from "@/lib/db";
 import { fetchRoutePriceHistoryFromEconomilha } from "@/lib/economilhaService";
 import { getSessionFromRequest } from "@/lib/authSession";
+import { isSameCityAirports } from "@/data/airports";
 
 /**
  * GET /api/flights/history?origin=GRU&destination=LIS&cabinClass=ECONOMY&lookbackDays=30&month=2027-03
@@ -18,6 +19,15 @@ export async function GET(request: Request) {
     const destination = (searchParams.get("destination") || "LIS")
       .trim()
       .toUpperCase();
+    if (isSameCityAirports(origin, destination)) {
+      return NextResponse.json(
+        {
+          error:
+            "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes.",
+        },
+        { status: 400 }
+      );
+    }
     const cabinClassParam = (searchParams.get("cabinClass") || "ECONOMY").toUpperCase();
     const cabinClass =
       cabinClassParam === "BUSINESS" || cabinClassParam === "PREMIUM_ECONOMY"

@@ -9,6 +9,7 @@ import {
   GroupQuoteItem,
 } from "@/lib/db";
 import { getSessionFromRequest, requireAdmin } from "@/lib/authSession";
+import { isSameCityAirports } from "@/data/airports";
 
 function supabaseHeaders(extra?: Record<string, string>): Record<string, string> {
   return buildSupabaseServerHeaders(extra);
@@ -156,14 +157,28 @@ export async function POST(request: Request) {
 
     // 1. Criar Alerta de Preço / Lead de Show
     if (body.action === "CREATE_PRICE_ALERT") {
+      const originIata = String(body.originIata || "GRU").trim().toUpperCase().slice(0, 3);
+      const destinationIata = String(body.destinationIata || "GIG")
+        .trim()
+        .toUpperCase()
+        .slice(0, 3);
+      if (isSameCityAirports(originIata, destinationIata)) {
+        return NextResponse.json(
+          {
+            error:
+              "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes.",
+          },
+          { status: 400 }
+        );
+      }
       const newAlert = {
         id: `alert-${Date.now()}`,
         customer_name: body.customerName || "Fã Sing Viagens",
         customer_whatsapp: body.customerWhatsapp || "",
         customer_email: body.customerEmail || "",
         show_or_event_name: body.showOrEventName || "Show / Festival",
-        origin_iata: (body.originIata || "GRU").toUpperCase(),
-        destination_iata: (body.destinationIata || "GIG").toUpperCase(),
+        origin_iata: originIata,
+        destination_iata: destinationIata,
         target_month_or_date: body.targetMonthOrDate || "2026/2027",
         target_departure_date: String(body.targetDepartureDate || "").trim(),
         alert_triggered: false,
@@ -183,14 +198,25 @@ export async function POST(request: Request) {
 
     // 1B. Criar Cotação de Grupo / Excursão (Fase 2 — 4+ passageiros)
     if (body.action === "CREATE_GROUP_QUOTE") {
+      const groupOrigin = String(body.originIata || "GRU").trim().toUpperCase().slice(0, 3);
+      const groupDest = String(body.destinationIata || "GIG").trim().toUpperCase().slice(0, 3);
+      if (isSameCityAirports(groupOrigin, groupDest)) {
+        return NextResponse.json(
+          {
+            error:
+              "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes.",
+          },
+          { status: 400 }
+        );
+      }
       const quote: GroupQuoteItem = {
         id: `grp-${Date.now()}`,
         leaderName: String(body.leaderName || "Líder de Grupo").trim(),
         leaderEmail: String(body.leaderEmail || "").trim().toLowerCase(),
         leaderWhatsapp: String(body.leaderWhatsapp || "").trim(),
         eventOrDestination: String(body.eventOrDestination || "Show / Festival").trim(),
-        originIata: String(body.originIata || "GRU").trim().toUpperCase().slice(0, 3),
-        destinationIata: String(body.destinationIata || "GIG").trim().toUpperCase().slice(0, 3),
+        originIata: groupOrigin,
+        destinationIata: groupDest,
         departureDate: String(body.departureDate || "").trim(),
         returnDate: body.returnDate ? String(body.returnDate).trim() : undefined,
         passengersCount: Math.max(4, Number(body.passengersCount || 4)),

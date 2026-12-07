@@ -4,6 +4,18 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.3.1] — 2026-12-07
+### Melhorado (Base Global de Aeroportos + Bloqueio Automático de Origem/Destino na Mesma Cidade)
+- **Catálogo Completo de Aeroportos (`src/data/airports.ts`)**:
+  - Expansão de 26 para **mais de 190 aeroportos comerciais** cobrindo **todas as 27 capitais brasileiras**, **~65 aeroportos regionais e turísticos do Brasil** (ex.: `NVT`, `JOI`, `XAP`, `JJG`, `LDB`, `MGF`, `IGU`, `CXJ`, `RAO`, `SJP`, `UDI`, `BPS`, `IOS`, `JDO`, `IMP`, `STM`, `FEN`, `BYO` e mais) e **~105 hubs internacionais** (Américas, Caribe, Europa, Oriente Médio, África, Ásia e Oceania).
+  - Busca inteligente sem acento (`searchAirports`) priorizando correspondência exata de IATA e cidade, além de suporte a **código IATA personalizado de 3 letras** caso o usuário digite um aeroporto ainda menor não listado.
+- **Regra Estrita de Mesma Cidade (`isSameCityAirports` — Frontend + Backend)**:
+  - Agrupamento metropolitano (`cityGroup`) garantindo que, ao escolher uma cidade de origem, **nenhum aeroporto da mesma cidade** possa ser escolhido como destino (mesmo sendo aeroportos diferentes, ex.: `GRU`/`CGH`/`VCP`, `GIG`/`SDU`, `CNF`/`PLU`, `EZE`/`AEP`, `JFK`/`EWR`/`LGA`, `LHR`/`LGW`/`STN`, `CDG`/`ORY`, `HND`/`NRT`, `FCO`/`CIA`, `MXP`/`LIN`, `IST`/`SAW`).
+  - Aplicado nos seletores da Busca Principal (`FlightSearchExperience.tsx`), Radar de Preços (`PriceRadarExperience.tsx`), Alertas de Shows (`PortalShowsAndAlertSection.tsx`) e Cotação via Atendente (`/admin/cotacoes`), com ocultação automática, limpeza de conflito ao trocar a origem e validação server-side HTTP `400` em `/api/flights/search`, `/api/v1/flights/search`, `/api/flights/history`, `/api/admin/assisted-quotes` e `/api/portal`.
+  - Cobertura ampliada para **28 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [4.3.0] — 2026-12-07
 ### Adicionado (Integração Nativa Asaas API v3 — PIX Dinâmico Taxa Fixa + Baixa Automática no CRM)
 - **Gateway Asaas v3 (`src/lib/asaasGateway.ts`)**:

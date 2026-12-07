@@ -24,6 +24,7 @@ import {
   verifyPartnerApiRequest,
 } from "@/lib/partnerApiAuth";
 import { sendApiSearchResultsToAdminWhatsApp } from "@/lib/alertNotifier";
+import { isSameCityAirports } from "@/data/airports";
 
 const IATA_REGEX = /^[A-Z]{3}$/;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -146,11 +147,12 @@ export async function POST(request: Request) {
       );
     }
 
-    if (origin === destination) {
+    if (isSameCityAirports(origin, destination)) {
       return NextResponse.json(
         {
           error: "VALIDATION_ERROR",
-          message: "Origem e destino não podem ser iguais.",
+          message:
+            "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes.",
         },
         { status: 400 }
       );

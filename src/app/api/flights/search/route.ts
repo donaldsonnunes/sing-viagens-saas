@@ -15,6 +15,7 @@ import {
   searchFlightsUnifiedGateway,
 } from "@/lib/flightGateway";
 import { getSessionFromRequest } from "@/lib/authSession";
+import { isSameCityAirports } from "@/data/airports";
 
 export async function POST(request: Request) {
   const startMs = Date.now();
@@ -39,8 +40,8 @@ export async function POST(request: Request) {
     const db = await fetchDatabaseFromSupabase();
 
     const searchParams: FlightSearchParams = {
-      origin: body.origin || "GRU",
-      destination: body.destination || "GIG",
+      origin: String(body.origin || "GRU").trim().toUpperCase(),
+      destination: String(body.destination || "GIG").trim().toUpperCase(),
       departureDate: body.departureDate || "2026-12-10",
       returnDate: body.returnDate || "2026-12-15",
       tripType: body.tripType === "ONE_WAY" ? "ONE_WAY" : "ROUND_TRIP",
@@ -52,6 +53,16 @@ export async function POST(request: Request) {
         : [],
       cabinClass: body.cabinClass || "ECONOMY",
     };
+
+    if (isSameCityAirports(searchParams.origin, searchParams.destination)) {
+      return NextResponse.json(
+        {
+          error:
+            "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes.",
+        },
+        { status: 400 }
+      );
+    }
 
     const strategy: SearchOptimizationStrategy =
       body.strategy === "CASH_FIRST" ||

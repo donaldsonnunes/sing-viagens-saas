@@ -2,7 +2,12 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AIRPORTS } from "@/data/airports";
+import {
+  AIRPORTS,
+  findAirportByIata,
+  isSameCityAirports,
+  searchAirports,
+} from "@/data/airports";
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -171,8 +176,10 @@ export function PriceRadarExperience({
     const l = opts?.days ?? lookbackDays;
     const m = opts?.month !== undefined ? opts.month : selectedMonth;
 
-    if (!o || !d || o === d) {
-      setErrorMsg("Escolha aeroportos diferentes de origem e destino.");
+    if (!o || !d || isSameCityAirports(o, d)) {
+      setErrorMsg(
+        "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes."
+      );
       return;
     }
 
@@ -210,36 +217,40 @@ export function PriceRadarExperience({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const originAirport = useMemo(
-    () => AIRPORTS.find((a) => a.iata === origin) || null,
-    [origin]
-  );
-  const destAirport = useMemo(
-    () => AIRPORTS.find((a) => a.iata === destination) || null,
-    [destination]
+  const originAirport = useMemo(() => findAirportByIata(origin), [origin]);
+  const destAirport = useMemo(() => findAirportByIata(destination), [destination]);
+
+  const filteredOrigins = useMemo(
+    () =>
+      searchAirports(originQuery, {
+        excludeSameCityAsIata: destination || undefined,
+        limit: 40,
+      }),
+    [originQuery, destination]
   );
 
-  const filteredOrigins = useMemo(() => {
-    const q = originQuery.trim().toLowerCase();
-    if (!q) return AIRPORTS.slice(0, 14);
-    return AIRPORTS.filter(
-      (a) =>
-        a.iata.toLowerCase().includes(q) ||
-        a.city.toLowerCase().includes(q) ||
-        a.country.toLowerCase().includes(q)
-    ).slice(0, 14);
-  }, [originQuery]);
+  const filteredDests = useMemo(
+    () =>
+      searchAirports(destQuery, {
+        excludeSameCityAsIata: origin || undefined,
+        limit: 40,
+      }),
+    [destQuery, origin]
+  );
 
-  const filteredDests = useMemo(() => {
-    const q = destQuery.trim().toLowerCase();
-    if (!q) return AIRPORTS.slice(0, 14);
-    return AIRPORTS.filter(
-      (a) =>
-        a.iata.toLowerCase().includes(q) ||
-        a.city.toLowerCase().includes(q) ||
-        a.country.toLowerCase().includes(q)
-    ).slice(0, 14);
-  }, [destQuery]);
+  const customOriginCandidate = useMemo(() => {
+    const code = originQuery.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code) || findAirportByIata(code)) return "";
+    if (destination && isSameCityAirports(code, destination)) return "";
+    return code;
+  }, [originQuery, destination]);
+
+  const customDestCandidate = useMemo(() => {
+    const code = destQuery.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code) || findAirportByIata(code)) return "";
+    if (origin && isSameCityAirports(code, origin)) return "";
+    return code;
+  }, [destQuery, origin]);
 
   const top5CheapestDates = useMemo(() => {
     if (!history?.cheapestByDate) return [];
@@ -399,12 +410,12 @@ export function PriceRadarExperience({
               </div>
             </div>
             {showOriginDropdown && (
-              <div className="absolute left-0 right-0 top-full mt-2 z-30 bg-white border border-zinc-200 rounded-2xl shadow-2xl p-3 max-h-64 overflow-y-auto">
+              <div className="absolute left-0 right-0 top-full mt-2 z-30 bg-white border border-zinc-200 rounded-2xl shadow-2xl p-3 max-h-72 overflow-y-auto">
                 <input
                   type="text"
                   value={originQuery}
                   onChange={(e) => setOriginQuery(e.target.value)}
-                  placeholder="Digite cidade ou IATA..."
+                  placeholder="Digite cidade, estado, país ou IATA..."
                   autoFocus
                   className="w-full px-3 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs mb-2"
                 />
@@ -414,18 +425,48 @@ export function PriceRadarExperience({
                     type="button"
                     onClick={() => {
                       setOrigin(a.iata);
+                      if (destination && isSameCityAirports(a.iata, destination)) {
+                        setDestination("");
+                      }
                       setShowOriginDropdown(false);
                       setOriginQuery("");
                       setSelectedMonth("");
                     }}
-                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-zinc-100 flex items-center justify-between text-xs"
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-zinc-100 flex items-center justify-between gap-2 text-xs"
                   >
-                    <span className="font-semibold text-[#09090B]">
-                      {a.city} — {a.country}
-                    </span>
-                    <span className="font-mono font-bold text-[#172C3B]">{a.iata}</span>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#09090B] truncate">
+                        {a.city} — {a.stateOrCountry}
+                      </div>
+                      <div className="text-[10px] text-zinc-500 truncate">{a.name}</div>
+                    </div>
+                    <span className="font-mono font-bold text-[#172C3B] shrink-0">{a.iata}</span>
                   </button>
                 ))}
+                {customOriginCandidate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrigin(customOriginCandidate);
+                      setShowOriginDropdown(false);
+                      setOriginQuery("");
+                      setSelectedMonth("");
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#BD9472]/50 hover:bg-[#BD9472]/15 flex items-center justify-between text-xs mt-1"
+                  >
+                    <span className="font-semibold text-[#172C3B]">
+                      Usar IATA personalizado &quot;{customOriginCandidate}&quot;
+                    </span>
+                    <span className="font-mono font-bold text-[#172C3B]">
+                      {customOriginCandidate}
+                    </span>
+                  </button>
+                )}
+                {filteredOrigins.length === 0 && !customOriginCandidate && (
+                  <div className="px-3 py-2.5 text-[11px] text-zinc-500 text-center">
+                    Nenhum aeroporto disponível (mesma cidade do destino é bloqueada).
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -465,12 +506,12 @@ export function PriceRadarExperience({
               </div>
             </div>
             {showDestDropdown && (
-              <div className="absolute left-0 right-0 top-full mt-2 z-30 bg-white border border-zinc-200 rounded-2xl shadow-2xl p-3 max-h-64 overflow-y-auto">
+              <div className="absolute left-0 right-0 top-full mt-2 z-30 bg-white border border-zinc-200 rounded-2xl shadow-2xl p-3 max-h-72 overflow-y-auto">
                 <input
                   type="text"
                   value={destQuery}
                   onChange={(e) => setDestQuery(e.target.value)}
-                  placeholder="Digite cidade ou IATA..."
+                  placeholder="Digite cidade, estado, país ou IATA..."
                   autoFocus
                   className="w-full px-3 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs mb-2"
                 />
@@ -480,18 +521,48 @@ export function PriceRadarExperience({
                     type="button"
                     onClick={() => {
                       setDestination(a.iata);
+                      if (origin && isSameCityAirports(origin, a.iata)) {
+                        setOrigin("");
+                      }
                       setShowDestDropdown(false);
                       setDestQuery("");
                       setSelectedMonth("");
                     }}
-                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-zinc-100 flex items-center justify-between text-xs"
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-zinc-100 flex items-center justify-between gap-2 text-xs"
                   >
-                    <span className="font-semibold text-[#09090B]">
-                      {a.city} — {a.country}
-                    </span>
-                    <span className="font-mono font-bold text-[#172C3B]">{a.iata}</span>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#09090B] truncate">
+                        {a.city} — {a.stateOrCountry}
+                      </div>
+                      <div className="text-[10px] text-zinc-500 truncate">{a.name}</div>
+                    </div>
+                    <span className="font-mono font-bold text-[#172C3B] shrink-0">{a.iata}</span>
                   </button>
                 ))}
+                {customDestCandidate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDestination(customDestCandidate);
+                      setShowDestDropdown(false);
+                      setDestQuery("");
+                      setSelectedMonth("");
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#BD9472]/50 hover:bg-[#BD9472]/15 flex items-center justify-between text-xs mt-1"
+                  >
+                    <span className="font-semibold text-[#172C3B]">
+                      Usar IATA personalizado &quot;{customDestCandidate}&quot;
+                    </span>
+                    <span className="font-mono font-bold text-[#172C3B]">
+                      {customDestCandidate}
+                    </span>
+                  </button>
+                )}
+                {filteredDests.length === 0 && !customDestCandidate && (
+                  <div className="px-3 py-2.5 text-[11px] text-zinc-500 text-center">
+                    Nenhum aeroporto disponível (mesma cidade da origem é bloqueada).
+                  </div>
+                )}
               </div>
             )}
           </div>

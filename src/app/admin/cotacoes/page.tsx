@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AIRPORTS } from "@/data/airports";
+import { AIRPORTS, isSameCityAirports } from "@/data/airports";
 import {
   ALL_ASSISTED_QUOTE_STATUSES,
   ASSISTED_QUOTE_STATUS_META,
@@ -400,6 +400,18 @@ export default function AdminAssistedQuotesPage() {
   };
 
   const handleRunFlightSearch = async (allowLiveCreditSpend: boolean) => {
+    const cleanOrigin = origin.trim().toUpperCase();
+    const cleanDestination = destination.trim().toUpperCase();
+    if (!cleanOrigin || !cleanDestination) {
+      setErrorMsg("Informe os códigos IATA de origem e destino para pesquisar.");
+      return;
+    }
+    if (isSameCityAirports(cleanOrigin, cleanDestination)) {
+      setErrorMsg(
+        "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes."
+      );
+      return;
+    }
     setSearchingFlights(true);
     setSearchFeedback("");
     setErrorMsg("");
@@ -462,6 +474,12 @@ export default function AdminAssistedQuotesPage() {
   const handleSaveQuote = async (
     nextStep: "SAVE_ONLY" | "SAVE_AND_WHATSAPP" | "SAVE_AND_CONVERT"
   ) => {
+    if (isSameCityAirports(origin, destination)) {
+      setErrorMsg(
+        "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes."
+      );
+      return;
+    }
     setSaving(true);
     setErrorMsg("");
     setFeedbackMsg("");
@@ -1160,12 +1178,22 @@ export default function AdminAssistedQuotesPage() {
                     </span>
                   </div>
 
-                  <datalist id="sing-airports-datalist">
-                    {AIRPORTS.map((ap) => (
+                  <datalist id="sing-airports-origin-datalist">
+                    {AIRPORTS.filter((ap) => !isSameCityAirports(ap.iata, destination)).map(
+                      (ap) => (
+                        <option
+                          key={ap.iata}
+                          value={ap.iata}
+                        >{`${ap.iata} — ${ap.city} (${ap.stateOrCountry} • ${ap.name})`}</option>
+                      )
+                    )}
+                  </datalist>
+                  <datalist id="sing-airports-dest-datalist">
+                    {AIRPORTS.filter((ap) => !isSameCityAirports(origin, ap.iata)).map((ap) => (
                       <option
                         key={ap.iata}
                         value={ap.iata}
-                      >{`${ap.iata} — ${ap.city} (${ap.name})`}</option>
+                      >{`${ap.iata} — ${ap.city} (${ap.stateOrCountry} • ${ap.name})`}</option>
                     ))}
                   </datalist>
 
@@ -1175,10 +1203,16 @@ export default function AdminAssistedQuotesPage() {
                         Origem (IATA) *
                       </label>
                       <input
-                        list="sing-airports-datalist"
+                        list="sing-airports-origin-datalist"
                         maxLength={3}
                         value={origin}
-                        onChange={(e) => setOrigin(e.target.value.toUpperCase())}
+                        onChange={(e) => {
+                          const next = e.target.value.toUpperCase();
+                          setOrigin(next);
+                          if (next.length === 3 && isSameCityAirports(next, destination)) {
+                            setDestination("");
+                          }
+                        }}
                         placeholder="GRU"
                         className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-extrabold uppercase"
                       />
@@ -1188,10 +1222,18 @@ export default function AdminAssistedQuotesPage() {
                         Destino (IATA) *
                       </label>
                       <input
-                        list="sing-airports-datalist"
+                        list="sing-airports-dest-datalist"
                         maxLength={3}
                         value={destination}
-                        onChange={(e) => setDestination(e.target.value.toUpperCase())}
+                        onChange={(e) => {
+                          const next = e.target.value.toUpperCase();
+                          setDestination(next);
+                          if (next.length === 3 && isSameCityAirports(origin, next)) {
+                            setErrorMsg(
+                              "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes."
+                            );
+                          }
+                        }}
                         placeholder="REC"
                         className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-extrabold uppercase"
                       />
