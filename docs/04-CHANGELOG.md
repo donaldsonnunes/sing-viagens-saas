@@ -4,6 +4,18 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [3.5.0] — 2026-12-07
+### Adicionado (Bot do Telegram + Importador de Boletim LCM ALERTAS com Acréscimo Padrão +R$ 0,50)
+- **Parser Oficial do Boletim LCM ALERTAS (`src/lib/lcmMilesParser.ts`)**:
+  - Extrai automaticamente as médias diárias de **Latam** (`LATAM`), **Smiles** (`GOL`), **Azul** (`AZUL`), **Tap** (`TAP`) e **Ibéria** (`IBERIA` adicionada em `AirlineKey`, `DEFAULT_DB`, EconoMilha e APIVIAGENS) do post *"Balcão de Milhas, últimas 24 horas"*, ignorando valores secundários (`acima de 300k`), aplicando **+R$ 0,50** de segurança por padrão e travando valores fora da faixa segura (`R$ 8` a `R$ 95`).
+- **Webhook do Bot Telegram (`src/app/api/webhooks/telegram-miles/route.ts`)**:
+  - Recebe encaminhamentos (Forward) do boletim do grupo privado **LCM ALERTAS** no seu Bot pessoal, valida `x-telegram-bot-api-secret-token` e `TELEGRAM_ALLOWED_USER_IDS`, atualiza `pricing_rules` no Supabase e responde no próprio Telegram com o comparativo antes/depois.
+- **Importador Manual & Ativação 1-Clique no `/admin` (`src/components/LcmMilesImporterCard.tsx`, `src/app/api/admin/miles-import/route.ts`, `src/app/admin/page.tsx`)**:
+  - Card integrado abaixo da precificação no `/admin` para colar o boletim com prévia comparativa, aplicar na hora (+R$ 0,50) e registrar o webhook do Bot no Telegram em 1 clique.
+  - Cobertura ampliada para **20 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [3.4.0] — 2026-12-06
 ### Adicionado (CRM de Demandas de Viagens, Pipeline de Emissão de Milhas & Remoção do PIX/PNR Fictício no Checkout)
 - **Migration CRM de Demandas (`supabase/migrations/20261206233000_v3_4_travel_demands_crm.sql`, `src/lib/db.ts`, `src/lib/travelDemandCrm.ts`)**:

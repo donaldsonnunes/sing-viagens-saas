@@ -57,6 +57,11 @@ export async function PUT(request: Request) {
         TAP: Number(
           body.mileCostPerThousand?.TAP ?? db.pricingConfig.mileCostPerThousand.TAP
         ),
+        IBERIA: Number(
+          body.mileCostPerThousand?.IBERIA ??
+            db.pricingConfig.mileCostPerThousand.IBERIA ??
+            51.0
+        ),
         AMERICAN: Number(
           body.mileCostPerThousand?.AMERICAN ??
             db.pricingConfig.mileCostPerThousand.AMERICAN

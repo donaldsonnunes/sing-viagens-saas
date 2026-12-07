@@ -247,7 +247,10 @@ export function mapEconomilhaProgramToAirline(program: string): {
   if (p.includes("aadvantage") || p.includes("american") || p.includes("delta")) {
     return { code: "AMERICAN", name: "American Airlines", flightPrefix: "AA" };
   }
-  if (p.includes("airfrance") || p.includes("klm") || p.includes("turkish") || p.includes("iberia") || p.includes("british")) {
+  if (p.includes("iberia") || p.includes("avios")) {
+    return { code: "IBERIA", name: "Iberia Plus (Avios)", flightPrefix: "IB" };
+  }
+  if (p.includes("airfrance") || p.includes("klm") || p.includes("turkish") || p.includes("british")) {
     return { code: "AIRFRANCE", name: "Parceiros Internacionais", flightPrefix: "AF" };
   }
   return { code: "LATAM", name: "LATAM Airlines", flightPrefix: "LA" };

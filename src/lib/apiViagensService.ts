@@ -682,6 +682,8 @@ function mapIataAirlineToKey(iataCode?: string, fallback: AirlineKey = "LATAM"):
       return "AZUL";
     case "TP":
       return "TAP";
+    case "IB":
+      return "IBERIA";
     case "AA":
       return "AMERICAN";
     case "AF":
@@ -860,6 +862,7 @@ function normalizeLiveApiViagensToSplitOffers(
       GOL: "GOL Linhas Aéreas",
       AZUL: "Azul Linhas Aéreas",
       TAP: "TAP Air Portugal",
+      IBERIA: "Iberia",
       AMERICAN: "American Airlines",
       AIRFRANCE: "Air France / KLM",
     };

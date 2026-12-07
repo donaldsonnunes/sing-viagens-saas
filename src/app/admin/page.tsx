@@ -24,6 +24,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AdminV3ModulesPanel } from "@/components/AdminV3ModulesPanel";
+import { LcmMilesImporterCard } from "@/components/LcmMilesImporterCard";
 
 export default function AdminPricingPage() {
   const [config, setConfig] = useState({
@@ -33,6 +34,7 @@ export default function AdminPricingPage() {
       GOL: 17.5,
       AZUL: 21.0,
       TAP: 42.0,
+      IBERIA: 51.0,
       AMERICAN: 68.0,
       AIRFRANCE: 54.0,
     },
@@ -1357,6 +1359,18 @@ export default function AdminPricingPage() {
             </div>
           </div>
         </div>
+
+        {/* =====================================================================
+            IMPORTADOR DE BOLETIM LCM ALERTAS & BOT TELEGRAM (+R$ 0,50)
+           ===================================================================== */}
+        <LcmMilesImporterCard
+          currentMileCosts={config.mileCostPerThousand}
+          onPricingApplied={(newPricing) => {
+            if (newPricing?.mileCostPerThousand) {
+              setConfig(newPricing);
+            }
+          }}
+        />
 
         {/* =====================================================================
             GESTÃO DE PRÓXIMOS SHOWS EM DESTAQUE & LEADS DE ALERTA DE PREÇO

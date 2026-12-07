@@ -1,7 +1,14 @@
 import fs from "fs";
 import path from "path";
 
-export type AirlineKey = "LATAM" | "GOL" | "AZUL" | "TAP" | "AMERICAN" | "AIRFRANCE";
+export type AirlineKey =
+  | "LATAM"
+  | "GOL"
+  | "AZUL"
+  | "TAP"
+  | "IBERIA"
+  | "AMERICAN"
+  | "AIRFRANCE";
 
 export interface PricingRuleConfig {
   /**
@@ -236,6 +243,7 @@ export const DEFAULT_DB: DatabaseSchema = {
       GOL: 17.5,
       AZUL: 21.0,
       TAP: 42.0,
+      IBERIA: 51.0,
       AMERICAN: 68.0,
       AIRFRANCE: 54.0,
     },

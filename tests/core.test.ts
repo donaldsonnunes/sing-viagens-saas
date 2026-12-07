@@ -46,6 +46,10 @@ import {
   buildTelegramSupplierShareMessage,
   normalizeDemandStatus,
 } from "@/lib/travelDemandCrm";
+import {
+  applyLcmUpdatesToPricingConfig,
+  parseLcmBulletinText,
+} from "@/lib/lcmMilesParser";
 
 test("Auth: hashPassword gera hash scrypt e verifyPassword valida corretamente", () => {
   const hashed = hashPassword("SingTeste#2026");
@@ -983,4 +987,45 @@ test("CRM de Demandas: normaliza status e gera mensagens WhatsApp (Cobrança PIX
   assert.ok(tgMsg.formattedMessage.includes("CARLOS MENDES"));
   assert.ok(tgMsg.formattedMessage.includes("17/02/2027"));
   assert.ok(!tgMsg.formattedMessage.includes("PIX"), "Não deve expor dados de PIX/margem para o vendedor");
+});
+
+test("Importador LCM ALERTAS / Bot Telegram: extrai médias reais e aplica +R$ 0,50 com trava de segurança", () => {
+  const realLcmSample = `📊 Balcão de Milhas, últimas 24 horas (06/12/2026)
+
+🔴 Latam: R$ 25,01 o milheiro · 13,7 milhões de milhas · acima de 300k paga R$ 23,77
+🟠 Smiles: R$ 16,61 o milheiro · 21,1 milhões de milhas · acima de 300k paga R$ 22,93
+🔵 Azul: R$ 13,58 o milheiro · 17,4 milhões de milhas · acima de 300k paga R$ 13,25
+🇵🇹 Tap: R$ 46,30 o milheiro · 4 milhões de milhas · acima de 300k paga R$ 47,83
+🇪🇸 Ibéria: R$ 50,50 o milheiro · 292,5k milhas · só 7 pedidos
+🌐 Outras: R$ 64,14 o milheiro · 9,1 milhões de milhas · 8 milhões a R$ 12,50
+
+Total: 65,5 milhões de milhas pedidas.`;
+
+  const parsed = parseLcmBulletinText(realLcmSample);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.bulletinDate, "06/12/2026");
+  assert.equal(parsed.safetyBufferBrl, 0.5);
+  assert.equal(parsed.updates.LATAM?.rawAverageBrl, 25.01);
+  assert.equal(parsed.updates.LATAM?.finalRateBrl, 25.51);
+  assert.equal(parsed.updates.GOL?.rawAverageBrl, 16.61);
+  assert.equal(parsed.updates.GOL?.finalRateBrl, 17.11);
+  assert.equal(parsed.updates.AZUL?.rawAverageBrl, 13.58);
+  assert.equal(parsed.updates.AZUL?.finalRateBrl, 14.08);
+  assert.equal(parsed.updates.TAP?.rawAverageBrl, 46.3);
+  assert.equal(parsed.updates.TAP?.finalRateBrl, 46.8);
+  assert.equal(parsed.updates.IBERIA?.rawAverageBrl, 50.5);
+  assert.equal(parsed.updates.IBERIA?.finalRateBrl, 51.0);
+  assert.equal(parsed.extraPrograms.length, 1);
+
+  const updated = applyLcmUpdatesToPricingConfig(DEFAULT_DB.pricingConfig, parsed);
+  assert.equal(updated.mileCostPerThousand.LATAM, 25.51);
+  assert.equal(updated.mileCostPerThousand.GOL, 17.11);
+  assert.equal(updated.mileCostPerThousand.AZUL, 14.08);
+  assert.equal(updated.mileCostPerThousand.TAP, 46.8);
+  assert.equal(updated.mileCostPerThousand.IBERIA, 51.0);
+  // Preserva companhias que não vêm no boletim
+  assert.equal(
+    updated.mileCostPerThousand.AMERICAN,
+    DEFAULT_DB.pricingConfig.mileCostPerThousand.AMERICAN
+  );
 });
