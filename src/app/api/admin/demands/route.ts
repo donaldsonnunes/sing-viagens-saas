@@ -161,6 +161,10 @@ export async function POST(request: Request) {
       body?.pnr !== undefined
         ? String(body.pnr).trim().toUpperCase() || "AGUARDANDO"
         : order.pnr;
+    const totalMilesRequired =
+      body?.totalMilesRequired !== undefined && body?.totalMilesRequired !== ""
+        ? Math.max(0, Math.round(Number(body.totalMilesRequired) || 0))
+        : Number(order.totalMilesRequired || 0);
     const milesSellerName =
       body?.milesSellerName !== undefined
         ? String(body.milesSellerName).trim()
@@ -169,6 +173,15 @@ export async function POST(request: Request) {
       body?.milesSellerEmail !== undefined
         ? String(body.milesSellerEmail).trim().toLowerCase()
         : order.milesSellerEmail || "";
+    const milesSellerPixKey =
+      body?.milesSellerPixKey !== undefined
+        ? String(body.milesSellerPixKey).trim()
+        : order.milesSellerPixKey || "";
+    const milesPurchaseAmountBrl =
+      body?.milesPurchaseAmountBrl !== undefined &&
+      body?.milesPurchaseAmountBrl !== ""
+        ? Math.max(0, Number(body.milesPurchaseAmountBrl) || 0)
+        : Number(order.milesPurchaseAmountBrl ?? order.milesCostTotal ?? 0);
     const emissionDatetimeRaw =
       body?.emissionDatetime !== undefined
         ? String(body.emissionDatetime || "").trim()
@@ -236,6 +249,7 @@ export async function POST(request: Request) {
       order.airlineDirectReferencePrice > finalAmountBrl
         ? Math.max(0, order.airlineDirectReferencePrice - finalAmountBrl)
         : order.savingsAmount;
+    const recalculatedProfit = Math.max(0, finalAmountBrl - milesPurchaseAmountBrl);
     const whatsappPaymentSentAt =
       action === "MOVE_TO_PENDING_PAYMENT"
         ? new Date().toISOString()
@@ -245,8 +259,13 @@ export async function POST(request: Request) {
       demandStatus: nextDemandStatus,
       status: legacyStatus,
       pnr,
+      totalMilesRequired,
       milesSellerName,
       milesSellerEmail,
+      milesSellerPixKey,
+      milesPurchaseAmountBrl,
+      milesCostTotal: milesPurchaseAmountBrl,
+      singProfitAmount: recalculatedProfit,
       emissionDatetime,
       finalAmountBrl,
       singTotalPrice: finalAmountBrl,
@@ -270,8 +289,13 @@ export async function POST(request: Request) {
       demandStatus: nextDemandStatus,
       status: legacyStatus,
       pnr,
+      totalMilesRequired,
       milesSellerName,
       milesSellerEmail,
+      milesSellerPixKey,
+      milesPurchaseAmountBrl,
+      milesCostTotal: milesPurchaseAmountBrl,
+      singProfitAmount: recalculatedProfit,
       emissionDatetime,
       finalAmountBrl,
       singTotalPrice: finalAmountBrl,

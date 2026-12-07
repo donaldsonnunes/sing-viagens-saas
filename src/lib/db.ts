@@ -107,6 +107,8 @@ export interface PurchaseOrderItem {
   destinationCity?: string;
   milesSellerName?: string;
   milesSellerEmail?: string;
+  milesSellerPixKey?: string;
+  milesPurchaseAmountBrl?: number | null;
   emissionDatetime?: string | null;
   finalAmountBrl?: number | null;
   pixKey?: string;
@@ -520,6 +522,12 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
               destinationCity: o.destination_city || o.destination || "",
               milesSellerName: o.miles_seller_name || "",
               milesSellerEmail: o.miles_seller_email || "",
+              milesSellerPixKey: o.miles_seller_pix_key || "",
+              milesPurchaseAmountBrl:
+                o.miles_purchase_amount_brl !== null &&
+                o.miles_purchase_amount_brl !== undefined
+                  ? Number(o.miles_purchase_amount_brl)
+                  : milesCost,
               emissionDatetime: o.emission_datetime || null,
               finalAmountBrl:
                 o.final_amount_brl !== null && o.final_amount_brl !== undefined
@@ -687,6 +695,12 @@ export async function insertOrderToSupabase(order: PurchaseOrderItem): Promise<v
         destination_city: order.destinationCity || order.destination,
         miles_seller_name: order.milesSellerName || "",
         miles_seller_email: order.milesSellerEmail || "",
+        miles_seller_pix_key: order.milesSellerPixKey || "",
+        miles_purchase_amount_brl:
+          order.milesPurchaseAmountBrl !== undefined &&
+          order.milesPurchaseAmountBrl !== null
+            ? Number(order.milesPurchaseAmountBrl)
+            : milesCost,
         emission_datetime: order.emissionDatetime || null,
         final_amount_brl:
           order.finalAmountBrl !== undefined && order.finalAmountBrl !== null
@@ -712,8 +726,13 @@ export async function updateOrderCrmInSupabase(
     demandStatus?: string;
     status?: "CONFIRMADO" | "EM_EMISSAO" | "CANCELADO";
     pnr?: string;
+    totalMilesRequired?: number;
     milesSellerName?: string;
     milesSellerEmail?: string;
+    milesSellerPixKey?: string;
+    milesPurchaseAmountBrl?: number | null;
+    milesCostTotal?: number;
+    singProfitAmount?: number;
     emissionDatetime?: string | null;
     finalAmountBrl?: number | null;
     singTotalPrice?: number;
@@ -732,10 +751,20 @@ export async function updateOrderCrmInSupabase(
     if (patch.demandStatus !== undefined) payload.demand_status = patch.demandStatus;
     if (patch.status !== undefined) payload.status = patch.status;
     if (patch.pnr !== undefined) payload.pnr = patch.pnr;
+    if (patch.totalMilesRequired !== undefined)
+      payload.total_miles_required = Math.max(0, Math.round(patch.totalMilesRequired));
     if (patch.milesSellerName !== undefined)
       payload.miles_seller_name = patch.milesSellerName;
     if (patch.milesSellerEmail !== undefined)
       payload.miles_seller_email = patch.milesSellerEmail;
+    if (patch.milesSellerPixKey !== undefined)
+      payload.miles_seller_pix_key = patch.milesSellerPixKey;
+    if (patch.milesPurchaseAmountBrl !== undefined)
+      payload.miles_purchase_amount_brl = patch.milesPurchaseAmountBrl;
+    if (patch.milesCostTotal !== undefined)
+      payload.miles_cost_total = patch.milesCostTotal;
+    if (patch.singProfitAmount !== undefined)
+      payload.sing_profit_amount = patch.singProfitAmount;
     if (patch.emissionDatetime !== undefined)
       payload.emission_datetime = patch.emissionDatetime;
     if (patch.finalAmountBrl !== undefined)

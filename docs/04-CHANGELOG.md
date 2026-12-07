@@ -14,7 +14,7 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 - **Tela CRM Operacional Kanban/Lista (`/admin/crm`) & API (`/api/admin/demands`)**:
   - Nova página dedicada `/admin/crm` (com botão em destaque no `/admin`) com visão **Kanban (5 colunas)** e **Lista**, filtros por etapa/busca e drawer lateral de gestão.
   - Exibe automaticamente total de milhas, empresa aérea/voo, cidade origem/destino, datas ida/volta e todos os dados dos passageiros com botão de copiar 1 clique e botão individual **"Enviar Bilhete no Zap"** por passageiro.
-  - Permite preencher **Vendedor das milhas**, **E-mail do vendedor**, **Data/hora da emissão**, **Localizador Oficial (PNR)**, **Valor Final** e **Dados do PIX**, com botão **"Gerar WhatsApp (Localizador + PIX) & Mudar p/ Pendente Pagamento"** (suporta disparo automático via `WHATSAPP_WEBHOOK_URL` e abertura imediata 1-clique `wa.me` + copiar texto).
+  - Permite preencher **Total de Milhas**, **Valor de Compra das Milhas**, **Vendedor das milhas**, **E-mail do vendedor**, **Chave PIX do Vendedor das Milhas** (com botão copiar e cálculo ao vivo do Lucro Líquido Real), **Data/hora da emissão**, **Localizador Oficial (PNR)**, **Valor Final ao Cliente** e **PIX Sing Viagens**, com compartilhamento direto para o **Telegram** (`t.me/share/url`, Web Share API nativa e Copiar Texto levando total de milhas + valor de compra das milhas + dados do voo/passageiros) e botão **"Gerar WhatsApp (Localizador + PIX) & Mudar p/ Pendente Pagamento"**.
   - Linha do tempo na `/conta` atualizada para refletir as 5 etapas reais e exibir Voucher/PNR somente após emissão oficial.
   - Cobertura ampliada para **19 testes unitários** em `tests/core.test.ts`.
 

@@ -934,6 +934,8 @@ export async function POST(request: Request) {
         demandStatus: "SOLICITACAO_PENDENTE" as const,
         milesSellerName: "",
         milesSellerEmail: "",
+        milesSellerPixKey: "",
+        milesPurchaseAmountBrl: milesCostTotal,
         emissionDatetime: null,
         pixKey: "",
         pixBeneficiary: "",

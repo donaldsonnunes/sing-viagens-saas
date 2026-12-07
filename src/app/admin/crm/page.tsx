@@ -64,6 +64,7 @@ interface DemandRecord {
     passportExpiry?: string;
   }>;
   totalMilesRequired?: number;
+  milesCostTotal?: number;
   singTotalPrice: number;
   finalAmountBrl: number;
   airlineDirectReferencePrice: number;
@@ -73,6 +74,8 @@ interface DemandRecord {
   demandStatus: DemandStatus;
   milesSellerName?: string;
   milesSellerEmail?: string;
+  milesSellerPixKey?: string;
+  milesPurchaseAmountBrl?: number | null;
   emissionDatetime?: string | null;
   pixKey?: string;
   pixBeneficiary?: string;
@@ -114,8 +117,11 @@ export default function AdminCrmPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [formStatus, setFormStatus] = useState<DemandStatus>("SOLICITACAO_PENDENTE");
   const [formPnr, setFormPnr] = useState("");
+  const [formTotalMiles, setFormTotalMiles] = useState("");
+  const [formMilesPurchaseAmount, setFormMilesPurchaseAmount] = useState("");
   const [formSellerName, setFormSellerName] = useState("");
   const [formSellerEmail, setFormSellerEmail] = useState("");
+  const [formSellerPixKey, setFormSellerPixKey] = useState("");
   const [formEmissionDatetime, setFormEmissionDatetime] = useState("");
   const [formFinalAmount, setFormFinalAmount] = useState("");
   const [formPixKey, setFormPixKey] = useState("");
@@ -173,8 +179,13 @@ export default function AdminCrmPage() {
     setSelectedId(d.id);
     setFormStatus(d.demandStatus);
     setFormPnr(d.pnr === "AGUARDANDO" ? "" : d.pnr || "");
+    setFormTotalMiles(String(d.totalMilesRequired ?? 0));
+    setFormMilesPurchaseAmount(
+      String(d.milesPurchaseAmountBrl ?? d.milesCostTotal ?? "")
+    );
     setFormSellerName(d.milesSellerName || "");
     setFormSellerEmail(d.milesSellerEmail || "");
+    setFormSellerPixKey(d.milesSellerPixKey || "");
     setFormEmissionDatetime(toDatetimeLocalValue(d.emissionDatetime));
     setFormFinalAmount(String(d.finalAmountBrl ?? d.singTotalPrice ?? ""));
     setFormPixKey(d.pixKey || defaults.pixKey || "");
@@ -191,7 +202,17 @@ export default function AdminCrmPage() {
 
   const handleNativeShareToApps = async () => {
     if (!selectedDemand) return;
-    const sharePayload = buildTelegramSupplierShareMessage(selectedDemand);
+    const sharePayload = buildTelegramSupplierShareMessage({
+      ...selectedDemand,
+      totalMilesRequired:
+        formTotalMiles !== ""
+          ? Number(formTotalMiles)
+          : selectedDemand.totalMilesRequired,
+      milesPurchaseAmountBrl:
+        formMilesPurchaseAmount !== ""
+          ? Number(formMilesPurchaseAmount)
+          : selectedDemand.milesPurchaseAmountBrl ?? selectedDemand.milesCostTotal,
+    });
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
         await navigator.share({
@@ -239,8 +260,14 @@ export default function AdminCrmPage() {
           orderId: selectedDemand.id,
           demandStatus: targetStatus,
           pnr: formPnr.trim() || "AGUARDANDO",
+          totalMilesRequired: formTotalMiles !== "" ? Number(formTotalMiles) : undefined,
+          milesPurchaseAmountBrl:
+            formMilesPurchaseAmount !== ""
+              ? Number(formMilesPurchaseAmount)
+              : undefined,
           milesSellerName: formSellerName,
           milesSellerEmail: formSellerEmail,
+          milesSellerPixKey: formSellerPixKey,
           emissionDatetime: formEmissionDatetime || null,
           finalAmountBrl: formFinalAmount ? Number(formFinalAmount) : undefined,
           pixKey: formPixKey,
@@ -787,8 +814,25 @@ export default function AdminCrmPage() {
                       Total de Milhas
                     </div>
                     <div className="font-mono font-black text-sm text-[#172C3B]">
-                      {Number(selectedDemand.totalMilesRequired || 0).toLocaleString("pt-BR")}{" "}
+                      {Number(
+                        formTotalMiles || selectedDemand.totalMilesRequired || 0
+                      ).toLocaleString("pt-BR")}{" "}
                       milhas
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-gray-500 uppercase font-bold">
+                      Valor Compra Milhas
+                    </div>
+                    <div className="font-mono font-black text-sm text-sky-800">
+                      {formatBRL(
+                        Number(
+                          formMilesPurchaseAmount ||
+                            selectedDemand.milesPurchaseAmountBrl ||
+                            selectedDemand.milesCostTotal ||
+                            0
+                        )
+                      )}
                     </div>
                   </div>
                   <div>
@@ -809,17 +853,10 @@ export default function AdminCrmPage() {
                   </div>
                   <div>
                     <div className="text-[10px] text-gray-500 uppercase font-bold">
-                      Cidade Origem
+                      Cidade Origem → Destino
                     </div>
                     <div className="font-bold text-[#172C3B]">
-                      {selectedDemand.originCity || selectedDemand.origin}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-gray-500 uppercase font-bold">
-                      Cidade Destino
-                    </div>
-                    <div className="font-bold text-[#172C3B]">
+                      {selectedDemand.originCity || selectedDemand.origin} →{" "}
                       {selectedDemand.destinationCity || selectedDemand.destination}
                     </div>
                   </div>
@@ -848,7 +885,18 @@ export default function AdminCrmPage() {
 
               {/* Bloco de Compartilhamento Rápido para Vendedor de Milhas (Telegram / App Celular) */}
               {(() => {
-                const tgShare = buildTelegramSupplierShareMessage(selectedDemand);
+                const tgShare = buildTelegramSupplierShareMessage({
+                  ...selectedDemand,
+                  totalMilesRequired:
+                    formTotalMiles !== ""
+                      ? Number(formTotalMiles)
+                      : selectedDemand.totalMilesRequired,
+                  milesPurchaseAmountBrl:
+                    formMilesPurchaseAmount !== ""
+                      ? Number(formMilesPurchaseAmount)
+                      : selectedDemand.milesPurchaseAmountBrl ??
+                        selectedDemand.milesCostTotal,
+                });
                 return (
                   <div className="rounded-2xl bg-sky-50 border border-sky-200 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -857,7 +905,7 @@ export default function AdminCrmPage() {
                           Enviar para Vendedor de Milhas (Telegram / Balcão)
                         </div>
                         <p className="text-[11px] text-sky-800/80">
-                          Envia apenas dados do voo, milhas e passageiros em formato amigável (sem expor preço de venda ou margem).
+                          Inclui voo, <strong>total de milhas</strong>, <strong>valor de compra das milhas</strong> e dados completos dos passageiros (sem expor preço final ao cliente ou margem).
                         </p>
                       </div>
                       <button
@@ -1047,6 +1095,36 @@ export default function AdminCrmPage() {
 
                   <div>
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                      Total de Milhas da Viagem
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={100}
+                      value={formTotalMiles}
+                      onChange={(e) => setFormTotalMiles(e.target.value)}
+                      placeholder="Ex.: 34000"
+                      className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-bold text-[#172C3B]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                      Valor de Compra das Milhas (R$)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      value={formMilesPurchaseAmount}
+                      onChange={(e) => setFormMilesPurchaseAmount(e.target.value)}
+                      placeholder="Ex.: 780.00"
+                      className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-extrabold text-sky-800"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
                       Vendedor das Milhas
                     </label>
                     <input
@@ -1069,6 +1147,35 @@ export default function AdminCrmPage() {
                       placeholder="vendedor@milhas.com.br"
                       className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs"
                     />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-sky-900 mb-1">
+                      Chave PIX do Vendedor das Milhas (para pagar o vendedor)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={formSellerPixKey}
+                        onChange={(e) => setFormSellerPixKey(e.target.value)}
+                        placeholder="Chave PIX (CPF, CNPJ, E-mail, Celular ou Aleatória) do vendedor"
+                        className="flex-1 rounded-xl border border-sky-300 bg-sky-50/40 px-3 py-2 text-xs font-mono"
+                      />
+                      {formSellerPixKey && (
+                        <button
+                          type="button"
+                          onClick={() => copyText("seller-pix", formSellerPixKey)}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-bold transition shrink-0"
+                        >
+                          {copiedKey === "seller-pix" ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <ClipboardCopy className="w-3.5 h-3.5" />
+                          )}
+                          <span>{copiedKey === "seller-pix" ? "Copiado!" : "Copiar PIX"}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div>
@@ -1098,7 +1205,7 @@ export default function AdminCrmPage() {
 
                   <div>
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Valor Final da Viagem (R$) *
+                      Valor Final ao Cliente (R$) *
                     </label>
                     <input
                       type="number"
@@ -1111,11 +1218,29 @@ export default function AdminCrmPage() {
                   </div>
                 </div>
 
-                {/* Dados do PIX para envio ao cliente */}
+                {/* Margem Líquida Real (Venda - Compra das Milhas) */}
+                {Number(formFinalAmount || 0) > 0 &&
+                  Number(formMilesPurchaseAmount || 0) > 0 && (
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-emerald-900">
+                        Lucro Líquido Real (Valor Final − Compra das Milhas):
+                      </span>
+                      <span className="font-mono font-black text-sm text-emerald-700">
+                        {formatBRL(
+                          Number(formFinalAmount) - Number(formMilesPurchaseAmount)
+                        )}
+                      </span>
+                    </div>
+                  )}
+
+                {/* Dados do PIX da Sing para cobrança enviada ao cliente no WhatsApp */}
                 <div className="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="sm:col-span-2 text-[11px] font-extrabold uppercase tracking-wider text-gray-500">
+                    PIX da Sing Viagens (enviado ao cliente no WhatsApp ao mudar para Pendente Pagamento)
+                  </div>
                   <div>
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Chave PIX para Pagamento *
+                      Chave PIX Sing Viagens (Cobrança Cliente) *
                     </label>
                     <input
                       type="text"

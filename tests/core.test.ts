@@ -965,6 +965,7 @@ test("CRM de Demandas: normaliza status e gera mensagens WhatsApp (Cobrança PIX
     passengersSummary: "2 Adultos",
     passengersCount: 2,
     totalMilesRequired: 34000,
+    milesPurchaseAmountBrl: 782.5,
     passengersDetails: [
       {
         typeLabel: "Adulto 1",
@@ -978,6 +979,7 @@ test("CRM de Demandas: normaliza status e gera mensagens WhatsApp (Cobrança PIX
   });
   assert.ok(tgMsg.telegramShareUrl.startsWith("https://t.me/share/url?"));
   assert.ok(tgMsg.formattedMessage.includes("34.000 milhas"));
+  assert.ok(tgMsg.formattedMessage.includes("782,50"));
   assert.ok(tgMsg.formattedMessage.includes("CARLOS MENDES"));
   assert.ok(tgMsg.formattedMessage.includes("17/02/2027"));
   assert.ok(!tgMsg.formattedMessage.includes("PIX"), "Não deve expor dados de PIX/margem para o vendedor");

@@ -296,6 +296,8 @@ export function buildTelegramSupplierShareMessage(demand: {
   passengersSummary: string;
   passengersCount?: number;
   totalMilesRequired?: number;
+  milesPurchaseAmountBrl?: number | null;
+  milesCostTotal?: number;
   passengersDetails?: Array<Partial<PassengerDetailItem>>;
 }): {
   title: string;
@@ -312,12 +314,22 @@ export function buildTelegramSupplierShareMessage(demand: {
     demand.totalMilesRequired && demand.totalMilesRequired > 0
       ? `${Number(demand.totalMilesRequired).toLocaleString("pt-BR")} milhas`
       : "A confirmar";
+  const purchaseVal = Number(
+    demand.milesPurchaseAmountBrl ?? demand.milesCostTotal ?? 0
+  );
+  const purchaseText =
+    purchaseVal > 0
+      ? purchaseVal.toLocaleString("pt-BR", {
+          style: "currency",
+          currency: "BRL",
+        })
+      : "A combinar";
 
   const lines: string[] = [
     `✈️ SOLICITAÇÃO DE EMISSÃO — SING VIAGENS`,
     `Protocolo: ${demand.id}`,
     ``,
-    `📌 DADOS DO VOO`,
+    `📌 DADOS DO VOO & MILHAS`,
     `• Cia Aérea: ${demand.airline}`,
     `• Voo(s): ${demand.flightCode}`,
     `• Trecho: ${routeFrom} → ${routeTo}`,
@@ -325,7 +337,8 @@ export function buildTelegramSupplierShareMessage(demand: {
     ...(demand.returnDate
       ? [`• Volta: ${formatDateBr(demand.returnDate)}`]
       : [`• Tipo: Somente Ida`]),
-    `• Milhas estimadas: ${milesText}`,
+    `• Total de milhas: ${milesText}`,
+    `• Valor de compra das milhas: ${purchaseText}`,
     `• Passageiros: ${paxCount} (${demand.passengersSummary})`,
     ``,
     `👥 DADOS DOS PASSAGEIROS`,
