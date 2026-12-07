@@ -1,0 +1,420 @@
+export type AssistedQuoteStatus =
+  | "RASCUNHO"
+  | "COTADA"
+  | "ENVIADA_CLIENTE"
+  | "APROVADA"
+  | "CONVERTIDA_DEMANDA"
+  | "RECUSADA"
+  | "EXPIRADA";
+
+export const ALL_ASSISTED_QUOTE_STATUSES: AssistedQuoteStatus[] = [
+  "RASCUNHO",
+  "COTADA",
+  "ENVIADA_CLIENTE",
+  "APROVADA",
+  "CONVERTIDA_DEMANDA",
+  "RECUSADA",
+  "EXPIRADA",
+];
+
+export const ASSISTED_QUOTE_STATUS_META: Record<
+  AssistedQuoteStatus,
+  {
+    label: string;
+    shortLabel: string;
+    badgeClass: string;
+  }
+> = {
+  RASCUNHO: {
+    label: "Rascunho",
+    shortLabel: "Rascunho",
+    badgeClass: "bg-gray-100 text-gray-700 border-gray-300",
+  },
+  COTADA: {
+    label: "Cotada (Pronta p/ Envio)",
+    shortLabel: "Cotada",
+    badgeClass: "bg-sky-50 text-sky-800 border-sky-200",
+  },
+  ENVIADA_CLIENTE: {
+    label: "Enviada ao Cliente",
+    shortLabel: "Enviada",
+    badgeClass: "bg-amber-50 text-amber-900 border-amber-200",
+  },
+  APROVADA: {
+    label: "Aprovada pelo Cliente",
+    shortLabel: "Aprovada",
+    badgeClass: "bg-purple-50 text-purple-800 border-purple-200",
+  },
+  CONVERTIDA_DEMANDA: {
+    label: "Convertida em Demanda (CRM)",
+    shortLabel: "No CRM",
+    badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  },
+  RECUSADA: {
+    label: "Recusada / Não fechou",
+    shortLabel: "Recusada",
+    badgeClass: "bg-red-50 text-red-700 border-red-200",
+  },
+  EXPIRADA: {
+    label: "Expirada",
+    shortLabel: "Expirada",
+    badgeClass: "bg-zinc-100 text-zinc-600 border-zinc-300",
+  },
+};
+
+export const CONTACT_CHANNEL_OPTIONS = [
+  { value: "WHATSAPP", label: "WhatsApp" },
+  { value: "INSTAGRAM", label: "Instagram / Direct" },
+  { value: "TELEFONE", label: "Telefone / Ligação" },
+  { value: "PRESENCIAL", label: "Atendimento Presencial" },
+  { value: "EMAIL", label: "E-mail" },
+  { value: "INDICACAO", label: "Indicação / Parceiro" },
+] as const;
+
+export interface AssistedQuotePassenger {
+  typeLabel?: string;
+  firstName?: string;
+  lastName?: string;
+  fullName: string;
+  cpf?: string;
+  birthDate?: string;
+  email?: string;
+  phone?: string;
+  passport?: string;
+  passportExpiry?: string;
+}
+
+export interface AssistedQuoteItem {
+  id: string;
+  originatedByAdminEmail: string;
+  originatedByAdminName: string;
+  createdByAdminEmail: string;
+  status: AssistedQuoteStatus;
+  customerUserId?: string | null;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  customerCpf: string;
+  contactChannel: string;
+  clientRequestNotes: string;
+  origin: string;
+  destination: string;
+  originCity: string;
+  destinationCity: string;
+  tripType: "ROUND_TRIP" | "ONE_WAY";
+  departureDate: string;
+  returnDate?: string | null;
+  cabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS";
+  adults: number;
+  childrenAges: number[];
+  passengersSummary: string;
+  passengersDetails: AssistedQuotePassenger[];
+  airline: string;
+  flightCode: string;
+  outboundDepartureTime: string;
+  outboundArrivalTime: string;
+  returnAirline: string;
+  returnFlightCode: string;
+  returnDepartureTime: string;
+  returnArrivalTime: string;
+  totalMilesRequired: number;
+  milesCostTotal: number;
+  singTotalPrice: number;
+  airlineDirectReferencePrice: number;
+  savingsAmount: number;
+  selectedOptionsSnapshot?: Record<string, any>;
+  convertedOrderId?: string | null;
+  convertedAt?: string | null;
+  sentToClientAt?: string | null;
+  internalNotes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function normalizeAssistedQuoteStatus(
+  raw?: string | null
+): AssistedQuoteStatus {
+  const upper = String(raw || "").trim().toUpperCase();
+  if (
+    upper === "RASCUNHO" ||
+    upper === "COTADA" ||
+    upper === "ENVIADA_CLIENTE" ||
+    upper === "APROVADA" ||
+    upper === "CONVERTIDA_DEMANDA" ||
+    upper === "RECUSADA" ||
+    upper === "EXPIRADA"
+  ) {
+    return upper;
+  }
+  return "COTADA";
+}
+
+export function buildPassengersSummaryFromCounts(
+  adults: number,
+  childrenAges: number[] = []
+): string {
+  const safeAdults = Math.max(1, Number(adults) || 1);
+  const children = (childrenAges || []).filter(
+    (a) => Number(a) >= 2 && Number(a) <= 11
+  ).length;
+  const infants = (childrenAges || []).filter((a) => Number(a) < 2).length;
+  const teens = (childrenAges || []).filter((a) => Number(a) >= 12).length;
+  const totalAdults = safeAdults + teens;
+  const parts = [`${totalAdults} Adulto${totalAdults > 1 ? "s" : ""}`];
+  if (children > 0) {
+    parts.push(`${children} Criança${children > 1 ? "s" : ""}`);
+  }
+  if (infants > 0) {
+    parts.push(`${infants} Bebê${infants > 1 ? "s" : ""}`);
+  }
+  return parts.join(", ");
+}
+
+function formatDateBr(isoDate?: string | null): string {
+  if (!isoDate) return "—";
+  const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(isoDate);
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+function formatBrl(val: number): string {
+  return Number(val || 0).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+function normalizePhoneBr(raw?: string | null): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("55") && digits.length >= 12) return digits;
+  if (digits.length === 10 || digits.length === 11) return `55${digits}`;
+  return digits;
+}
+
+/**
+ * Monta mensagem profissional de proposta de cotação para enviar ao cliente no WhatsApp.
+ * Nunca expõe milheiro, custo interno de milhas ou margem da Sing Viagens.
+ */
+export function buildAssistedQuoteClientWhatsApp(quote: {
+  id: string;
+  customerName: string;
+  customerPhone?: string;
+  originatedByAdminName?: string;
+  originatedByAdminEmail?: string;
+  origin: string;
+  destination: string;
+  originCity?: string;
+  destinationCity?: string;
+  tripType: "ROUND_TRIP" | "ONE_WAY";
+  departureDate: string;
+  returnDate?: string | null;
+  airline?: string;
+  flightCode?: string;
+  outboundDepartureTime?: string;
+  outboundArrivalTime?: string;
+  returnAirline?: string;
+  returnFlightCode?: string;
+  returnDepartureTime?: string;
+  returnArrivalTime?: string;
+  passengersSummary: string;
+  singTotalPrice: number;
+  airlineDirectReferencePrice?: number;
+  savingsAmount?: number;
+  cabinClass?: string;
+}): {
+  targetPhone: string;
+  formattedMessage: string;
+  whatsappDeepLink: string;
+} {
+  const targetPhone = normalizePhoneBr(quote.customerPhone);
+  const firstName =
+    String(quote.customerName || "Cliente").trim().split(/\s+/)[0] || "Cliente";
+  const routeFrom = quote.originCity || quote.origin;
+  const routeTo = quote.destinationCity || quote.destination;
+  const cabinLabel =
+    quote.cabinClass === "BUSINESS"
+      ? "Executiva (Business)"
+      : quote.cabinClass === "PREMIUM_ECONOMY"
+      ? "Premium Economy"
+      : "Econômica";
+
+  const outTime =
+    quote.outboundDepartureTime && quote.outboundArrivalTime
+      ? ` • ${quote.outboundDepartureTime} → ${quote.outboundArrivalTime}`
+      : quote.outboundDepartureTime
+      ? ` • Saída ${quote.outboundDepartureTime}`
+      : "";
+  const retTime =
+    quote.returnDepartureTime && quote.returnArrivalTime
+      ? ` • ${quote.returnDepartureTime} → ${quote.returnArrivalTime}`
+      : quote.returnDepartureTime
+      ? ` • Saída ${quote.returnDepartureTime}`
+      : "";
+
+  const directRef = Number(quote.airlineDirectReferencePrice || 0);
+  const singPrice = Number(quote.singTotalPrice || 0);
+  const savings =
+    quote.savingsAmount && quote.savingsAmount > 0
+      ? Number(quote.savingsAmount)
+      : directRef > singPrice
+      ? Math.round((directRef - singPrice) * 100) / 100
+      : 0;
+
+  const lines: string[] = [
+    `✈️ *COTAÇÃO PERSONALIZADA — SING VIAGENS*`,
+    `Olá, ${firstName}! Segue a cotação preparada para sua viagem:`,
+    ``,
+    `📌 *RESUMO DO ITINERÁRIO*`,
+    `• *Protocolo:* ${quote.id}`,
+    `• *Trecho:* ${routeFrom} → ${routeTo}`,
+    `• *Ida:* ${formatDateBr(quote.departureDate)}${outTime}`,
+    ...(quote.airline || quote.flightCode
+      ? [
+          `  └ ${quote.airline || "Cia Aérea"}${
+            quote.flightCode ? ` • Voo ${quote.flightCode}` : ""
+          }`,
+        ]
+      : []),
+    ...(quote.tripType === "ROUND_TRIP" && quote.returnDate
+      ? [
+          `• *Volta:* ${formatDateBr(quote.returnDate)}${retTime}`,
+          ...(quote.returnAirline || quote.returnFlightCode
+            ? [
+                `  └ ${quote.returnAirline || quote.airline || "Cia Aérea"}${
+                  quote.returnFlightCode ? ` • Voo ${quote.returnFlightCode}` : ""
+                }`,
+              ]
+            : []),
+        ]
+      : [`• *Modalidade:* Somente Ida`]),
+    `• *Passageiros:* ${quote.passengersSummary}`,
+    `• *Classe:* ${cabinLabel}`,
+    ``,
+    `💰 *CONDIÇÃO EXCLUSIVA SING VIAGENS*`,
+    `• *Valor Total (com taxas inclusas):* *${formatBrl(singPrice)}*`,
+    ...(directRef > singPrice
+      ? [
+          `• *Valor médio na Cia Aérea:* ~${formatBrl(directRef)}`,
+          `• *Sua economia estimada:* *${formatBrl(savings)}* 🎉`,
+        ]
+      : []),
+    ``,
+    `⏳ _Tarifas aéreas em milhas são dinâmicas e sujeitas à disponibilidade de assentos no momento da emissão._`,
+    ``,
+    `Se aprovar esta opção, basta responder *"QUERO EMITIR"* com os dados dos passageiros (Nome completo, CPF e Data de nascimento) que já iniciamos a emissão imediata!`,
+    ``,
+    `Atendimento: *${
+      quote.originatedByAdminName ||
+      quote.originatedByAdminEmail ||
+      "Equipe Sing Viagens"
+    }* — Sing Viagens e Turismo`,
+  ];
+
+  const formattedMessage = lines.join("\n");
+  const whatsappDeepLink = targetPhone
+    ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(formattedMessage)}`
+    : `https://wa.me/?text=${encodeURIComponent(formattedMessage)}`;
+
+  return { targetPhone, formattedMessage, whatsappDeepLink };
+}
+
+export interface AssistedQuoteStatsSummary {
+  totalQuotes: number;
+  openQuotes: number;
+  sentQuotes: number;
+  convertedQuotes: number;
+  conversionRatePercent: number;
+  totalQuotedVolumeBrl: number;
+  convertedVolumeBrl: number;
+  byOriginAdmin: Array<{
+    adminEmail: string;
+    adminName: string;
+    total: number;
+    converted: number;
+    volumeBrl: number;
+  }>;
+}
+
+export function computeAssistedQuoteStats(
+  quotes: Array<{
+    status: AssistedQuoteStatus;
+    originatedByAdminEmail: string;
+    originatedByAdminName?: string;
+    singTotalPrice: number;
+  }>
+): AssistedQuoteStatsSummary {
+  let openQuotes = 0;
+  let sentQuotes = 0;
+  let convertedQuotes = 0;
+  let totalQuotedVolumeBrl = 0;
+  let convertedVolumeBrl = 0;
+
+  const adminMap = new Map<
+    string,
+    {
+      adminEmail: string;
+      adminName: string;
+      total: number;
+      converted: number;
+      volumeBrl: number;
+    }
+  >();
+
+  for (const q of quotes) {
+    const val = Number(q.singTotalPrice || 0);
+    totalQuotedVolumeBrl += val;
+    if (
+      q.status === "RASCUNHO" ||
+      q.status === "COTADA" ||
+      q.status === "ENVIADA_CLIENTE" ||
+      q.status === "APROVADA"
+    ) {
+      openQuotes += 1;
+    }
+    if (q.status === "ENVIADA_CLIENTE") {
+      sentQuotes += 1;
+    }
+    if (q.status === "CONVERTIDA_DEMANDA") {
+      convertedQuotes += 1;
+      convertedVolumeBrl += val;
+    }
+
+    const key = String(q.originatedByAdminEmail || "desconhecido").toLowerCase();
+    const cur = adminMap.get(key) || {
+      adminEmail: key,
+      adminName: q.originatedByAdminName || key,
+      total: 0,
+      converted: 0,
+      volumeBrl: 0,
+    };
+    cur.total += 1;
+    if (q.status === "CONVERTIDA_DEMANDA") {
+      cur.converted += 1;
+      cur.volumeBrl += val;
+    }
+    if (!cur.adminName && q.originatedByAdminName) {
+      cur.adminName = q.originatedByAdminName;
+    }
+    adminMap.set(key, cur);
+  }
+
+  const totalQuotes = quotes.length;
+  const conversionRatePercent =
+    totalQuotes > 0
+      ? Math.round((convertedQuotes / totalQuotes) * 1000) / 10
+      : 0;
+
+  return {
+    totalQuotes,
+    openQuotes,
+    sentQuotes,
+    convertedQuotes,
+    conversionRatePercent,
+    totalQuotedVolumeBrl: Math.round(totalQuotedVolumeBrl * 100) / 100,
+    convertedVolumeBrl: Math.round(convertedVolumeBrl * 100) / 100,
+    byOriginAdmin: Array.from(adminMap.values()).sort(
+      (a, b) => b.converted - a.converted || b.total - a.total
+    ),
+  };
+}

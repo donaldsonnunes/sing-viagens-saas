@@ -26,6 +26,7 @@ import {
 import { AdminV3ModulesPanel } from "@/components/AdminV3ModulesPanel";
 import { LcmMilesImporterCard } from "@/components/LcmMilesImporterCard";
 import { AdminTeamAccessCard } from "@/components/AdminTeamAccessCard";
+import { AdminFinanceAndSuppliersCard } from "@/components/AdminFinanceAndSuppliersCard";
 import {
   ADMIN_MODULE_META,
   ADMIN_PROFILE_META,
@@ -569,6 +570,13 @@ export default function AdminPricingPage() {
             <span>Abrir CRM de Demandas de Viagens</span>
             <ArrowRight className="w-4 h-4" />
           </Link>
+          <Link
+            href="/admin/cotacoes"
+            className="inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-[#172C3B] text-[#BD9472] font-extrabold text-xs hover:bg-[#0E1B24] transition shadow"
+          >
+            <span>Abrir Cotação via Atendente</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
         </div>
       </div>
     );
@@ -605,6 +613,13 @@ export default function AdminPricingPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              href="/admin/cotacoes"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-sky-500 text-[#09090B] font-display font-extrabold text-xs sm:text-sm hover:bg-sky-400 transition shadow"
+            >
+              <span>Cotação via Atendente</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
             {canCrm && (
               <Link
                 href="/admin/crm"
@@ -1756,6 +1771,9 @@ export default function AdminPricingPage() {
           )}
         </div>
         )}
+
+        {/* Financeiro Real (Contas a Receber / Contas a Pagar) & Cadastro de Fornecedores de Milhas */}
+        {canManage && <AdminFinanceAndSuppliersCard />}
 
         {/* Gestão de Usuários Administradores & Perfis RBAC (Módulo Gerenciamento) */}
         {canManage && <AdminTeamAccessCard />}

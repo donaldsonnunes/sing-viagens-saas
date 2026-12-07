@@ -6,6 +6,7 @@ import {
   fetchDatabaseFromSupabase,
   fetchFrequentPassengersFromSupabase,
   FrequentPassengerItem,
+  generateTrackingToken,
   incrementCouponUsageInSupabase,
   insertOrderToSupabase,
   insertUserToSupabase,
@@ -32,7 +33,10 @@ import {
   verifyPassword,
 } from "@/lib/authSession";
 import { findVerifiedOfferForCheckout } from "@/lib/flightGateway";
-import { sendOrderConfirmationNotifications } from "@/lib/alertNotifier";
+import {
+  notifyTeamNewTravelDemand,
+  sendOrderConfirmationNotifications,
+} from "@/lib/alertNotifier";
 import { resolveEffectiveAdminAccess } from "@/lib/adminRbac";
 
 export async function GET(request: Request) {
@@ -977,14 +981,33 @@ export async function POST(request: Request) {
         paymentMethod,
         status: "EM_EMISSAO" as const,
         demandStatus: "SOLICITACAO_PENDENTE" as const,
+        milesSellerId: null,
         milesSellerName: "",
         milesSellerEmail: "",
         milesSellerPixKey: "",
         milesPurchaseAmountBrl: milesCostTotal,
+        milesSellerPaid: false,
+        milesSellerPaidAt: null,
+        assignedOperatorEmail: "",
+        lastUpdatedByEmail: userEmail,
+        crmAuditLog: [
+          {
+            at: nowIso,
+            actorEmail: userEmail,
+            actorName: body.customerName || session?.name || "Cliente",
+            action: "DEMANDA_CRIADA",
+            summary: `Solicitação criada (${body.origin || "GRU"} → ${
+              body.destination || "GIG"
+            }, ${Math.max(1, passengersDetails.length || 1)} pax, ${totalMilesRequired.toLocaleString(
+              "pt-BR"
+            )} milhas)`,
+          },
+        ],
         emissionDatetime: null,
         pixKey: "",
         pixBeneficiary: "",
         pixCopyPaste: "",
+        trackingToken: generateTrackingToken(),
         crmNotes: "",
         whatsappPaymentSentAt: null,
         updatedAt: nowIso,
@@ -993,6 +1016,24 @@ export async function POST(request: Request) {
       db.orders.unshift(newOrder);
       await insertOrderToSupabase(newOrder);
       writeDb(db);
+
+      // Alerta instantâneo não bloqueante para a equipe (Telegram Bot e/ou WhatsApp Webhook)
+      notifyTeamNewTravelDemand({
+        id: newOrder.id,
+        customerName: newOrder.customerName,
+        customerPhone: newOrder.customerPhone,
+        originCity: newOrder.originCity,
+        destinationCity: newOrder.destinationCity,
+        airline: newOrder.airline,
+        flightCode: newOrder.flightCode,
+        departureDate: newOrder.departureDate,
+        returnDate: newOrder.returnDate,
+        outboundDepartureTime: newOrder.outboundDepartureTime,
+        outboundArrivalTime: newOrder.outboundArrivalTime,
+        passengersCount: newOrder.passengersCount,
+        totalMilesRequired: newOrder.totalMilesRequired,
+        singTotalPrice: newOrder.singTotalPrice,
+      }).catch(() => {});
 
       const updatedFrequentPassengers =
         await fetchFrequentPassengersFromSupabase(userEmail);

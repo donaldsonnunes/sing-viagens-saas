@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { buildSupabaseServerHeaders, SUPABASE_URL, readDb } from "@/lib/db";
+import { normalizeDemandStatus } from "@/lib/travelDemandCrm";
 
 /**
  * GET /api/payments/status?orderId=...
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
     const res = await fetch(
       `${SUPABASE_URL}/rest/v1/orders?id=eq.${encodeURIComponent(
         orderId
-      )}&select=id,pnr,status&limit=1`,
+      )}&select=id,pnr,status,demand_status,pix_paid_at&limit=1`,
       {
         headers: buildSupabaseServerHeaders(),
         cache: "no-store",
@@ -34,6 +35,11 @@ export async function GET(request: Request) {
           orderId: rows[0].id,
           pnr: rows[0].pnr,
           status: rows[0].status,
+          demandStatus: normalizeDemandStatus(
+            rows[0].demand_status,
+            rows[0].status
+          ),
+          pixPaidAt: rows[0].pix_paid_at || null,
         });
       }
     }
@@ -54,5 +60,7 @@ export async function GET(request: Request) {
     orderId: local.id,
     pnr: local.pnr,
     status: local.status,
+    demandStatus: normalizeDemandStatus(local.demandStatus, local.status),
+    pixPaidAt: local.pixPaidAt || null,
   });
 }

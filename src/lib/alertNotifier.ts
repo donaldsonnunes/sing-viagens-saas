@@ -472,3 +472,235 @@ export async function sendApiSearchResultsToAdminWhatsApp(
     whatsappDeepLink,
   };
 }
+
+export interface NewDemandTeamAlertInput {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  originCity: string;
+  destinationCity: string;
+  airline: string;
+  flightCode: string;
+  departureDate: string;
+  returnDate?: string;
+  outboundDepartureTime?: string;
+  outboundArrivalTime?: string;
+  passengersCount: number;
+  totalMilesRequired: number;
+  singTotalPrice: number;
+}
+
+/**
+ * Envia alerta instantâneo para a equipe (Telegram Bot e/ou WhatsApp Webhook)
+ * assim que uma nova solicitação de viagem entra em SOLICITACAO_PENDENTE.
+ */
+export async function notifyTeamNewTravelDemand(
+  demand: NewDemandTeamAlertInput
+): Promise<{ telegramSent: boolean; whatsappSent: boolean }> {
+  const siteBase = (
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br"
+  ).replace(/\/+$/, "");
+  const crmUrl = `${siteBase}/admin/crm`;
+  const fmtBrl = (v: number) =>
+    Number(v || 0).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    });
+
+  const timeInfo =
+    demand.outboundDepartureTime && demand.outboundArrivalTime
+      ? ` (${demand.outboundDepartureTime}→${demand.outboundArrivalTime})`
+      : "";
+
+  const text = [
+    `🚨 *NOVA DEMANDA DE VIAGEM — SING VIAGENS*`,
+    `Protocolo: \`${demand.id}\` • Status: *Solicitação Pendente*`,
+    ``,
+    `🛫 *Trecho:* ${demand.originCity} → ${demand.destinationCity}`,
+    `🏢 *Cia / Voo:* ${demand.airline} • ${demand.flightCode}`,
+    `📅 *Ida:* ${demand.departureDate}${timeInfo}${
+      demand.returnDate ? ` | *Volta:* ${demand.returnDate}` : " (Somente Ida)"
+    }`,
+    `👥 *Passageiros:* ${demand.passengersCount} | 🪙 *Milhas:* ${Number(
+      demand.totalMilesRequired || 0
+    ).toLocaleString("pt-BR")}`,
+    `👤 *Cliente:* ${demand.customerName} (${demand.customerPhone})`,
+    `💰 *Valor Estimado:* ${fmtBrl(demand.singTotalPrice)}`,
+    ``,
+    `👉 Atender agora no CRM: ${crmUrl}`,
+  ].join("\n");
+
+  let telegramSent = false;
+  let whatsappSent = false;
+
+  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const rawChatIds =
+    process.env.TELEGRAM_ALERTS_CHAT_ID?.trim() ||
+    process.env.TELEGRAM_ALLOWED_USER_IDS?.trim() ||
+    "";
+  const chatIds = rawChatIds
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  if (botToken && chatIds.length > 0) {
+    for (const chatId of chatIds) {
+      try {
+        const res = await fetch(
+          `https://api.telegram.org/bot${botToken}/sendMessage`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text,
+              parse_mode: "Markdown",
+            }),
+          }
+        );
+        if (res.ok) telegramSent = true;
+      } catch (err) {
+        console.warn("[NewDemandAlert] Falha ao enviar Telegram:", err);
+      }
+    }
+  }
+
+  const webhookUrl = process.env.WHATSAPP_WEBHOOK_URL?.trim();
+  const webhookToken = process.env.WHATSAPP_WEBHOOK_TOKEN?.trim();
+  const teamPhone = (
+    process.env.SING_TEAM_WHATSAPP?.trim() ||
+    process.env.SING_ADMIN_WHATSAPP?.trim() ||
+    ""
+  ).replace(/\D/g, "");
+
+  if (webhookUrl && teamPhone) {
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (webhookToken) headers.Authorization = `Bearer ${webhookToken}`;
+      const res = await fetch(webhookUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          type: "NEW_TRAVEL_DEMAND_ALERT",
+          phone: teamPhone.length <= 11 ? `55${teamPhone}` : teamPhone,
+          orderId: demand.id,
+          crmUrl,
+          message: text,
+        }),
+      });
+      whatsappSent = res.ok;
+    } catch (err) {
+      console.warn("[NewDemandAlert] Falha ao enviar WhatsApp:", err);
+    }
+  }
+
+  return { telegramSent, whatsappSent };
+}
+
+/**
+ * Notifica instantaneamente a equipe (Telegram e/ou WhatsApp) quando um pagamento PIX
+ * é confirmado automaticamente pelo Webhook do gateway, movendo a demanda para PAGAMENTO_REALIZADO.
+ */
+export async function notifyTeamPaymentConfirmed(input: {
+  id: string;
+  pnr?: string;
+  customerName: string;
+  originCity?: string;
+  destinationCity?: string;
+  amountBrl: number;
+  provider?: string;
+}): Promise<{ telegramSent: boolean; whatsappSent: boolean }> {
+  const siteBase = (
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br"
+  ).replace(/\/+$/, "");
+  const crmUrl = `${siteBase}/admin/crm?demandId=${encodeURIComponent(input.id)}`;
+  const fmtBrl = (v: number) =>
+    Number(v || 0).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    });
+
+  const text = [
+    `💸 *PIX CONFIRMADO AUTOMATICAMENTE — SING VIAGENS*`,
+    `Protocolo: \`${input.id}\`${input.pnr && input.pnr !== "AGUARDANDO" ? ` • PNR: *${input.pnr}*` : ""}`,
+    `Status atualizado automaticamente para: *Pagamento Realizado* ✅`,
+    ``,
+    `👤 *Cliente:* ${input.customerName}`,
+    ...(input.originCity && input.destinationCity
+      ? [`🛫 *Trecho:* ${input.originCity} → ${input.destinationCity}`]
+      : []),
+    `💰 *Valor Recebido:* *${fmtBrl(input.amountBrl)}* (${input.provider || "Mercado Pago"})`,
+    ``,
+    `👉 Liberar/enviar bilhetes agora: ${crmUrl}`,
+  ].join("\n");
+
+  let telegramSent = false;
+  let whatsappSent = false;
+
+  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const rawChatIds =
+    process.env.TELEGRAM_ALERTS_CHAT_ID?.trim() ||
+    process.env.TELEGRAM_ALLOWED_USER_IDS?.trim() ||
+    "";
+  const chatIds = rawChatIds
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  if (botToken && chatIds.length > 0) {
+    for (const chatId of chatIds) {
+      try {
+        const res = await fetch(
+          `https://api.telegram.org/bot${botToken}/sendMessage`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text,
+              parse_mode: "Markdown",
+            }),
+          }
+        );
+        if (res.ok) telegramSent = true;
+      } catch (err) {
+        console.warn("[PaymentConfirmedAlert] Falha ao enviar Telegram:", err);
+      }
+    }
+  }
+
+  const webhookUrl = process.env.WHATSAPP_WEBHOOK_URL?.trim();
+  const webhookToken = process.env.WHATSAPP_WEBHOOK_TOKEN?.trim();
+  const teamPhone = (
+    process.env.SING_TEAM_WHATSAPP?.trim() ||
+    process.env.SING_ADMIN_WHATSAPP?.trim() ||
+    ""
+  ).replace(/\D/g, "");
+
+  if (webhookUrl && teamPhone) {
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (webhookToken) headers.Authorization = `Bearer ${webhookToken}`;
+      const res = await fetch(webhookUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          type: "PIX_PAYMENT_CONFIRMED_ALERT",
+          phone: teamPhone.length <= 11 ? `55${teamPhone}` : teamPhone,
+          orderId: input.id,
+          crmUrl,
+          message: text,
+        }),
+      });
+      whatsappSent = res.ok;
+    } catch (err) {
+      console.warn("[PaymentConfirmedAlert] Falha ao enviar WhatsApp:", err);
+    }
+  }
+
+  return { telegramSent, whatsappSent };
+}

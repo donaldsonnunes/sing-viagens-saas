@@ -902,11 +902,19 @@ export default function CheckoutPage() {
               </div>
 
               <div className="flex flex-wrap justify-center gap-3 pt-2">
+                {confirmedOrder.trackingToken && (
+                  <Link
+                    href={`/acompanhar/${confirmedOrder.trackingToken}`}
+                    className="px-6 py-3 rounded-xl bg-emerald-600 text-white font-extrabold text-xs sm:text-sm hover:bg-emerald-700 transition shadow"
+                  >
+                    Acompanhar ao Vivo (Timeline & PIX)
+                  </Link>
+                )}
                 <Link
                   href="/conta"
                   className="px-6 py-3 rounded-xl bg-[#172C3B] text-[#E8E2D9] font-extrabold text-xs sm:text-sm hover:bg-[#0E1B24] transition shadow"
                 >
-                  Acompanhar Minha Solicitação em Minha Conta
+                  Acompanhar em Minha Conta
                 </Link>
                 <Link
                   href="/pesquisa"

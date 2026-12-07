@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import {
@@ -83,6 +84,14 @@ export interface FrequentPassengerItem {
   createdAt: string;
 }
 
+export interface CrmAuditLogEntry {
+  at: string;
+  actorEmail: string;
+  actorName: string;
+  action: string;
+  summary: string;
+}
+
 export interface PurchaseOrderItem {
   id: string;
   pnr: string;
@@ -123,19 +132,35 @@ export interface PurchaseOrderItem {
   passengersCount?: number;
   originCity?: string;
   destinationCity?: string;
+  milesSellerId?: string | null;
   milesSellerName?: string;
   milesSellerEmail?: string;
   milesSellerPixKey?: string;
   milesPurchaseAmountBrl?: number | null;
+  milesSellerPaid?: boolean;
+  milesSellerPaidAt?: string | null;
+  assignedOperatorEmail?: string;
+  lastUpdatedByEmail?: string;
+  crmAuditLog?: CrmAuditLogEntry[];
   emissionDatetime?: string | null;
   finalAmountBrl?: number | null;
   pixKey?: string;
   pixBeneficiary?: string;
   pixCopyPaste?: string;
+  trackingToken?: string;
+  pixPaymentId?: string | null;
+  pixQrCodeBase64?: string | null;
+  pixExpiresAt?: string | null;
+  pixPaidAt?: string | null;
+  pixProvider?: string;
   crmNotes?: string;
   whatsappPaymentSentAt?: string | null;
   updatedAt?: string;
   createdAt: string;
+}
+
+export function generateTrackingToken(): string {
+  return `trk_${crypto.randomBytes(12).toString("hex")}`;
 }
 
 export interface FeaturedShowItem {
@@ -556,6 +581,7 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
               ),
               originCity: o.origin_city || o.origin || "",
               destinationCity: o.destination_city || o.destination || "",
+              milesSellerId: o.miles_seller_id || null,
               milesSellerName: o.miles_seller_name || "",
               milesSellerEmail: o.miles_seller_email || "",
               milesSellerPixKey: o.miles_seller_pix_key || "",
@@ -564,6 +590,11 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
                 o.miles_purchase_amount_brl !== undefined
                   ? Number(o.miles_purchase_amount_brl)
                   : milesCost,
+              milesSellerPaid: Boolean(o.miles_seller_paid),
+              milesSellerPaidAt: o.miles_seller_paid_at || null,
+              assignedOperatorEmail: o.assigned_operator_email || "",
+              lastUpdatedByEmail: o.last_updated_by_email || "",
+              crmAuditLog: Array.isArray(o.crm_audit_log) ? o.crm_audit_log : [],
               emissionDatetime: o.emission_datetime || null,
               finalAmountBrl:
                 o.final_amount_brl !== null && o.final_amount_brl !== undefined
@@ -572,6 +603,12 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
               pixKey: o.pix_key || "",
               pixBeneficiary: o.pix_beneficiary || "",
               pixCopyPaste: o.pix_copy_paste || "",
+              trackingToken: o.tracking_token || "",
+              pixPaymentId: o.pix_payment_id || null,
+              pixQrCodeBase64: o.pix_qr_code_base64 || null,
+              pixExpiresAt: o.pix_expires_at || null,
+              pixPaidAt: o.pix_paid_at || null,
+              pixProvider: o.pix_provider || "",
               crmNotes: o.crm_notes || "",
               whatsappPaymentSentAt: o.whatsapp_payment_sent_at || null,
               updatedAt: o.updated_at || o.created_at,
@@ -743,6 +780,7 @@ export async function insertOrderToSupabase(order: PurchaseOrderItem): Promise<v
         ),
         origin_city: order.originCity || order.origin,
         destination_city: order.destinationCity || order.destination,
+        miles_seller_id: order.milesSellerId || null,
         miles_seller_name: order.milesSellerName || "",
         miles_seller_email: order.milesSellerEmail || "",
         miles_seller_pix_key: order.milesSellerPixKey || "",
@@ -751,6 +789,11 @@ export async function insertOrderToSupabase(order: PurchaseOrderItem): Promise<v
           order.milesPurchaseAmountBrl !== null
             ? Number(order.milesPurchaseAmountBrl)
             : milesCost,
+        miles_seller_paid: Boolean(order.milesSellerPaid),
+        miles_seller_paid_at: order.milesSellerPaidAt || null,
+        assigned_operator_email: order.assignedOperatorEmail || "",
+        last_updated_by_email: order.lastUpdatedByEmail || "",
+        crm_audit_log: Array.isArray(order.crmAuditLog) ? order.crmAuditLog : [],
         emission_datetime: order.emissionDatetime || null,
         final_amount_brl:
           order.finalAmountBrl !== undefined && order.finalAmountBrl !== null
@@ -759,6 +802,12 @@ export async function insertOrderToSupabase(order: PurchaseOrderItem): Promise<v
         pix_key: order.pixKey || "",
         pix_beneficiary: order.pixBeneficiary || "",
         pix_copy_paste: order.pixCopyPaste || "",
+        tracking_token: order.trackingToken || generateTrackingToken(),
+        pix_payment_id: order.pixPaymentId || null,
+        pix_qr_code_base64: order.pixQrCodeBase64 || null,
+        pix_expires_at: order.pixExpiresAt || null,
+        pix_paid_at: order.pixPaidAt || null,
+        pix_provider: order.pixProvider || "",
         crm_notes: order.crmNotes || "",
         whatsapp_payment_sent_at: order.whatsappPaymentSentAt || null,
         updated_at: order.updatedAt || order.createdAt,
@@ -783,10 +832,16 @@ export async function updateOrderCrmInSupabase(
     returnAirline?: string;
     returnFlightCode?: string;
     totalMilesRequired?: number;
+    milesSellerId?: string | null;
     milesSellerName?: string;
     milesSellerEmail?: string;
     milesSellerPixKey?: string;
     milesPurchaseAmountBrl?: number | null;
+    milesSellerPaid?: boolean;
+    milesSellerPaidAt?: string | null;
+    assignedOperatorEmail?: string;
+    lastUpdatedByEmail?: string;
+    crmAuditLog?: CrmAuditLogEntry[];
     milesCostTotal?: number;
     singProfitAmount?: number;
     emissionDatetime?: string | null;
@@ -796,6 +851,12 @@ export async function updateOrderCrmInSupabase(
     pixKey?: string;
     pixBeneficiary?: string;
     pixCopyPaste?: string;
+    trackingToken?: string;
+    pixPaymentId?: string | null;
+    pixQrCodeBase64?: string | null;
+    pixExpiresAt?: string | null;
+    pixPaidAt?: string | null;
+    pixProvider?: string;
     crmNotes?: string;
     whatsappPaymentSentAt?: string | null;
   }
@@ -821,6 +882,8 @@ export async function updateOrderCrmInSupabase(
       payload.return_flight_code = patch.returnFlightCode;
     if (patch.totalMilesRequired !== undefined)
       payload.total_miles_required = Math.max(0, Math.round(patch.totalMilesRequired));
+    if (patch.milesSellerId !== undefined)
+      payload.miles_seller_id = patch.milesSellerId;
     if (patch.milesSellerName !== undefined)
       payload.miles_seller_name = patch.milesSellerName;
     if (patch.milesSellerEmail !== undefined)
@@ -829,6 +892,16 @@ export async function updateOrderCrmInSupabase(
       payload.miles_seller_pix_key = patch.milesSellerPixKey;
     if (patch.milesPurchaseAmountBrl !== undefined)
       payload.miles_purchase_amount_brl = patch.milesPurchaseAmountBrl;
+    if (patch.milesSellerPaid !== undefined)
+      payload.miles_seller_paid = patch.milesSellerPaid;
+    if (patch.milesSellerPaidAt !== undefined)
+      payload.miles_seller_paid_at = patch.milesSellerPaidAt;
+    if (patch.assignedOperatorEmail !== undefined)
+      payload.assigned_operator_email = patch.assignedOperatorEmail;
+    if (patch.lastUpdatedByEmail !== undefined)
+      payload.last_updated_by_email = patch.lastUpdatedByEmail;
+    if (patch.crmAuditLog !== undefined)
+      payload.crm_audit_log = patch.crmAuditLog;
     if (patch.milesCostTotal !== undefined)
       payload.miles_cost_total = patch.milesCostTotal;
     if (patch.singProfitAmount !== undefined)
@@ -846,6 +919,18 @@ export async function updateOrderCrmInSupabase(
       payload.pix_beneficiary = patch.pixBeneficiary;
     if (patch.pixCopyPaste !== undefined)
       payload.pix_copy_paste = patch.pixCopyPaste;
+    if (patch.trackingToken !== undefined)
+      payload.tracking_token = patch.trackingToken;
+    if (patch.pixPaymentId !== undefined)
+      payload.pix_payment_id = patch.pixPaymentId;
+    if (patch.pixQrCodeBase64 !== undefined)
+      payload.pix_qr_code_base64 = patch.pixQrCodeBase64;
+    if (patch.pixExpiresAt !== undefined)
+      payload.pix_expires_at = patch.pixExpiresAt;
+    if (patch.pixPaidAt !== undefined)
+      payload.pix_paid_at = patch.pixPaidAt;
+    if (patch.pixProvider !== undefined)
+      payload.pix_provider = patch.pixProvider;
     if (patch.crmNotes !== undefined) payload.crm_notes = patch.crmNotes;
     if (patch.whatsappPaymentSentAt !== undefined)
       payload.whatsapp_payment_sent_at = patch.whatsappPaymentSentAt;
@@ -868,6 +953,96 @@ export async function updateOrderCrmInSupabase(
       ok: false,
       error: err instanceof Error ? err.message : "Erro ao atualizar demanda no CRM.",
     };
+  }
+}
+
+export async function fetchOrderByTrackingTokenFromSupabase(
+  trackingToken: string
+): Promise<PurchaseOrderItem | null> {
+  const clean = String(trackingToken || "").trim();
+  if (!clean) return null;
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/orders?tracking_token=eq.${encodeURIComponent(
+        clean
+      )}&select=*&limit=1`,
+      {
+        headers: supabaseHeaders(),
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) return null;
+    const rows = await res.json();
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const o = rows[0];
+    const singTotal = Number(o.sing_total_price);
+    const profit =
+      o.sing_profit_amount !== null && o.sing_profit_amount !== undefined
+        ? Number(o.sing_profit_amount)
+        : Number(o.savings_amount);
+    const milesCost =
+      o.miles_cost_total !== null && o.miles_cost_total !== undefined
+        ? Number(o.miles_cost_total)
+        : Math.max(0, Math.round((singTotal - profit) * 100) / 100);
+    return {
+      id: o.id,
+      pnr: o.pnr || "AGUARDANDO",
+      userId: o.user_id,
+      userEmail: o.user_email,
+      customerName: o.customer_name,
+      customerPhone: o.customer_phone,
+      payerCpf: o.payer_cpf || "",
+      flightCode: o.flight_code,
+      airline: o.airline,
+      origin: o.origin,
+      destination: o.destination,
+      departureDate: o.departure_date,
+      returnDate: o.return_date || undefined,
+      outboundDepartureTime: o.outbound_departure_time || "",
+      outboundArrivalTime: o.outbound_arrival_time || "",
+      returnDepartureTime: o.return_departure_time || "",
+      returnArrivalTime: o.return_arrival_time || "",
+      returnAirline: o.return_airline || "",
+      returnFlightCode: o.return_flight_code || "",
+      passengersSummary: o.passengers_summary,
+      passengersDetails: Array.isArray(o.passengers_details)
+        ? o.passengers_details
+        : [],
+      singTotalPrice: singTotal,
+      airlineDirectReferencePrice: Number(o.airline_direct_reference_price),
+      savingsAmount: Number(o.savings_amount),
+      milesCostTotal: milesCost,
+      singProfitAmount: profit,
+      paymentMethod: o.payment_method,
+      status: o.status,
+      demandStatus: o.demand_status || undefined,
+      totalMilesRequired: Number(o.total_miles_required || 0),
+      passengersCount: Number(
+        o.passengers_count ||
+          (Array.isArray(o.passengers_details) ? o.passengers_details.length : 1)
+      ),
+      originCity: o.origin_city || o.origin || "",
+      destinationCity: o.destination_city || o.destination || "",
+      emissionDatetime: o.emission_datetime || null,
+      finalAmountBrl:
+        o.final_amount_brl !== null && o.final_amount_brl !== undefined
+          ? Number(o.final_amount_brl)
+          : singTotal,
+      pixKey: o.pix_key || "",
+      pixBeneficiary: o.pix_beneficiary || "",
+      pixCopyPaste: o.pix_copy_paste || "",
+      trackingToken: o.tracking_token || clean,
+      pixPaymentId: o.pix_payment_id || null,
+      pixQrCodeBase64: o.pix_qr_code_base64 || null,
+      pixExpiresAt: o.pix_expires_at || null,
+      pixPaidAt: o.pix_paid_at || null,
+      pixProvider: o.pix_provider || "",
+      updatedAt: o.updated_at || o.created_at,
+      createdAt: o.created_at,
+    };
+  } catch (err) {
+    console.error("[Tracking] Erro ao buscar pedido por token:", err);
+    return null;
   }
 }
 

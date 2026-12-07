@@ -138,6 +138,7 @@ export interface DemandWhatsAppPayloadInput {
   pixKey: string;
   pixBeneficiary?: string;
   pixCopyPaste?: string;
+  trackingUrl?: string;
   emissionDatetime?: string | null;
 }
 
@@ -236,8 +237,15 @@ export function buildAdminPaymentWhatsAppMessage(
     ...(demand.pixCopyPaste
       ? [``, `📋 *PIX Copia e Cola:*`, demand.pixCopyPaste]
       : []),
+    ...(demand.trackingUrl
+      ? [
+          ``,
+          `🔗 *Acompanhar Viagem & QR Code PIX Online (sem login):*`,
+          demand.trackingUrl,
+        ]
+      : []),
     ``,
-    `Assim que realizar o pagamento, por favor envie o comprovante por aqui para concluirmos seu pedido e encaminharmos os dados do voo para cada passageiro. Qualquer dúvida estamos à disposição!`
+    `Assim que realizar o pagamento, a confirmação é processada e encaminharemos os dados do voo para cada passageiro. Qualquer dúvida estamos à disposição!`
   );
 
   const formattedMessage = lines.join("\n");
@@ -485,4 +493,140 @@ export function buildTelegramSupplierShareMessage(demand: {
   )}`;
 
   return { title, formattedMessage, telegramShareUrl };
+}
+
+export type DemandSlaLevel = "NONE" | "OK" | "WARNING" | "CRITICAL";
+
+/**
+ * Calcula o SLA de atendimento de uma solicitação no CRM Kanban.
+ * - SOLICITACAO_PENDENTE / SOLICITACAO_EM_ANDAMENTO:
+ *   < 15 min -> OK | 15..29 min -> WARNING (amarelo) | >= 30 min -> CRITICAL (vermelho urgente)
+ */
+export function computeDemandSlaStatus(
+  createdAtIso: string,
+  demandStatus: DemandStatus,
+  nowMs: number = Date.now()
+): {
+  level: DemandSlaLevel;
+  elapsedMinutes: number;
+  label: string;
+} {
+  if (
+    demandStatus !== "SOLICITACAO_PENDENTE" &&
+    demandStatus !== "SOLICITACAO_EM_ANDAMENTO"
+  ) {
+    return { level: "NONE", elapsedMinutes: 0, label: "" };
+  }
+
+  const createdMs = new Date(createdAtIso).getTime();
+  if (Number.isNaN(createdMs)) {
+    return { level: "OK", elapsedMinutes: 0, label: "Agora" };
+  }
+
+  const elapsedMinutes = Math.max(0, Math.floor((nowMs - createdMs) / 60000));
+  const timeText =
+    elapsedMinutes < 60
+      ? `${elapsedMinutes} min`
+      : `${Math.floor(elapsedMinutes / 60)}h ${elapsedMinutes % 60}m`;
+
+  if (elapsedMinutes >= 30) {
+    return {
+      level: "CRITICAL",
+      elapsedMinutes,
+      label: `URGENTE • ${timeText}`,
+    };
+  }
+  if (elapsedMinutes >= 15) {
+    return {
+      level: "WARNING",
+      elapsedMinutes,
+      label: `SLA • ${timeText}`,
+    };
+  }
+  return {
+    level: "OK",
+    elapsedMinutes,
+    label: `há ${timeText}`,
+  };
+}
+
+export interface FinanceSummarySnapshot {
+  receivableFromClientsBrl: number;
+  receivableCount: number;
+  receivedFromClientsBrl: number;
+  receivedCount: number;
+  payableToSuppliersBrl: number;
+  payableCount: number;
+  paidToSuppliersBrl: number;
+  realClosedNetProfitBrl: number;
+}
+
+/**
+ * Calcula o resumo financeiro real (Contas a Receber, Recebido, Contas a Pagar Vendedores e Lucro Líquido Real).
+ */
+export function computeFinanceSummary(
+  orders: Array<{
+    demandStatus?: string | null;
+    status?: string | null;
+    finalAmountBrl?: number | null;
+    singTotalPrice?: number;
+    milesPurchaseAmountBrl?: number | null;
+    milesCostTotal?: number;
+    milesSellerName?: string;
+    milesSellerPaid?: boolean;
+  }>
+): FinanceSummarySnapshot {
+  let receivableFromClientsBrl = 0;
+  let receivableCount = 0;
+  let receivedFromClientsBrl = 0;
+  let receivedCount = 0;
+  let payableToSuppliersBrl = 0;
+  let payableCount = 0;
+  let paidToSuppliersBrl = 0;
+  let closedMilesCostBrl = 0;
+
+  for (const o of orders) {
+    const st = normalizeDemandStatus(o.demandStatus, o.status);
+    if (st === "CANCELADO") continue;
+
+    const saleVal = Number(o.finalAmountBrl ?? o.singTotalPrice ?? 0);
+    const milesBuyVal = Number(o.milesPurchaseAmountBrl ?? o.milesCostTotal ?? 0);
+
+    if (st === "PENDENTE_PAGAMENTO") {
+      receivableFromClientsBrl += saleVal;
+      receivableCount += 1;
+    } else if (st === "PAGAMENTO_REALIZADO" || st === "PEDIDO_FINALIZADO") {
+      receivedFromClientsBrl += saleVal;
+      receivedCount += 1;
+      closedMilesCostBrl += milesBuyVal;
+    }
+
+    // Contas a pagar a vendedores de milhas: qualquer demanda ativa com emissão/vendedor informado ou já emitida
+    const hasSupplierCommitment =
+      Boolean(String(o.milesSellerName || "").trim()) ||
+      st === "PENDENTE_PAGAMENTO" ||
+      st === "PAGAMENTO_REALIZADO" ||
+      st === "PEDIDO_FINALIZADO";
+
+    if (hasSupplierCommitment && milesBuyVal > 0) {
+      if (o.milesSellerPaid) {
+        paidToSuppliersBrl += milesBuyVal;
+      } else {
+        payableToSuppliersBrl += milesBuyVal;
+        payableCount += 1;
+      }
+    }
+  }
+
+  return {
+    receivableFromClientsBrl: Math.round(receivableFromClientsBrl * 100) / 100,
+    receivableCount,
+    receivedFromClientsBrl: Math.round(receivedFromClientsBrl * 100) / 100,
+    receivedCount,
+    payableToSuppliersBrl: Math.round(payableToSuppliersBrl * 100) / 100,
+    payableCount,
+    paidToSuppliersBrl: Math.round(paidToSuppliersBrl * 100) / 100,
+    realClosedNetProfitBrl:
+      Math.round((receivedFromClientsBrl - closedMilesCostBrl) * 100) / 100,
+  };
 }

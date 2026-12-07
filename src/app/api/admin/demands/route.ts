@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
-import { requireAdminModule } from "@/lib/authSession";
+import { requireAdminModule, requireAnyAdminModule } from "@/lib/authSession";
 import {
   fetchDatabaseFromSupabase,
+  generateTrackingToken,
   updateOrderCrmInSupabase,
   writeDb,
+  type CrmAuditLogEntry,
 } from "@/lib/db";
+import { createPaymentIntent } from "@/lib/paymentGateway";
+import { generateBacenPixPayload } from "@/lib/pixEmv";
+import { listMilesSuppliers } from "@/lib/milesSuppliers";
 import {
   ALL_DEMAND_STATUSES,
   buildAdminPaymentWhatsAppMessage,
@@ -44,10 +49,16 @@ async function dispatchWhatsAppWebhookIfConfigured(payload: {
 }
 
 export async function GET(request: Request) {
-  const { session, errorResponse } = requireAdminModule(request, "crm");
+  const { session, errorResponse } = requireAnyAdminModule(request, [
+    "crm",
+    "gerenciamento",
+  ]);
   if (errorResponse || !session) return errorResponse!;
 
-  const db = await fetchDatabaseFromSupabase();
+  const [db, suppliers] = await Promise.all([
+    fetchDatabaseFromSupabase(),
+    listMilesSuppliers(false),
+  ]);
   const demands = db.orders.map((o) => ({
     ...o,
     demandStatus: normalizeDemandStatus(o.demandStatus, o.status),
@@ -60,6 +71,7 @@ export async function GET(request: Request) {
       (Array.isArray(o.passengersDetails) && o.passengersDetails.length > 0
         ? o.passengersDetails.length
         : 1),
+    crmAuditLog: Array.isArray(o.crmAuditLog) ? o.crmAuditLog : [],
   }));
 
   const countsByStatus: Record<string, number> = {};
@@ -70,18 +82,31 @@ export async function GET(request: Request) {
   return NextResponse.json({
     ok: true,
     demands,
+    suppliers,
     countsByStatus,
     defaults: {
       pixKey: process.env.SING_PIX_KEY?.trim() || "",
       pixBeneficiary:
         process.env.SING_PIX_BENEFICIARY?.trim() || "Sing Viagens e Turismo Ltda",
       whatsappWebhookConfigured: Boolean(process.env.WHATSAPP_WEBHOOK_URL?.trim()),
+      mercadoPagoConfigured: Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()),
+      siteUrl: (
+        process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br"
+      ).replace(/\/+$/, ""),
+      telegramAlertsConfigured: Boolean(
+        process.env.TELEGRAM_BOT_TOKEN?.trim() &&
+          (process.env.TELEGRAM_ALERTS_CHAT_ID?.trim() ||
+            process.env.TELEGRAM_ALLOWED_USER_IDS?.trim())
+      ),
     },
   });
 }
 
 export async function POST(request: Request) {
-  const { session, errorResponse } = requireAdminModule(request, "crm");
+  const { session, errorResponse } = requireAnyAdminModule(request, [
+    "crm",
+    "gerenciamento",
+  ]);
   if (errorResponse || !session) return errorResponse!;
 
   try {
@@ -103,6 +128,45 @@ export async function POST(request: Request) {
         { error: "Demanda de viagem não encontrada." },
         { status: 404 }
       );
+    }
+
+    if (action === "MARK_SELLER_PAID") {
+      const nextPaid = body?.paid !== false;
+      const nowIso = new Date().toISOString();
+      const existingLog: CrmAuditLogEntry[] = Array.isArray(order.crmAuditLog)
+        ? [...order.crmAuditLog]
+        : [];
+      existingLog.unshift({
+        at: nowIso,
+        actorEmail: session.email,
+        actorName: session.name,
+        action: nextPaid ? "VENDEDOR_PAGO" : "VENDEDOR_PAGAMENTO_REABERTO",
+        summary: nextPaid
+          ? `Pagamento ao vendedor (${order.milesSellerName || "Milhas"}) marcado como efetuado.`
+          : `Pagamento ao vendedor reaberto para A Pagar.`,
+      });
+      const patchRes = await updateOrderCrmInSupabase(order.id, {
+        milesSellerPaid: nextPaid,
+        milesSellerPaidAt: nextPaid ? nowIso : null,
+        lastUpdatedByEmail: session.email,
+        crmAuditLog: existingLog.slice(0, 40),
+      });
+      if (!patchRes.ok) {
+        return NextResponse.json(
+          { error: patchRes.error || "Falha ao atualizar pagamento ao vendedor." },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        demand: {
+          ...order,
+          milesSellerPaid: nextPaid,
+          milesSellerPaidAt: nextPaid ? nowIso : null,
+          lastUpdatedByEmail: session.email,
+          crmAuditLog: existingLog.slice(0, 40),
+        },
+      });
     }
 
     if (action === "SEND_PASSENGER_TICKET_WHATSAPP") {
@@ -139,6 +203,147 @@ export async function POST(request: Request) {
         whatsappDispatch: {
           whatsappSent: webhookSent,
           ...msg,
+        },
+      });
+    }
+
+    // Ação dedicada: Gerar PIX Dinâmico (Mercado Pago com baixa automática ou BACEN EMV Copia e Cola válido)
+    if (action === "GENERATE_DYNAMIC_PIX") {
+      const amountBrl = Number(
+        body?.finalAmountBrl || order.finalAmountBrl || order.singTotalPrice || 0
+      );
+      const targetPnr =
+        String(body?.pnr || order.pnr || "AGUARDANDO").trim().toUpperCase() ||
+        "AGUARDANDO";
+      const targetPixKey = String(
+        body?.pixKey || order.pixKey || process.env.SING_PIX_KEY?.trim() || ""
+      ).trim();
+      const targetBeneficiary = String(
+        body?.pixBeneficiary ||
+          order.pixBeneficiary ||
+          process.env.SING_PIX_BENEFICIARY?.trim() ||
+          "Sing Viagens e Turismo Ltda"
+      ).trim();
+
+      if (!Number.isFinite(amountBrl) || amountBrl <= 0) {
+        return NextResponse.json(
+          { error: "Informe um Valor Final válido (maior que zero) para gerar o PIX." },
+          { status: 400 }
+        );
+      }
+
+      const trackingToken = order.trackingToken || generateTrackingToken();
+      const siteBase = (
+        process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br"
+      ).replace(/\/+$/, "");
+      const trackingUrl = `${siteBase}/acompanhar/${trackingToken}`;
+
+      let pixCopyPaste = "";
+      let pixQrCodeBase64: string | null = null;
+      let pixPaymentId = order.id;
+      let pixProvider = "EMV_BACEN";
+      const pixExpiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+
+      if (process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()) {
+        const intent = await createPaymentIntent({
+          orderId: order.id,
+          pnr: targetPnr,
+          amount: amountBrl,
+          description: `Sing Viagens • ${order.origin}→${order.destination} (${order.id})`,
+          payerEmail: order.userEmail || "contato@singviagens.com.br",
+          payerName: order.customerName || "Cliente Sing",
+          payerCpf: order.payerCpf || "",
+          paymentMethod: "PIX",
+        });
+        pixCopyPaste = intent.pixQrCode || "";
+        pixQrCodeBase64 = intent.pixQrCodeBase64 || null;
+        pixPaymentId = intent.paymentId;
+        pixProvider = "MERCADOPAGO";
+      } else {
+        if (!targetPixKey) {
+          return NextResponse.json(
+            {
+              error:
+                "Informe a Chave PIX da Sing Viagens (ou configure MERCADOPAGO_ACCESS_TOKEN) para gerar o PIX Copia e Cola.",
+            },
+            { status: 400 }
+          );
+        }
+        pixCopyPaste = generateBacenPixPayload({
+          pixKey: targetPixKey,
+          merchantName: targetBeneficiary,
+          merchantCity: "SAO PAULO",
+          amount: amountBrl,
+          txid: order.id,
+          description: `Sing ${order.origin}${order.destination}`,
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const existingAudit: CrmAuditLogEntry[] = Array.isArray(order.crmAuditLog)
+        ? [...order.crmAuditLog]
+        : [];
+      existingAudit.unshift({
+        at: nowIso,
+        actorEmail: session.email,
+        actorName: session.name,
+        action: "GENERATE_DYNAMIC_PIX",
+        summary:
+          pixProvider === "MERCADOPAGO"
+            ? `PIX Dinâmico Mercado Pago (#${pixPaymentId}) gerado no valor de R$ ${amountBrl.toFixed(2)}`
+            : `PIX Copia e Cola BACEN (EMV) gerado no valor de R$ ${amountBrl.toFixed(2)}`,
+      });
+
+      const patchRes = await updateOrderCrmInSupabase(order.id, {
+        trackingToken,
+        finalAmountBrl: amountBrl,
+        singTotalPrice: amountBrl,
+        pixKey: targetPixKey,
+        pixBeneficiary: targetBeneficiary,
+        pixCopyPaste,
+        pixPaymentId,
+        pixQrCodeBase64,
+        pixExpiresAt,
+        pixProvider,
+        lastUpdatedByEmail: session.email,
+        crmAuditLog: existingAudit.slice(0, 40),
+      });
+
+      if (!patchRes.ok) {
+        return NextResponse.json(
+          { error: patchRes.error || "Falha ao salvar PIX gerado no banco." },
+          { status: 500 }
+        );
+      }
+
+      const updatedDemand = {
+        ...order,
+        trackingToken,
+        finalAmountBrl: amountBrl,
+        singTotalPrice: amountBrl,
+        pixKey: targetPixKey,
+        pixBeneficiary: targetBeneficiary,
+        pixCopyPaste,
+        pixPaymentId,
+        pixQrCodeBase64,
+        pixExpiresAt,
+        pixProvider,
+        lastUpdatedByEmail: session.email,
+        crmAuditLog: existingAudit.slice(0, 40),
+        updatedAt: nowIso,
+      };
+
+      return NextResponse.json({
+        ok: true,
+        demand: updatedDemand,
+        pix: {
+          provider: pixProvider,
+          paymentId: pixPaymentId,
+          pixCopyPaste,
+          pixQrCodeBase64,
+          expiresAt: pixExpiresAt,
+          trackingToken,
+          trackingUrl,
         },
       });
     }
@@ -189,6 +394,10 @@ export async function POST(request: Request) {
       body?.totalMilesRequired !== undefined && body?.totalMilesRequired !== ""
         ? Math.max(0, Math.round(Number(body.totalMilesRequired) || 0))
         : Number(order.totalMilesRequired || 0);
+    const milesSellerId =
+      body?.milesSellerId !== undefined
+        ? String(body.milesSellerId || "").trim() || null
+        : order.milesSellerId || null;
     const milesSellerName =
       body?.milesSellerName !== undefined
         ? String(body.milesSellerName).trim()
@@ -206,6 +415,16 @@ export async function POST(request: Request) {
       body?.milesPurchaseAmountBrl !== ""
         ? Math.max(0, Number(body.milesPurchaseAmountBrl) || 0)
         : Number(order.milesPurchaseAmountBrl ?? order.milesCostTotal ?? 0);
+    const milesSellerPaid =
+      body?.milesSellerPaid !== undefined
+        ? Boolean(body.milesSellerPaid)
+        : Boolean(order.milesSellerPaid);
+    const milesSellerPaidAt =
+      milesSellerPaid && !order.milesSellerPaid
+        ? new Date().toISOString()
+        : milesSellerPaid
+        ? order.milesSellerPaidAt || new Date().toISOString()
+        : null;
     const emissionDatetimeRaw =
       body?.emissionDatetime !== undefined
         ? String(body.emissionDatetime || "").trim()
@@ -229,10 +448,29 @@ export async function POST(request: Request) {
         : order.pixBeneficiary ||
           process.env.SING_PIX_BENEFICIARY?.trim() ||
           "Sing Viagens e Turismo Ltda";
-    const pixCopyPaste =
+    const trackingToken = order.trackingToken || generateTrackingToken();
+    let pixCopyPaste =
       body?.pixCopyPaste !== undefined
         ? String(body.pixCopyPaste).trim()
         : order.pixCopyPaste || "";
+    let pixProvider = order.pixProvider || "";
+
+    // Se mudou para Pendente Pagamento sem Copia e Cola preenchido, gera EMV BACEN válido automaticamente
+    if (action === "MOVE_TO_PENDING_PAYMENT" && !pixCopyPaste && pixKey && finalAmountBrl > 0) {
+      try {
+        pixCopyPaste = generateBacenPixPayload({
+          pixKey,
+          merchantName: pixBeneficiary,
+          merchantCity: "SAO PAULO",
+          amount: finalAmountBrl,
+          txid: order.id,
+          description: `Sing ${order.origin}${order.destination}`,
+        });
+        pixProvider = pixProvider || "EMV_BACEN";
+      } catch {
+        // Mantém chave manual se chave inválida
+      }
+    }
     const crmNotes =
       body?.crmNotes !== undefined
         ? String(body.crmNotes).trim()
@@ -279,6 +517,48 @@ export async function POST(request: Request) {
         ? new Date().toISOString()
         : order.whatsappPaymentSentAt || null;
 
+    const assignedOperatorEmail =
+      !order.assignedOperatorEmail &&
+      nextDemandStatus !== "SOLICITACAO_PENDENTE"
+        ? session.email
+        : order.assignedOperatorEmail || "";
+
+    const changeNotes: string[] = [];
+    if (nextDemandStatus !== currentStatus) {
+      changeNotes.push(
+        `Status: ${DEMAND_STATUS_META[currentStatus].shortLabel} → ${DEMAND_STATUS_META[nextDemandStatus].shortLabel}`
+      );
+    }
+    if (pnr !== order.pnr && pnr !== "AGUARDANDO") {
+      changeNotes.push(`PNR: ${pnr}`);
+    }
+    if (milesSellerName && milesSellerName !== order.milesSellerName) {
+      changeNotes.push(`Vendedor: ${milesSellerName}`);
+    }
+    if (milesSellerPaid !== Boolean(order.milesSellerPaid)) {
+      changeNotes.push(
+        milesSellerPaid ? "Vendedor marcado como PAGO" : "Pagamento vendedor reaberto"
+      );
+    }
+    if (action === "MOVE_TO_PENDING_PAYMENT") {
+      changeNotes.push("Cobrança PIX + Localizador gerada p/ WhatsApp");
+    }
+
+    const existingAuditLog: CrmAuditLogEntry[] = Array.isArray(order.crmAuditLog)
+      ? [...order.crmAuditLog]
+      : [];
+    existingAuditLog.unshift({
+      at: new Date().toISOString(),
+      actorEmail: session.email,
+      actorName: session.name,
+      action,
+      summary:
+        changeNotes.length > 0
+          ? changeNotes.join(" • ")
+          : "Dados operacionais da demanda atualizados",
+    });
+    const nextAuditLog = existingAuditLog.slice(0, 40);
+
     const patchRes = await updateOrderCrmInSupabase(order.id, {
       demandStatus: nextDemandStatus,
       status: legacyStatus,
@@ -290,10 +570,16 @@ export async function POST(request: Request) {
       returnAirline,
       returnFlightCode,
       totalMilesRequired,
+      milesSellerId,
       milesSellerName,
       milesSellerEmail,
       milesSellerPixKey,
       milesPurchaseAmountBrl,
+      milesSellerPaid,
+      milesSellerPaidAt,
+      assignedOperatorEmail,
+      lastUpdatedByEmail: session.email,
+      crmAuditLog: nextAuditLog,
       milesCostTotal: milesPurchaseAmountBrl,
       singProfitAmount: recalculatedProfit,
       emissionDatetime,
@@ -303,6 +589,8 @@ export async function POST(request: Request) {
       pixKey,
       pixBeneficiary,
       pixCopyPaste,
+      trackingToken,
+      ...(pixProvider ? { pixProvider } : {}),
       crmNotes,
       whatsappPaymentSentAt,
     });
@@ -326,10 +614,16 @@ export async function POST(request: Request) {
       returnAirline,
       returnFlightCode,
       totalMilesRequired,
+      milesSellerId,
       milesSellerName,
       milesSellerEmail,
       milesSellerPixKey,
       milesPurchaseAmountBrl,
+      milesSellerPaid,
+      milesSellerPaidAt,
+      assignedOperatorEmail,
+      lastUpdatedByEmail: session.email,
+      crmAuditLog: nextAuditLog,
       milesCostTotal: milesPurchaseAmountBrl,
       singProfitAmount: recalculatedProfit,
       emissionDatetime,
@@ -339,6 +633,8 @@ export async function POST(request: Request) {
       pixKey,
       pixBeneficiary,
       pixCopyPaste,
+      trackingToken,
+      ...(pixProvider ? { pixProvider } : {}),
       crmNotes,
       whatsappPaymentSentAt,
       updatedAt: new Date().toISOString(),
@@ -356,6 +652,11 @@ export async function POST(request: Request) {
     } | null = null;
 
     if (action === "MOVE_TO_PENDING_PAYMENT") {
+      const siteBase = (
+        process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br"
+      ).replace(/\/+$/, "");
+      const trackingUrl = `${siteBase}/acompanhar/${trackingToken}`;
+
       const msg = buildAdminPaymentWhatsAppMessage({
         id: updatedOrder.id,
         pnr: updatedOrder.pnr,
@@ -383,6 +684,7 @@ export async function POST(request: Request) {
         pixKey: updatedOrder.pixKey,
         pixBeneficiary: updatedOrder.pixBeneficiary,
         pixCopyPaste: updatedOrder.pixCopyPaste,
+        trackingUrl,
         emissionDatetime: updatedOrder.emissionDatetime,
       });
 

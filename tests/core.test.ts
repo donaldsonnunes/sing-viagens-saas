@@ -44,8 +44,17 @@ import {
   buildAdminPaymentWhatsAppMessage,
   buildPassengerTicketWhatsAppMessage,
   buildTelegramSupplierShareMessage,
+  computeDemandSlaStatus,
+  computeFinanceSummary,
   normalizeDemandStatus,
 } from "@/lib/travelDemandCrm";
+import { normalizeTelegramUsername } from "@/lib/milesSuppliers";
+import {
+  buildAssistedQuoteClientWhatsApp,
+  buildPassengersSummaryFromCounts,
+  computeAssistedQuoteStats,
+} from "@/lib/assistedQuotes";
+import { computePixCrc16, generateBacenPixPayload } from "@/lib/pixEmv";
 import {
   applyLcmUpdatesToPricingConfig,
   parseLcmBulletinText,
@@ -1089,4 +1098,211 @@ test("RBAC Admin: resolve perfis e bloqueia módulos não autorizados (CRM, Gere
   const decoded = verifySessionToken(token);
   assert.equal(decoded?.adminProfile, "ATENDENTE_CRM");
   assert.deepEqual(decoded?.adminModules, ["crm"]);
+});
+
+test("Onda 1 (v3.8): SLA visual de demandas, Financeiro Real (Contas a Receber/Pagar) e normalização Telegram", () => {
+  const now = new Date("2026-12-07T12:00:00Z").getTime();
+
+  // < 15 min -> OK
+  const slaOk = computeDemandSlaStatus(
+    "2026-12-07T11:55:00Z",
+    "SOLICITACAO_PENDENTE",
+    now
+  );
+  assert.equal(slaOk.level, "OK");
+  assert.equal(slaOk.elapsedMinutes, 5);
+
+  // 15..29 min -> WARNING (amarelo)
+  const slaWarn = computeDemandSlaStatus(
+    "2026-12-07T11:42:00Z",
+    "SOLICITACAO_PENDENTE",
+    now
+  );
+  assert.equal(slaWarn.level, "WARNING");
+  assert.equal(slaWarn.elapsedMinutes, 18);
+
+  // >= 30 min -> CRITICAL (vermelho urgente)
+  const slaCrit = computeDemandSlaStatus(
+    "2026-12-07T11:18:00Z",
+    "SOLICITACAO_EM_ANDAMENTO",
+    now
+  );
+  assert.equal(slaCrit.level, "CRITICAL");
+  assert.equal(slaCrit.elapsedMinutes, 42);
+
+  // Pedido finalizado -> NONE (sem alerta SLA)
+  const slaDone = computeDemandSlaStatus(
+    "2026-12-07T08:00:00Z",
+    "PEDIDO_FINALIZADO",
+    now
+  );
+  assert.equal(slaDone.level, "NONE");
+
+  // Financeiro Real: Contas a Receber vs Recebido vs Contas a Pagar Vendedores vs Lucro Líquido Real
+  const fin = computeFinanceSummary([
+    {
+      demandStatus: "PENDENTE_PAGAMENTO",
+      finalAmountBrl: 1800,
+      milesPurchaseAmountBrl: 1100,
+      milesSellerName: "João Milhas",
+      milesSellerPaid: false,
+    },
+    {
+      demandStatus: "PAGAMENTO_REALIZADO",
+      finalAmountBrl: 2500,
+      milesPurchaseAmountBrl: 1650,
+      milesSellerName: "Maria Balcão",
+      milesSellerPaid: true,
+    },
+    {
+      demandStatus: "PEDIDO_FINALIZADO",
+      finalAmountBrl: 1200,
+      milesPurchaseAmountBrl: 800,
+      milesSellerName: "João Milhas",
+      milesSellerPaid: false,
+    },
+    {
+      demandStatus: "CANCELADO",
+      finalAmountBrl: 9999,
+      milesPurchaseAmountBrl: 5000,
+      milesSellerName: "Ignorar",
+      milesSellerPaid: false,
+    },
+  ]);
+
+  assert.equal(fin.receivableFromClientsBrl, 1800);
+  assert.equal(fin.receivableCount, 1);
+  assert.equal(fin.receivedFromClientsBrl, 3700);
+  assert.equal(fin.receivedCount, 2);
+  assert.equal(fin.payableToSuppliersBrl, 1900); // 1100 + 800 ainda em aberto
+  assert.equal(fin.payableCount, 2);
+  assert.equal(fin.paidToSuppliersBrl, 1650);
+  assert.equal(fin.realClosedNetProfitBrl, 1250); // 3700 recebido - (1650 + 800) custo fechado
+
+  // Normalização de @username do Telegram
+  assert.equal(
+    normalizeTelegramUsername("https://t.me/@Joao_Milhas"),
+    "Joao_Milhas"
+  );
+  assert.equal(normalizeTelegramUsername("@balcao_vip"), "balcao_vip");
+});
+
+test("Cotação Assistida via Atendente (v3.9): resumo pax, proposta WhatsApp sem expor margem e ranking por Admin", () => {
+  assert.equal(buildPassengersSummaryFromCounts(2, [7, 1]), "2 Adultos, 1 Criança, 1 Bebê");
+  assert.equal(buildPassengersSummaryFromCounts(1, []), "1 Adulto");
+
+  const proposal = buildAssistedQuoteClientWhatsApp({
+    id: "COT-9A2B1C",
+    customerName: "Mariana Souza",
+    customerPhone: "(48) 99988-7766",
+    originatedByAdminName: "Donaldson Nunes",
+    originatedByAdminEmail: "donaldson.nunes@gmail.com",
+    origin: "FLN",
+    destination: "GRU",
+    originCity: "Florianópolis (FLN)",
+    destinationCity: "São Paulo (GRU)",
+    tripType: "ROUND_TRIP",
+    departureDate: "2027-03-10",
+    returnDate: "2027-03-15",
+    airline: "LATAM Airlines",
+    flightCode: "LA3410",
+    outboundDepartureTime: "08:30",
+    outboundArrivalTime: "09:45",
+    returnAirline: "LATAM Airlines",
+    returnFlightCode: "LA3419",
+    returnDepartureTime: "19:10",
+    returnArrivalTime: "20:25",
+    passengersSummary: "2 Adultos",
+    singTotalPrice: 1450,
+    airlineDirectReferencePrice: 2150,
+    savingsAmount: 700,
+    cabinClass: "ECONOMY",
+  });
+
+  assert.equal(proposal.targetPhone, "5548999887766");
+  assert.ok(proposal.whatsappDeepLink.startsWith("https://wa.me/5548999887766?text="));
+  assert.ok(proposal.formattedMessage.includes("COT-9A2B1C"));
+  assert.ok(proposal.formattedMessage.includes("08:30 → 09:45"));
+  assert.ok(proposal.formattedMessage.includes("19:10 → 20:25"));
+  assert.ok(proposal.formattedMessage.includes("1.450,00"));
+  assert.ok(proposal.formattedMessage.includes("700,00"));
+  assert.ok(proposal.formattedMessage.includes("Donaldson Nunes"));
+  assert.ok(!proposal.formattedMessage.includes("milheiro"), "Não deve expor custo interno ao cliente");
+
+  const stats = computeAssistedQuoteStats([
+    {
+      status: "CONVERTIDA_DEMANDA",
+      originatedByAdminEmail: "donaldson.nunes@gmail.com",
+      originatedByAdminName: "Donaldson Nunes",
+      singTotalPrice: 2400,
+    },
+    {
+      status: "ENVIADA_CLIENTE",
+      originatedByAdminEmail: "donaldson.nunes@gmail.com",
+      originatedByAdminName: "Donaldson Nunes",
+      singTotalPrice: 1600,
+    },
+    {
+      status: "COTADA",
+      originatedByAdminEmail: "atendente@singviagens.com.br",
+      originatedByAdminName: "Atendente CRM",
+      singTotalPrice: 1100,
+    },
+  ]);
+
+  assert.equal(stats.totalQuotes, 3);
+  assert.equal(stats.openQuotes, 2);
+  assert.equal(stats.convertedQuotes, 1);
+  assert.equal(stats.conversionRatePercent, 33.3);
+  assert.equal(stats.convertedVolumeBrl, 2400);
+  assert.equal(stats.byOriginAdmin.length, 2);
+  assert.equal(stats.byOriginAdmin[0].adminEmail, "donaldson.nunes@gmail.com");
+  assert.equal(stats.byOriginAdmin[0].converted, 1);
+});
+
+test("Onda 2 (v4.0): gerador PIX BACEN EMV (CRC-16/CCITT) e link VIP /acompanhar/[token] no WhatsApp", () => {
+  const brcode = generateBacenPixPayload({
+    pixKey: "financeiro@singviagens.com.br",
+    merchantName: "Sing Viagens e Turismo",
+    merchantCity: "São Paulo",
+    amount: 1450.75,
+    txid: "DEM-7A8B9C",
+  });
+
+  assert.ok(brcode.startsWith("000201"));
+  assert.ok(brcode.includes("br.gov.bcb.pix"));
+  assert.ok(brcode.includes("financeiro@singviagens.com.br"));
+  assert.ok(brcode.includes("5303986"));
+  assert.ok(brcode.includes("54071450.75"));
+  assert.ok(brcode.includes("5802BR"));
+  assert.ok(brcode.includes("DEM7A8B9C"));
+
+  // Verifica integridade do CRC-16 nos 4 dígitos finais
+  const withoutCrc = brcode.slice(0, -4);
+  const crcInPayload = brcode.slice(-4);
+  assert.equal(crcInPayload, computePixCrc16(withoutCrc));
+
+  const wa = buildAdminPaymentWhatsAppMessage({
+    id: "DEM-7A8B9C",
+    pnr: "Q7M2KP",
+    customerName: "João Cliente",
+    customerPhone: "11999887766",
+    airline: "LATAM Airlines",
+    flightCode: "LA3410",
+    origin: "GRU",
+    destination: "REC",
+    departureDate: "2027-03-10",
+    passengersSummary: "1 Adulto",
+    finalAmountBrl: 1450.75,
+    pixKey: "financeiro@singviagens.com.br",
+    pixCopyPaste: brcode,
+    trackingUrl: "https://www.singviagens.com.br/acompanhar/trk_abc1234567890000",
+  });
+
+  assert.ok(
+    wa.formattedMessage.includes(
+      "https://www.singviagens.com.br/acompanhar/trk_abc1234567890000"
+    )
+  );
+  assert.ok(wa.formattedMessage.includes(brcode));
 });

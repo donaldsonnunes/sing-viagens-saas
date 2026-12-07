@@ -1,6 +1,11 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
-import { updateOrderStatusInSupabase } from "@/lib/db";
+import {
+  fetchDatabaseFromSupabase,
+  updateOrderCrmInSupabase,
+  updateOrderStatusInSupabase,
+} from "@/lib/db";
+import { notifyTeamPaymentConfirmed } from "@/lib/alertNotifier";
 
 function verifyMercadoPagoSignature(
   request: Request,
@@ -35,8 +40,9 @@ function verifyMercadoPagoSignature(
 }
 
 /**
- * Webhook do Mercado Pago para confirmação automática de PIX / Cartão.
- * Valida assinatura HMAC `x-signature` (quando configurada) e consulta a API oficial.
+ * Webhook do Mercado Pago para baixa automática de PIX / Cartão no CRM de Demandas.
+ * Valida assinatura HMAC `x-signature` (quando configurada), consulta a API oficial,
+ * muda automaticamente a demanda para PAGAMENTO_REALIZADO + auditoria e alerta a equipe.
  */
 export async function POST(request: Request) {
   try {
@@ -75,7 +81,60 @@ export async function POST(request: Request) {
     const orderId = String(payment?.external_reference || "").trim();
 
     if (orderId && payment?.status === "approved") {
-      await updateOrderStatusInSupabase(orderId, "CONFIRMADO");
+      const nowIso = new Date().toISOString();
+      const db = await fetchDatabaseFromSupabase();
+      const existingOrder = db.orders.find((o) => o.id === orderId);
+      const currentAudit = Array.isArray(existingOrder?.crmAuditLog)
+        ? existingOrder!.crmAuditLog
+        : [];
+
+      const alreadyPaid =
+        existingOrder?.demandStatus === "PAGAMENTO_REALIZADO" ||
+        existingOrder?.demandStatus === "PEDIDO_FINALIZADO";
+
+      if (!alreadyPaid) {
+        const paidAmount = Number(
+          payment?.transaction_amount ??
+            existingOrder?.finalAmountBrl ??
+            existingOrder?.singTotalPrice ??
+            0
+        );
+
+        const nextAudit = [
+          ...currentAudit,
+          {
+            at: nowIso,
+            actorEmail: "webhook@mercadopago.com",
+            actorName: "Baixa Automática PIX (Mercado Pago)",
+            action: "PAGAMENTO_PIX_AUTOMATICO",
+            summary: `Pagamento PIX #${paymentId} confirmado automaticamente (${paidAmount.toLocaleString(
+              "pt-BR",
+              { style: "currency", currency: "BRL" }
+            )}) → Status alterado para Pagamento Realizado.`,
+          },
+        ];
+
+        await updateOrderCrmInSupabase(orderId, {
+          status: "CONFIRMADO",
+          demandStatus: "PAGAMENTO_REALIZADO",
+          pixPaymentId: String(paymentId),
+          pixPaidAt: nowIso,
+          pixProvider: "MERCADOPAGO",
+          lastUpdatedByEmail: "webhook@mercadopago.com",
+          crmAuditLog: nextAudit,
+        });
+
+        notifyTeamPaymentConfirmed({
+          id: orderId,
+          pnr: existingOrder?.pnr,
+          customerName: existingOrder?.customerName || "Cliente Sing",
+          originCity: existingOrder?.originCity || existingOrder?.origin,
+          destinationCity:
+            existingOrder?.destinationCity || existingOrder?.destination,
+          amountBrl: paidAmount,
+          provider: "Mercado Pago PIX",
+        }).catch(() => {});
+      }
     } else if (
       orderId &&
       (payment?.status === "cancelled" || payment?.status === "rejected")

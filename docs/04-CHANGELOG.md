@@ -4,6 +4,47 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.0.0] — 2026-12-07
+### Adicionado (Onda 2 — PIX Dinâmico com Baixa Automática & Portal VIP de Acompanhamento sem Login)
+- **Migration PIX Dinâmico & Tracking Token (`supabase/migrations/20261207111500_v4_0_dynamic_pix_and_client_tracking.sql`, `src/lib/db.ts`)**:
+  - Novas colunas `tracking_token` (índice único parcial `trk_...` preenchido inclusive para demandas existentes), `pix_payment_id`, `pix_qr_code_base64`, `pix_expires_at`, `pix_paid_at` e `pix_provider` em `public.orders`.
+- **Gerador Oficial PIX BACEN EMV & Integração Mercado Pago com Baixa Automática (`src/lib/pixEmv.ts`, `src/app/api/admin/demands/route.ts`, `src/app/api/payments/webhook/route.ts`, `src/app/api/payments/status/route.ts`, `src/lib/alertNotifier.ts`)**:
+  - Nova ação `GENERATE_DYNAMIC_PIX` no CRM: gera PIX Dinâmico real via **Mercado Pago** (com QR Code Base64 + Webhook automático) quando `MERCADOPAGO_ACCESS_TOKEN` está configurado, ou gera **BR Code PIX Copia e Cola oficial BACEN EMVCo com CRC-16/CCITT** preenchido com valor exato quando usando chave PIX própria.
+  - Ao receber aprovação no webhook `/api/payments/webhook`, a demanda muda automaticamente para **`PAGAMENTO_REALIZADO`**, grava `pix_paid_at` + entrada no `crm_audit_log` e envia alerta imediato para a equipe via Telegram/WhatsApp (`notifyTeamPaymentConfirmed`).
+- **Portal VIP Público sem Login `/acompanhar/[token]` (`src/app/api/tracking/[token]/route.ts`, `src/app/acompanhar/[token]/page.tsx`, `src/app/checkout/page.tsx`, `src/app/admin/crm/page.tsx`, `src/lib/travelDemandCrm.ts`)**:
+  - Página exclusiva e segura (token não adivinhável `trk_...`, CPFs mascarados por LGPD, zero exposição de custo de milhas/vendedor/margem) com **Timeline de 5 etapas atualizada ao vivo a cada 10s**, **QR Code + PIX Copia e Cola 1-clique** quando em *Pendente Pagamento*, **Localizador Oficial (PNR) copiável** e **download do Bilhete VIP em PNG com Logo Sing Viagens e Horários**.
+  - Link `/acompanhar/trk_...` incluído automaticamente na mensagem de cobrança do WhatsApp, no drawer do CRM (copiar/abrir em 1 clique) e na confirmação do `/checkout`.
+  - Cobertura ampliada para **24 testes unitários** em `tests/core.test.ts`.
+
+---
+
+## [3.9.0] — 2026-12-07
+### Adicionado (Módulo de Cotação Assistida via Atendente com Admin Originador, Busca Integrada e Conversão p/ CRM)
+- **Migration & Domínio (`supabase/migrations/20261207104000_v3_9_assisted_quotes.sql`, `src/lib/assistedQuotes.ts`)**:
+  - Nova tabela `public.assisted_quotes` (RLS ativo, acesso bloqueado para `anon`/`authenticated`) registrando o **usuário administrador originador** (`originated_by_admin_email` / `originated_by_admin_name`), canal de atendimento, dados do cliente, pedido enviado ao atendente, voo cotado (Ida/Volta + horários exatos + milhas + custo + preço Sing + economia), status da negociação e vínculo com a demanda convertida (`converted_order_id`).
+- **API de Cotações Assistidas (`src/app/api/admin/assisted-quotes/route.ts`)**:
+  - Protegida por RBAC (`crm`, `gerenciamento`, `operacao`), retorna lista de administradores originadores, carteira de clientes/passageiros frequentes, estatísticas por administrador e suporta criação, edição, envio de proposta formatada no WhatsApp (`MARK_SENT_WHATSAPP`) e conversão direta em Demanda no CRM (`CONVERT_TO_DEMAND` gerando protocolo `DEM-...` com `crm_audit_log` e alerta instantâneo da equipe).
+- **Tela Dedicada `/admin/cotacoes` & Integração de Fluxo (`src/app/admin/cotacoes/page.tsx`, `src/app/admin/crm/page.tsx`, `src/app/admin/page.tsx`, `src/components/Navbar.tsx`)**:
+  - Permite selecionar o administrador que originou a cotação, vincular cliente cadastrado (ou informar novo), executar a cotação integrada diretamente nos motores de voo (`POST /api/flights/search` — Ao Vivo ou Cache 0 créditos), selecionar 1-clique os voos de Ida/Volta, enviar proposta no WhatsApp e clicar em **"Seguir Fluxo → Criar Demanda CRM"** abrindo a demanda direto no drawer do `/admin/crm?demandId=DEM-...`.
+  - Cobertura ampliada para **23 testes unitários** em `tests/core.test.ts`.
+
+---
+
+## [3.8.0] — 2026-12-07
+### Adicionado (Onda 1 — Fornecedores de Milhas, Financeiro Real, Alerta Instantâneo de Demandas, SLA Visual & Auditoria por Operador)
+- **Cadastro de Fornecedores / Vendedores de Milhas & Financeiro Real (`supabase/migrations/20261207101000_v3_8_suppliers_sla_audit_and_finance.sql`, `src/lib/milesSuppliers.ts`, `src/app/api/admin/suppliers/route.ts`, `src/components/AdminFinanceAndSuppliersCard.tsx`, `src/app/admin/page.tsx`)**:
+  - Nova tabela `public.miles_suppliers` (RLS ativo, bloqueada para `anon`/`authenticated`) com Nome, E-mail, `@telegram`, WhatsApp, Chave PIX, Companhias atendidas e Observações.
+  - Seleção **1-clique** de fornecedor no `/admin/crm` (preenchendo Nome, E-mail e Chave PIX + botão direto para `https://t.me/@usuario`) e baixa de pagamento ao vendedor (`miles_seller_paid` / `miles_seller_paid_at`).
+  - Novo painel **Financeiro Real** no `/admin` (`computeFinanceSummary`): **Contas a Receber (Clientes)**, **Recebido (Caixa)**, **Contas a Pagar (Vendedores de Milhas)** com botão 1-clique para copiar PIX e marcar como pago, e **Lucro Líquido Real Fechado**.
+- **Alerta Instantâneo de Nova Demanda & SLA Visual no Kanban (`src/lib/alertNotifier.ts`, `src/app/api/account/route.ts`, `src/lib/travelDemandCrm.ts`, `src/app/admin/crm/page.tsx`)**:
+  - A cada nova solicitação criada em `/checkout`, dispara alerta imediato para a equipe via **Telegram Bot** (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_ALERTS_CHAT_ID` / `TELEGRAM_ALLOWED_USER_IDS`) e/ou **WhatsApp Webhook** (`WHATSAPP_WEBHOOK_URL` + `SING_TEAM_WHATSAPP`).
+  - Cronômetro de **SLA Visual ao vivo** no Kanban (atualizado a cada 30s): amarelo (`WARNING`) a partir de **15 min** e vermelho urgente (`CRITICAL`) a partir de **30 min** para demandas em `SOLICITACAO_PENDENTE` e `SOLICITACAO_EM_ANDAMENTO`, com banner de alerta no topo do CRM.
+- **Log de Auditoria por Operador RBAC (`src/lib/db.ts`, `src/app/api/admin/demands/route.ts`, `src/app/admin/crm/page.tsx`)**:
+  - Persistência de `assigned_operator_email`, `last_updated_by_email` e `crm_audit_log` (JSONB) gravando automaticamente quem assumiu, alterou status, PNR, valores ou marcou pagamento ao vendedor, com nova seção **4. Auditoria & Histórico por Operador** no drawer do CRM.
+  - Cobertura ampliada para **22 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [3.7.0] — 2026-12-07
 ### Adicionado (Bilhete Visual VIP em PNG com Logo Sing Viagens, Horários de Ida/Volta & Localizador Separado p/ WhatsApp)
 - **Persistência de Horários dos Voos (`supabase/migrations/20261207095000_v3_7_flight_times_and_boarding_card.sql`, `src/lib/db.ts`, `src/app/checkout/page.tsx`, `src/app/api/account/route.ts`, `src/app/api/admin/demands/route.ts`)**:

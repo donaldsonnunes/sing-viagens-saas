@@ -1,0 +1,2352 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { AIRPORTS } from "@/data/airports";
+import {
+  ALL_ASSISTED_QUOTE_STATUSES,
+  ASSISTED_QUOTE_STATUS_META,
+  buildAssistedQuoteClientWhatsApp,
+  buildPassengersSummaryFromCounts,
+  CONTACT_CHANNEL_OPTIONS,
+  type AssistedQuoteItem,
+  type AssistedQuotePassenger,
+  type AssistedQuoteStatsSummary,
+  type AssistedQuoteStatus,
+} from "@/lib/assistedQuotes";
+import type { FlightOfferResult } from "@/lib/flightEngine";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ClipboardCopy,
+  ExternalLink,
+  FileText,
+  KanbanSquare,
+  MessageCircle,
+  Pencil,
+  Plane,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Sparkles,
+  Trash2,
+  UserCheck,
+  Users,
+  X,
+} from "lucide-react";
+
+interface AdminOption {
+  id: string;
+  email: string;
+  name: string;
+  adminProfile: string;
+}
+
+interface CustomerOption {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  cpf: string;
+  frequentPassengers: Array<{
+    id: string;
+    firstName: string;
+    lastName: string;
+    fullName: string;
+    birthDate: string;
+    cpf: string;
+    email: string;
+    phone: string;
+    passport: string;
+    passportExpiry: string;
+  }>;
+}
+
+function getAirportCityLabel(iata: string): string {
+  const found = AIRPORTS.find(
+    (a) => a.iata.toUpperCase() === String(iata || "").trim().toUpperCase()
+  );
+  return found ? `${found.city} (${found.iata})` : iata.toUpperCase();
+}
+
+function getDefaultDatePlusDays(days: number): string {
+  const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+
+export default function AdminAssistedQuotesPage() {
+  const [quotes, setQuotes] = useState<AssistedQuoteItem[]>([]);
+  const [stats, setStats] = useState<AssistedQuoteStatsSummary | null>(null);
+  const [adminUsers, setAdminUsers] = useState<AdminOption[]>([]);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [currentAdmin, setCurrentAdmin] = useState<{
+    email: string;
+    name: string;
+  } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState("");
+  const [activeTab, setActiveTab] = useState<"NEW" | "LIST">("NEW");
+
+  // Filtros da Lista
+  const [filterAdminEmail, setFilterAdminEmail] = useState("ALL");
+  const [filterStatus, setFilterStatus] = useState("ALL");
+  const [searchText, setSearchText] = useState("");
+
+  // Estado do Formulário de Cotação Assistida
+  const [editingQuoteId, setEditingQuoteId] = useState<string | null>(null);
+  const [originatedByAdminEmail, setOriginatedByAdminEmail] = useState("");
+  const [contactChannel, setContactChannel] = useState("WHATSAPP");
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [customerCpf, setCustomerCpf] = useState("");
+  const [clientRequestNotes, setClientRequestNotes] = useState("");
+  const [internalNotes, setInternalNotes] = useState("");
+
+  // Parâmetros de Busca de Voo
+  const [origin, setOrigin] = useState("GRU");
+  const [destination, setDestination] = useState("REC");
+  const [tripType, setTripType] = useState<"ROUND_TRIP" | "ONE_WAY">("ROUND_TRIP");
+  const [departureDate, setDepartureDate] = useState(() => getDefaultDatePlusDays(30));
+  const [returnDate, setReturnDate] = useState(() => getDefaultDatePlusDays(35));
+  const [cabinClass, setCabinClass] = useState<
+    "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS"
+  >("ECONOMY");
+  const [adults, setAdults] = useState(1);
+  const [childrenAgesInput, setChildrenAgesInput] = useState("");
+
+  // Resultados da Busca de Voos dentro do Módulo
+  const [searchingFlights, setSearchingFlights] = useState(false);
+  const [searchFeedback, setSearchFeedback] = useState("");
+  const [outboundOffers, setOutboundOffers] = useState<FlightOfferResult[]>([]);
+  const [returnOffers, setReturnOffers] = useState<FlightOfferResult[]>([]);
+  const [selectedOutboundOfferId, setSelectedOutboundOfferId] = useState<string | null>(
+    null
+  );
+  const [selectedReturnOfferId, setSelectedReturnOfferId] = useState<string | null>(null);
+
+  // Dados da Proposta / Voo Escolhido (auto-preenchido pela busca ou editável manualmente)
+  const [airline, setAirline] = useState("");
+  const [flightCode, setFlightCode] = useState("");
+  const [outboundDepartureTime, setOutboundDepartureTime] = useState("");
+  const [outboundArrivalTime, setOutboundArrivalTime] = useState("");
+  const [returnAirline, setReturnAirline] = useState("");
+  const [returnFlightCode, setReturnFlightCode] = useState("");
+  const [returnDepartureTime, setReturnDepartureTime] = useState("");
+  const [returnArrivalTime, setReturnArrivalTime] = useState("");
+  const [totalMilesRequired, setTotalMilesRequired] = useState("");
+  const [milesCostTotal, setMilesCostTotal] = useState("");
+  const [singTotalPrice, setSingTotalPrice] = useState("");
+  const [airlineDirectReferencePrice, setAirlineDirectReferencePrice] = useState("");
+  const [passengers, setPassengers] = useState<AssistedQuotePassenger[]>([]);
+
+  // Feedback / Ações / Modais
+  const [saving, setSaving] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [whatsappPreview, setWhatsappPreview] = useState<{
+    quoteId: string;
+    targetPhone: string;
+    formattedMessage: string;
+    whatsappDeepLink: string;
+  } | null>(null);
+
+  // Modal de Conversão para o CRM ("Seguir Fluxo")
+  const [convertingQuote, setConvertingQuote] = useState<AssistedQuoteItem | null>(null);
+  const [convertPassengers, setConvertPassengers] = useState<AssistedQuotePassenger[]>(
+    []
+  );
+  const [convertInitialStatus, setConvertInitialStatus] = useState<
+    "SOLICITACAO_PENDENTE" | "SOLICITACAO_EM_ANDAMENTO"
+  >("SOLICITACAO_PENDENTE");
+  const [convertingBusy, setConvertingBusy] = useState(false);
+
+  const loadData = async () => {
+    setLoading(true);
+    setAuthError("");
+    try {
+      const res = await fetch("/api/admin/assisted-quotes", { cache: "no-store" });
+      if (res.status === 401 || res.status === 403) {
+        setAuthError(
+          "Acesso restrito a usuários administradores. Faça login em /conta com sua conta Admin."
+        );
+        return;
+      }
+      const data = await res.json();
+      if (Array.isArray(data.quotes)) setQuotes(data.quotes);
+      if (data.stats) setStats(data.stats);
+      if (Array.isArray(data.adminUsers)) setAdminUsers(data.adminUsers);
+      if (Array.isArray(data.customers)) setCustomers(data.customers);
+      if (data.currentAdmin) {
+        setCurrentAdmin(data.currentAdmin);
+        setOriginatedByAdminEmail((prev) => prev || data.currentAdmin.email);
+      }
+    } catch {
+      setAuthError("Erro de conexão ao carregar o módulo de cotações.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const parsedChildrenAges = useMemo(() => {
+    return childrenAgesInput
+      .split(/[,;\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => Number(s))
+      .filter((n) => Number.isFinite(n) && n >= 0 && n <= 17);
+  }, [childrenAgesInput]);
+
+  const passengersSummaryPreview = useMemo(
+    () => buildPassengersSummaryFromCounts(adults, parsedChildrenAges),
+    [adults, parsedChildrenAges]
+  );
+
+  const selectedCustomerObj = useMemo(
+    () => customers.find((c) => c.id === selectedCustomerId) || null,
+    [customers, selectedCustomerId]
+  );
+
+  const selectedAdminObj = useMemo(
+    () =>
+      adminUsers.find(
+        (a) => a.email.toLowerCase() === originatedByAdminEmail.toLowerCase()
+      ) || null,
+    [adminUsers, originatedByAdminEmail]
+  );
+
+  const formatBRL = (val: number) =>
+    Number(val || 0).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    });
+
+  const copyText = (key: string, value: string) => {
+    if (!value) return;
+    navigator.clipboard?.writeText(value);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 1800);
+  };
+
+  const resetForm = () => {
+    setEditingQuoteId(null);
+    if (currentAdmin?.email) setOriginatedByAdminEmail(currentAdmin.email);
+    setContactChannel("WHATSAPP");
+    setSelectedCustomerId("");
+    setCustomerName("");
+    setCustomerPhone("");
+    setCustomerEmail("");
+    setCustomerCpf("");
+    setClientRequestNotes("");
+    setInternalNotes("");
+    setOrigin("GRU");
+    setDestination("REC");
+    setTripType("ROUND_TRIP");
+    setDepartureDate(getDefaultDatePlusDays(30));
+    setReturnDate(getDefaultDatePlusDays(35));
+    setCabinClass("ECONOMY");
+    setAdults(1);
+    setChildrenAgesInput("");
+    setOutboundOffers([]);
+    setReturnOffers([]);
+    setSelectedOutboundOfferId(null);
+    setSelectedReturnOfferId(null);
+    setSearchFeedback("");
+    setAirline("");
+    setFlightCode("");
+    setOutboundDepartureTime("");
+    setOutboundArrivalTime("");
+    setReturnAirline("");
+    setReturnFlightCode("");
+    setReturnDepartureTime("");
+    setReturnArrivalTime("");
+    setTotalMilesRequired("");
+    setMilesCostTotal("");
+    setSingTotalPrice("");
+    setAirlineDirectReferencePrice("");
+    setPassengers([]);
+    setErrorMsg("");
+  };
+
+  const loadQuoteIntoForm = (q: AssistedQuoteItem) => {
+    setEditingQuoteId(q.id);
+    setOriginatedByAdminEmail(q.originatedByAdminEmail);
+    setContactChannel(q.contactChannel || "WHATSAPP");
+    setSelectedCustomerId(q.customerUserId || "");
+    setCustomerName(q.customerName);
+    setCustomerPhone(q.customerPhone);
+    setCustomerEmail(q.customerEmail);
+    setCustomerCpf(q.customerCpf);
+    setClientRequestNotes(q.clientRequestNotes);
+    setInternalNotes(q.internalNotes);
+    setOrigin(q.origin);
+    setDestination(q.destination);
+    setTripType(q.tripType);
+    setDepartureDate(q.departureDate);
+    setReturnDate(q.returnDate || "");
+    setCabinClass(q.cabinClass);
+    setAdults(q.adults);
+    setChildrenAgesInput((q.childrenAges || []).join(", "));
+    setAirline(q.airline);
+    setFlightCode(q.flightCode);
+    setOutboundDepartureTime(q.outboundDepartureTime);
+    setOutboundArrivalTime(q.outboundArrivalTime);
+    setReturnAirline(q.returnAirline);
+    setReturnFlightCode(q.returnFlightCode);
+    setReturnDepartureTime(q.returnDepartureTime);
+    setReturnArrivalTime(q.returnArrivalTime);
+    setTotalMilesRequired(String(q.totalMilesRequired || ""));
+    setMilesCostTotal(String(q.milesCostTotal || ""));
+    setSingTotalPrice(String(q.singTotalPrice || ""));
+    setAirlineDirectReferencePrice(String(q.airlineDirectReferencePrice || ""));
+    setPassengers(Array.isArray(q.passengersDetails) ? q.passengersDetails : []);
+    setOutboundOffers([]);
+    setReturnOffers([]);
+    setSelectedOutboundOfferId(null);
+    setSelectedReturnOfferId(null);
+    setActiveTab("NEW");
+    setFeedbackMsg(`Editando cotação ${q.id}.`);
+    setErrorMsg("");
+  };
+
+  const handleSelectExistingCustomer = (custId: string) => {
+    setSelectedCustomerId(custId);
+    const found = customers.find((c) => c.id === custId);
+    if (!found) return;
+    setCustomerName(found.name || "");
+    setCustomerEmail(found.email || "");
+    setCustomerPhone(found.phone || "");
+    setCustomerCpf(found.cpf || "");
+  };
+
+  const applySelectedOffersToPricing = (
+    outOffer: FlightOfferResult | null,
+    retOffer: FlightOfferResult | null
+  ) => {
+    if (!outOffer) return;
+    const isCombined =
+      outOffer.priceScope === "ROUND_TRIP_COMBINED" || tripType === "ONE_WAY";
+
+    setAirline(outOffer.operatingAirlineName);
+    setFlightCode(outOffer.flightNumber);
+    setOutboundDepartureTime(outOffer.departureTime);
+    setOutboundArrivalTime(outOffer.arrivalTime);
+
+    const outMiles = outOffer.pricingBreakdown.totalMilesRequired || 0;
+    const outCost = outOffer.pricingBreakdown.totalMilesCostWithTaxes || 0;
+    const outSing = outOffer.pricingBreakdown.singFinalSalePriceTotal || 0;
+    const outDirect = outOffer.pricingBreakdown.airlineDirectCashPriceTotal || outSing;
+
+    if (!isCombined && retOffer) {
+      setReturnAirline(retOffer.operatingAirlineName);
+      setReturnFlightCode(retOffer.flightNumber);
+      setReturnDepartureTime(retOffer.departureTime);
+      setReturnArrivalTime(retOffer.arrivalTime);
+      setTotalMilesRequired(
+        String(outMiles + (retOffer.pricingBreakdown.totalMilesRequired || 0))
+      );
+      setMilesCostTotal(
+        String(
+          Math.round(
+            (outCost + (retOffer.pricingBreakdown.totalMilesCostWithTaxes || 0)) * 100
+          ) / 100
+        )
+      );
+      setSingTotalPrice(
+        String(
+          Math.round(
+            (outSing + (retOffer.pricingBreakdown.singFinalSalePriceTotal || 0)) * 100
+          ) / 100
+        )
+      );
+      setAirlineDirectReferencePrice(
+        String(
+          Math.round(
+            (outDirect +
+              (retOffer.pricingBreakdown.airlineDirectCashPriceTotal ||
+                retOffer.pricingBreakdown.singFinalSalePriceTotal ||
+                0)) *
+              100
+          ) / 100
+        )
+      );
+    } else {
+      if (isCombined && outOffer.returnFlightNumber) {
+        setReturnAirline(outOffer.operatingAirlineName);
+        setReturnFlightCode(outOffer.returnFlightNumber);
+      }
+      setTotalMilesRequired(String(outMiles));
+      setMilesCostTotal(String(Math.round(outCost * 100) / 100));
+      setSingTotalPrice(String(Math.round(outSing * 100) / 100));
+      setAirlineDirectReferencePrice(String(Math.round(outDirect * 100) / 100));
+    }
+  };
+
+  const handleRunFlightSearch = async (allowLiveCreditSpend: boolean) => {
+    setSearchingFlights(true);
+    setSearchFeedback("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/flights/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origin: origin.trim().toUpperCase(),
+          destination: destination.trim().toUpperCase(),
+          departureDate,
+          returnDate: tripType === "ROUND_TRIP" ? returnDate : undefined,
+          tripType,
+          adults,
+          childrenAges: parsedChildrenAges,
+          cabinClass,
+          providerMode: "HYBRID",
+          strategy: "SMART_ECONOMY",
+          allowLiveCreditSpend,
+          saveToHistory: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setErrorMsg(data.error || "Não foi possível consultar voos agora.");
+        return;
+      }
+      const outs: FlightOfferResult[] = Array.isArray(data.offers) ? data.offers : [];
+      const rets: FlightOfferResult[] = Array.isArray(data.returnOffers)
+        ? data.returnOffers
+        : [];
+      setOutboundOffers(outs);
+      setReturnOffers(rets);
+
+      if (outs.length > 0) {
+        const firstOut = outs[0];
+        const firstRet = tripType === "ROUND_TRIP" && rets.length > 0 ? rets[0] : null;
+        setSelectedOutboundOfferId(firstOut.id);
+        setSelectedReturnOfferId(firstRet ? firstRet.id : null);
+        applySelectedOffersToPricing(firstOut, firstRet);
+        setSearchFeedback(
+          `Cotação concluída (${data.gatewaySummary?.activeLabel || "Motor Híbrido"}): ${
+            outs.length
+          } opção(ões) de ida${
+            rets.length > 0 ? ` e ${rets.length} de volta` : ""
+          }. Melhor opção pré-selecionada abaixo — clique em qualquer voo para trocar.`
+        );
+      } else {
+        setSearchFeedback(
+          "Nenhum voo automático encontrado para esta combinação. Você pode ajustar as datas ou preencher os valores manualmente abaixo."
+        );
+      }
+    } catch {
+      setErrorMsg("Erro de rede ao consultar o motor de passagens.");
+    } finally {
+      setSearchingFlights(false);
+    }
+  };
+
+  const handleSaveQuote = async (
+    nextStep: "SAVE_ONLY" | "SAVE_AND_WHATSAPP" | "SAVE_AND_CONVERT"
+  ) => {
+    setSaving(true);
+    setErrorMsg("");
+    setFeedbackMsg("");
+    try {
+      const originAdminEmail =
+        originatedByAdminEmail || currentAdmin?.email || "";
+      const originAdminName =
+        selectedAdminObj?.name || currentAdmin?.name || originAdminEmail;
+
+      const singNum = Number(singTotalPrice || 0);
+      const refNum = Number(airlineDirectReferencePrice || 0);
+      const savingsNum =
+        refNum > singNum ? Math.round((refNum - singNum) * 100) / 100 : 0;
+
+      const payload = {
+        action: editingQuoteId ? "UPDATE_QUOTE" : "CREATE_QUOTE",
+        quoteId: editingQuoteId || undefined,
+        originatedByAdminEmail: originAdminEmail,
+        originatedByAdminName: originAdminName,
+        status: nextStep === "SAVE_AND_WHATSAPP" ? "ENVIADA_CLIENTE" : "COTADA",
+        customerUserId: selectedCustomerId || null,
+        customerName,
+        customerEmail,
+        customerPhone,
+        customerCpf,
+        contactChannel,
+        clientRequestNotes,
+        internalNotes,
+        origin: origin.trim().toUpperCase(),
+        destination: destination.trim().toUpperCase(),
+        originCity: getAirportCityLabel(origin),
+        destinationCity: getAirportCityLabel(destination),
+        tripType,
+        departureDate,
+        returnDate: tripType === "ROUND_TRIP" ? returnDate : null,
+        cabinClass,
+        adults,
+        childrenAges: parsedChildrenAges,
+        passengersSummary: passengersSummaryPreview,
+        passengersDetails: passengers,
+        airline,
+        flightCode,
+        outboundDepartureTime,
+        outboundArrivalTime,
+        returnAirline: tripType === "ROUND_TRIP" ? returnAirline : "",
+        returnFlightCode: tripType === "ROUND_TRIP" ? returnFlightCode : "",
+        returnDepartureTime: tripType === "ROUND_TRIP" ? returnDepartureTime : "",
+        returnArrivalTime: tripType === "ROUND_TRIP" ? returnArrivalTime : "",
+        totalMilesRequired: Number(totalMilesRequired || 0),
+        milesCostTotal: Number(milesCostTotal || 0),
+        singTotalPrice: singNum,
+        airlineDirectReferencePrice: refNum,
+        savingsAmount: savingsNum,
+      };
+
+      const res = await fetch("/api/admin/assisted-quotes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setErrorMsg(data.error || "Não foi possível salvar a cotação.");
+        return;
+      }
+
+      const savedQuote: AssistedQuoteItem = data.quote;
+      await loadData();
+
+      if (nextStep === "SAVE_AND_WHATSAPP") {
+        const waRes = await fetch("/api/admin/assisted-quotes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "MARK_SENT_WHATSAPP",
+            quoteId: savedQuote.id,
+          }),
+        });
+        const waData = await waRes.json().catch(() => ({}));
+        const dispatch = waData.whatsappDispatch || data.whatsappProposal;
+        if (dispatch) {
+          setWhatsappPreview({
+            quoteId: savedQuote.id,
+            targetPhone: dispatch.targetPhone,
+            formattedMessage: dispatch.formattedMessage,
+            whatsappDeepLink: dispatch.whatsappDeepLink,
+          });
+          if (!dispatch.whatsappSent && dispatch.whatsappDeepLink) {
+            window.open(dispatch.whatsappDeepLink, "_blank", "noopener,noreferrer");
+          }
+        }
+        setFeedbackMsg(
+          `Cotação ${savedQuote.id} registrada e proposta pronta para envio no WhatsApp!`
+        );
+        setActiveTab("LIST");
+        resetForm();
+        return;
+      }
+
+      if (nextStep === "SAVE_AND_CONVERT") {
+        resetForm();
+        setActiveTab("LIST");
+        openConvertModal(savedQuote);
+        return;
+      }
+
+      setFeedbackMsg(
+        `Cotação ${savedQuote.id} registrada com sucesso! (Originada por ${savedQuote.originatedByAdminName})`
+      );
+      resetForm();
+      setActiveTab("LIST");
+    } catch {
+      setErrorMsg("Erro de rede ao salvar a cotação.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSendExistingWhatsApp = async (q: AssistedQuoteItem) => {
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/admin/assisted-quotes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "MARK_SENT_WHATSAPP",
+          quoteId: q.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setErrorMsg(data.error || "Erro ao preparar envio no WhatsApp.");
+        return;
+      }
+      if (data.whatsappDispatch) {
+        setWhatsappPreview({
+          quoteId: q.id,
+          targetPhone: data.whatsappDispatch.targetPhone,
+          formattedMessage: data.whatsappDispatch.formattedMessage,
+          whatsappDeepLink: data.whatsappDispatch.whatsappDeepLink,
+        });
+        if (
+          !data.whatsappDispatch.whatsappSent &&
+          data.whatsappDispatch.whatsappDeepLink
+        ) {
+          window.open(
+            data.whatsappDispatch.whatsappDeepLink,
+            "_blank",
+            "noopener,noreferrer"
+          );
+        }
+      }
+      await loadData();
+    } catch {
+      setErrorMsg("Erro de rede ao enviar proposta no WhatsApp.");
+    }
+  };
+
+  const handleQuickStatusChange = async (
+    quoteId: string,
+    status: AssistedQuoteStatus
+  ) => {
+    await fetch("/api/admin/assisted-quotes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "UPDATE_QUOTE", quoteId, status }),
+    });
+    await loadData();
+  };
+
+  const handleDeleteQuote = async (quoteId: string) => {
+    if (!window.confirm(`Excluir a cotação ${quoteId}?`)) return;
+    const res = await fetch("/api/admin/assisted-quotes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "DELETE_QUOTE", quoteId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      setErrorMsg(data.error || "Não foi possível excluir.");
+      return;
+    }
+    await loadData();
+  };
+
+  const openConvertModal = (q: AssistedQuoteItem) => {
+    setConvertingQuote(q);
+    const totalExpected = Math.max(1, q.adults + (q.childrenAges?.length || 0));
+    if (Array.isArray(q.passengersDetails) && q.passengersDetails.length > 0) {
+      setConvertPassengers(q.passengersDetails);
+    } else {
+      const initial: AssistedQuotePassenger[] = Array.from(
+        { length: totalExpected },
+        (_, i) => ({
+          typeLabel: i === 0 ? "Adulto 1 (Titular)" : `Passageiro ${i + 1}`,
+          fullName: i === 0 ? q.customerName : "",
+          cpf: i === 0 ? q.customerCpf : "",
+          birthDate: "",
+          phone: i === 0 ? q.customerPhone : "",
+          email: i === 0 ? q.customerEmail : "",
+        })
+      );
+      setConvertPassengers(initial);
+    }
+    setConvertInitialStatus("SOLICITACAO_PENDENTE");
+  };
+
+  const handleConfirmConvertToDemand = async () => {
+    if (!convertingQuote) return;
+    setConvertingBusy(true);
+    setErrorMsg("");
+    try {
+      const cleanedPax = convertPassengers
+        .filter((p) => p.fullName.trim().length > 0)
+        .map((p, idx) => ({
+          ...p,
+          typeLabel: p.typeLabel || `Passageiro ${idx + 1}`,
+        }));
+
+      const res = await fetch("/api/admin/assisted-quotes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "CONVERT_TO_DEMAND",
+          quoteId: convertingQuote.id,
+          initialDemandStatus: convertInitialStatus,
+          passengersDetails: cleanedPax,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setErrorMsg(data.error || "Falha ao converter cotação em demanda.");
+        return;
+      }
+
+      setConvertingQuote(null);
+      setFeedbackMsg(
+        `Fluxo iniciado! Demanda ${data.orderId} criada no CRM a partir da cotação ${convertingQuote.id}.`
+      );
+      await loadData();
+    } catch {
+      setErrorMsg("Erro de rede ao converter cotação em demanda.");
+    } finally {
+      setConvertingBusy(false);
+    }
+  };
+
+  const filteredQuotes = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return quotes.filter((item) => {
+      if (
+        filterAdminEmail !== "ALL" &&
+        item.originatedByAdminEmail.toLowerCase() !== filterAdminEmail.toLowerCase()
+      ) {
+        return false;
+      }
+      if (filterStatus !== "ALL" && item.status !== filterStatus) return false;
+      if (!q) return true;
+      return (
+        item.id.toLowerCase().includes(q) ||
+        item.customerName.toLowerCase().includes(q) ||
+        item.customerPhone.toLowerCase().includes(q) ||
+        item.origin.toLowerCase().includes(q) ||
+        item.destination.toLowerCase().includes(q) ||
+        item.airline.toLowerCase().includes(q) ||
+        item.originatedByAdminName.toLowerCase().includes(q) ||
+        (item.convertedOrderId || "").toLowerCase().includes(q)
+      );
+    });
+  }, [quotes, filterAdminEmail, filterStatus, searchText]);
+
+  const liveSavingsPreview = useMemo(() => {
+    const sing = Number(singTotalPrice || 0);
+    const ref = Number(airlineDirectReferencePrice || 0);
+    return ref > sing ? Math.round((ref - sing) * 100) / 100 : 0;
+  }, [singTotalPrice, airlineDirectReferencePrice]);
+
+  const liveProfitPreview = useMemo(() => {
+    const sing = Number(singTotalPrice || 0);
+    const cost = Number(milesCostTotal || 0);
+    return sing > 0 && cost > 0 ? Math.round((sing - cost) * 100) / 100 : 0;
+  }, [singTotalPrice, milesCostTotal]);
+
+  return (
+    <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] pb-20">
+      {/* Header */}
+      <section className="bg-[#0E1B24] text-[#E8E2D9] border-b border-[#BD9472]/35 py-8">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#BD9472]">
+              <FileText className="w-4 h-4" />
+              <span>Módulo de Cotação Assistida via Atendente</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-1">
+              Cotações para Clientes & Conversão para o CRM
+            </h1>
+            <p className="text-xs sm:text-sm text-[#E8E2D9]/80 mt-1">
+              Selecione o usuário administrador que originou a cotação, realize a pesquisa com os dados enviados pelo cliente, envie a proposta no WhatsApp e siga o fluxo direto para o CRM de Demandas.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={loadData}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-[#BD9472]" />
+              <span>Atualizar</span>
+            </button>
+            <Link
+              href="/admin/crm"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0E1B24] text-xs font-extrabold transition"
+            >
+              <KanbanSquare className="w-3.5 h-3.5" />
+              <span>Abrir CRM de Demandas</span>
+            </Link>
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#BD9472] hover:bg-[#D4AF8E] text-[#0E1B24] text-xs font-extrabold transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Painel Admin</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {authError ? (
+          <div className="rounded-2xl bg-red-50 border border-red-200 p-6 text-center space-y-3">
+            <div className="text-sm font-bold text-red-800">{authError}</div>
+            <Link
+              href="/conta?redirect=/admin/cotacoes"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#172C3B] text-white text-xs font-bold"
+            >
+              Entrar como Administrador
+            </Link>
+          </div>
+        ) : (
+          <>
+            {/* KPIs + Resumo por Administrador Originador */}
+            {stats && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                  <div className="rounded-2xl bg-white border border-gray-200 p-4">
+                    <div className="text-[10px] font-bold uppercase text-gray-500">
+                      Total de Cotações
+                    </div>
+                    <div className="text-2xl font-black font-mono text-[#172C3B] mt-1">
+                      {stats.totalQuotes}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-sky-50 border border-sky-200 p-4">
+                    <div className="text-[10px] font-bold uppercase text-sky-800">
+                      Em Negociação
+                    </div>
+                    <div className="text-2xl font-black font-mono text-sky-900 mt-1">
+                      {stats.openQuotes}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4">
+                    <div className="text-[10px] font-bold uppercase text-emerald-800">
+                      Convertidas p/ CRM
+                    </div>
+                    <div className="text-2xl font-black font-mono text-emerald-800 mt-1">
+                      {stats.convertedQuotes}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-white border border-gray-200 p-4">
+                    <div className="text-[10px] font-bold uppercase text-gray-500">
+                      Taxa de Conversão
+                    </div>
+                    <div className="text-2xl font-black font-mono text-[#BD9472] mt-1">
+                      {stats.conversionRatePercent}%
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-[#172C3B] border border-[#BD9472]/50 p-4 text-white">
+                    <div className="text-[10px] font-bold uppercase text-[#BD9472]">
+                      Volume Convertido
+                    </div>
+                    <div className="text-xl font-black font-mono mt-1">
+                      {formatBRL(stats.convertedVolumeBrl)}
+                    </div>
+                  </div>
+                </div>
+
+                {stats.byOriginAdmin.length > 0 && (
+                  <div className="rounded-2xl bg-white border border-gray-200 p-3.5 flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-extrabold text-[#172C3B] uppercase text-[10px] tracking-wider mr-1">
+                      Por Admin Originador:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterAdminEmail("ALL");
+                        setActiveTab("LIST");
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                        filterAdminEmail === "ALL"
+                          ? "bg-[#172C3B] text-white border-[#172C3B]"
+                          : "bg-gray-50 text-gray-700 border-gray-200 hover:border-[#BD9472]"
+                      }`}
+                    >
+                      Todos ({stats.totalQuotes})
+                    </button>
+                    {stats.byOriginAdmin.map((row) => (
+                      <button
+                        key={row.adminEmail}
+                        type="button"
+                        onClick={() => {
+                          setFilterAdminEmail(row.adminEmail);
+                          setActiveTab("LIST");
+                        }}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                          filterAdminEmail.toLowerCase() === row.adminEmail.toLowerCase()
+                            ? "bg-[#172C3B] text-[#BD9472] border-[#BD9472]"
+                            : "bg-[#FAF8F5] text-[#172C3B] border-gray-200 hover:border-[#BD9472]"
+                        }`}
+                      >
+                        {row.adminName} • {row.total} cot. ({row.converted} no CRM)
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Abas Principais */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex rounded-2xl bg-white border border-gray-200 p-1 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("NEW")}
+                  className={`px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+                    activeTab === "NEW"
+                      ? "bg-[#172C3B] text-white"
+                      : "text-gray-600 hover:text-[#172C3B]"
+                  }`}
+                >
+                  <Plus className="w-4 h-4 text-[#BD9472]" />
+                  <span>
+                    {editingQuoteId
+                      ? `Editando Cotação ${editingQuoteId}`
+                      : "Nova Cotação via Atendente"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("LIST")}
+                  className={`px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+                    activeTab === "LIST"
+                      ? "bg-[#172C3B] text-white"
+                      : "text-gray-600 hover:text-[#172C3B]"
+                  }`}
+                >
+                  <FileText className="w-4 h-4 text-[#BD9472]" />
+                  <span>Cotações Registradas ({quotes.length})</span>
+                </button>
+              </div>
+              {editingQuoteId && activeTab === "NEW" && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="text-xs font-bold text-gray-500 hover:text-[#172C3B] underline"
+                >
+                  Cancelar edição e iniciar nova cotação
+                </button>
+              )}
+            </div>
+
+            {feedbackMsg && (
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+                <span>{feedbackMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => setFeedbackMsg("")}
+                  className="text-emerald-700 hover:text-emerald-950"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+            {errorMsg && (
+              <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+                <span>{errorMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => setErrorMsg("")}
+                  className="text-red-600 hover:text-red-900"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Prévia do WhatsApp gerado para o cliente */}
+            {whatsappPreview && (
+              <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-300 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold text-emerald-900">
+                    Proposta WhatsApp Pronta — Cotação {whatsappPreview.quoteId}
+                    {whatsappPreview.targetPhone
+                      ? ` (${whatsappPreview.targetPhone})`
+                      : ""}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText("wa-quote", whatsappPreview.formattedMessage)
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-xs font-bold"
+                    >
+                      {copiedKey === "wa-quote" ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <ClipboardCopy className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {copiedKey === "wa-quote" ? "Copiado!" : "Copiar Proposta"}
+                      </span>
+                    </button>
+                    <a
+                      href={whatsappPreview.whatsappDeepLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Abrir WhatsApp Agora</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setWhatsappPreview(null)}
+                      className="p-1.5 rounded-lg text-emerald-800 hover:bg-emerald-100"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <pre className="whitespace-pre-wrap text-[11px] font-sans bg-white rounded-xl border border-emerald-200 p-3 text-gray-800 max-h-60 overflow-y-auto">
+                  {whatsappPreview.formattedMessage}
+                </pre>
+              </div>
+            )}
+
+            {/* ===============================================================
+                ABA 1: NOVA / EDITAR COTAÇÃO VIA ATENDENTE
+               =============================================================== */}
+            {activeTab === "NEW" ? (
+              <div className="space-y-6">
+                {/* Bloco 1: Origem (Admin) & Dados do Cliente */}
+                <div className="rounded-2xl bg-white border border-gray-200 p-6 shadow-xs space-y-4">
+                  <div className="border-b border-gray-100 pb-3">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#BD9472]">
+                      Etapa 1 — Origem da Cotação & Cliente
+                    </div>
+                    <h2 className="text-base font-extrabold text-[#172C3B]">
+                      Administrador Originador e Dados Enviados ao Atendente
+                    </h2>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                    <div>
+                      <label className="block text-[11px] font-extrabold text-[#172C3B] mb-1">
+                        Usuário Administrador que Originou a Cotação *
+                      </label>
+                      <select
+                        value={originatedByAdminEmail}
+                        onChange={(e) => setOriginatedByAdminEmail(e.target.value)}
+                        className="w-full rounded-xl border-2 border-[#BD9472]/60 bg-[#FAF8F5] px-3 py-2.5 text-xs font-bold text-[#172C3B]"
+                      >
+                        <option value="">Selecione o administrador...</option>
+                        {adminUsers.map((adm) => (
+                          <option key={adm.email} value={adm.email}>
+                            {adm.name} ({adm.adminProfile}) — {adm.email}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Canal de Entrada da Solicitação
+                      </label>
+                      <select
+                        value={contactChannel}
+                        onChange={(e) => setContactChannel(e.target.value)}
+                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#172C3B]"
+                      >
+                        {CONTACT_CHANNEL_OPTIONS.map((ch) => (
+                          <option key={ch.value} value={ch.value}>
+                            {ch.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Vincular Cliente já Cadastrado (Opcional)
+                      </label>
+                      <select
+                        value={selectedCustomerId}
+                        onChange={(e) => handleSelectExistingCustomer(e.target.value)}
+                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-xs text-[#172C3B]"
+                      >
+                        <option value="">— Cliente novo / preencher manualmente —</option>
+                        {customers.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} {c.phone ? `• ${c.phone}` : ""} ({c.email})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Nome do Cliente *
+                      </label>
+                      <input
+                        type="text"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder="Ex.: Mariana Souza"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        WhatsApp do Cliente *
+                      </label>
+                      <input
+                        type="text"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="(11) 99999-8888"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        E-mail do Cliente
+                      </label>
+                      <input
+                        type="email"
+                        value={customerEmail}
+                        onChange={(e) => setCustomerEmail(e.target.value)}
+                        placeholder="cliente@email.com"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        CPF do Titular (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={customerCpf}
+                        onChange={(e) => setCustomerCpf(e.target.value)}
+                        placeholder="000.000.000-00"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                      Informações / Pedido Enviado pelo Cliente ao Atendente
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={clientRequestNotes}
+                      onChange={(e) => setClientRequestNotes(e.target.value)}
+                      placeholder="Ex.: Cliente pediu saída de manhã, de preferência voo direto ou conexão curta, 1 mala despachada, flexibilidade de 1 dia..."
+                      className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Bloco 2: Parâmetros do Voo + Busca em Tempo Real Integrada */}
+                <div className="rounded-2xl bg-white border border-gray-200 p-6 shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+                    <div>
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#BD9472]">
+                        Etapa 2 — Realizar Cotação de Voos
+                      </div>
+                      <h2 className="text-base font-extrabold text-[#172C3B]">
+                        Parâmetros da Viagem & Busca Integrada nos Motores Sing
+                      </h2>
+                    </div>
+                    <span className="px-3 py-1 rounded-full bg-[#FAF8F5] border border-gray-200 text-[11px] font-bold text-[#172C3B]">
+                      Resumo: {passengersSummaryPreview}
+                    </span>
+                  </div>
+
+                  <datalist id="sing-airports-datalist">
+                    {AIRPORTS.map((ap) => (
+                      <option
+                        key={ap.iata}
+                        value={ap.iata}
+                      >{`${ap.iata} — ${ap.city} (${ap.name})`}</option>
+                    ))}
+                  </datalist>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 text-xs">
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Origem (IATA) *
+                      </label>
+                      <input
+                        list="sing-airports-datalist"
+                        maxLength={3}
+                        value={origin}
+                        onChange={(e) => setOrigin(e.target.value.toUpperCase())}
+                        placeholder="GRU"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-extrabold uppercase"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Destino (IATA) *
+                      </label>
+                      <input
+                        list="sing-airports-datalist"
+                        maxLength={3}
+                        value={destination}
+                        onChange={(e) => setDestination(e.target.value.toUpperCase())}
+                        placeholder="REC"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-extrabold uppercase"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Tipo
+                      </label>
+                      <select
+                        value={tripType}
+                        onChange={(e) =>
+                          setTripType(e.target.value as "ROUND_TRIP" | "ONE_WAY")
+                        }
+                        className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                      >
+                        <option value="ROUND_TRIP">Ida e Volta</option>
+                        <option value="ONE_WAY">Somente Ida</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Data Ida *
+                      </label>
+                      <input
+                        type="date"
+                        value={departureDate}
+                        onChange={(e) => setDepartureDate(e.target.value)}
+                        className="w-full rounded-xl border border-gray-300 px-2.5 py-2 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Data Volta
+                      </label>
+                      <input
+                        type="date"
+                        disabled={tripType === "ONE_WAY"}
+                        value={returnDate}
+                        onChange={(e) => setReturnDate(e.target.value)}
+                        className="w-full rounded-xl border border-gray-300 px-2.5 py-2 text-xs font-mono disabled:opacity-45"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Classe
+                      </label>
+                      <select
+                        value={cabinClass}
+                        onChange={(e) =>
+                          setCabinClass(
+                            e.target.value as
+                              | "ECONOMY"
+                              | "PREMIUM_ECONOMY"
+                              | "BUSINESS"
+                          )
+                        }
+                        className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                      >
+                        <option value="ECONOMY">Econômica</option>
+                        <option value="PREMIUM_ECONOMY">Premium</option>
+                        <option value="BUSINESS">Executiva</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Adultos (12+)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={9}
+                        value={adults}
+                        onChange={(e) =>
+                          setAdults(Math.max(1, Number(e.target.value) || 1))
+                        }
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Idades Menores
+                      </label>
+                      <input
+                        type="text"
+                        value={childrenAgesInput}
+                        onChange={(e) => setChildrenAgesInput(e.target.value)}
+                        placeholder="Ex: 5, 1"
+                        className="w-full rounded-xl border border-gray-300 px-2.5 py-2 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={searchingFlights}
+                      onClick={() => handleRunFlightSearch(true)}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#172C3B] hover:bg-[#0E1B24] text-white text-xs font-extrabold transition shadow-sm disabled:opacity-60"
+                    >
+                      <Search className="w-4 h-4 text-[#BD9472]" />
+                      <span>
+                        {searchingFlights
+                          ? "Cotando voos nas APIs..."
+                          : "Realizar Cotação Ao Vivo (APIs Reais)"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={searchingFlights}
+                      onClick={() => handleRunFlightSearch(false)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FAF8F5] border border-gray-300 hover:border-[#BD9472] text-[#172C3B] text-xs font-bold transition disabled:opacity-60"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-[#BD9472]" />
+                      <span>Cotação Rápida (Cache / 0 Créditos)</span>
+                    </button>
+                  </div>
+
+                  {searchFeedback && (
+                    <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-semibold">
+                      {searchFeedback}
+                    </div>
+                  )}
+
+                  {/* Seleção Visual dos Voos Retornados */}
+                  {outboundOffers.length > 0 && (
+                    <div
+                      className={`grid grid-cols-1 ${
+                        tripType === "ROUND_TRIP" && returnOffers.length > 0
+                          ? "lg:grid-cols-2"
+                          : ""
+                      } gap-4 pt-2`}
+                    >
+                      {/* Lista de Voos de Ida */}
+                      <div className="space-y-2">
+                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B]">
+                          Selecione o Voo de Ida ({origin} → {destination})
+                        </div>
+                        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                          {outboundOffers.slice(0, 8).map((o) => {
+                            const selected = selectedOutboundOfferId === o.id;
+                            return (
+                              <button
+                                key={o.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedOutboundOfferId(o.id);
+                                  const ret =
+                                    returnOffers.find(
+                                      (r) => r.id === selectedReturnOfferId
+                                    ) ||
+                                    returnOffers[0] ||
+                                    null;
+                                  applySelectedOffersToPricing(o, ret);
+                                }}
+                                className={`w-full text-left rounded-xl border p-3 transition flex flex-wrap items-center justify-between gap-2 text-xs ${
+                                  selected
+                                    ? "border-[#BD9472] bg-[#FAF8F5] ring-2 ring-[#BD9472]/35"
+                                    : "border-gray-200 bg-white hover:border-[#BD9472]"
+                                }`}
+                              >
+                                <div>
+                                  <div className="font-extrabold text-[#172C3B]">
+                                    {o.operatingAirlineName} •{" "}
+                                    <span className="font-mono text-orange-600">
+                                      {o.flightNumber}
+                                    </span>
+                                  </div>
+                                  <div className="font-mono text-[11px] text-gray-700">
+                                    {o.departureTime} → {o.arrivalTime} •{" "}
+                                    {o.stopsDescription}
+                                  </div>
+                                  <div className="text-[10px] text-gray-500">
+                                    {Number(
+                                      o.pricingBreakdown.totalMilesRequired || 0
+                                    ).toLocaleString("pt-BR")}{" "}
+                                    milhas • Custo{" "}
+                                    {formatBRL(
+                                      o.pricingBreakdown.totalMilesCostWithTaxes
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="text-right">
+                                  <div className="font-mono font-black text-sm text-emerald-700">
+                                    {formatBRL(
+                                      o.pricingBreakdown.singFinalSalePriceTotal
+                                    )}
+                                  </div>
+                                  <div className="text-[10px] text-gray-500">
+                                    Cia:{" "}
+                                    {formatBRL(
+                                      o.pricingBreakdown.airlineDirectCashPriceTotal
+                                    )}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Lista de Voos de Volta */}
+                      {tripType === "ROUND_TRIP" && returnOffers.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B]">
+                            Selecione o Voo de Volta ({destination} → {origin})
+                          </div>
+                          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                            {returnOffers.slice(0, 8).map((r) => {
+                              const selected = selectedReturnOfferId === r.id;
+                              return (
+                                <button
+                                  key={r.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedReturnOfferId(r.id);
+                                    const out =
+                                      outboundOffers.find(
+                                        (o) => o.id === selectedOutboundOfferId
+                                      ) ||
+                                      outboundOffers[0] ||
+                                      null;
+                                    applySelectedOffersToPricing(out, r);
+                                  }}
+                                  className={`w-full text-left rounded-xl border p-3 transition flex flex-wrap items-center justify-between gap-2 text-xs ${
+                                    selected
+                                      ? "border-[#BD9472] bg-[#FAF8F5] ring-2 ring-[#BD9472]/35"
+                                      : "border-gray-200 bg-white hover:border-[#BD9472]"
+                                  }`}
+                                >
+                                  <div>
+                                    <div className="font-extrabold text-[#172C3B]">
+                                      {r.operatingAirlineName} •{" "}
+                                      <span className="font-mono text-orange-600">
+                                        {r.flightNumber}
+                                      </span>
+                                    </div>
+                                    <div className="font-mono text-[11px] text-gray-700">
+                                      {r.departureTime} → {r.arrivalTime} •{" "}
+                                      {r.stopsDescription}
+                                    </div>
+                                    <div className="text-[10px] text-gray-500">
+                                      {Number(
+                                        r.pricingBreakdown.totalMilesRequired || 0
+                                      ).toLocaleString("pt-BR")}{" "}
+                                      milhas • Custo{" "}
+                                      {formatBRL(
+                                        r.pricingBreakdown.totalMilesCostWithTaxes
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="text-right">
+                                    <div className="font-mono font-black text-sm text-emerald-700">
+                                      {formatBRL(
+                                        r.pricingBreakdown.singFinalSalePriceTotal
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] text-gray-500">
+                                      Cia:{" "}
+                                      {formatBRL(
+                                        r.pricingBreakdown.airlineDirectCashPriceTotal
+                                      )}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Bloco 3: Valores & Detalhes Finais da Cotação (Editáveis) */}
+                <div className="rounded-2xl bg-white border-2 border-[#172C3B]/15 p-6 shadow-xs space-y-4">
+                  <div className="border-b border-gray-100 pb-3">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#BD9472]">
+                      Etapa 3 — Proposta & Valores da Cotação
+                    </div>
+                    <h2 className="text-base font-extrabold text-[#172C3B]">
+                      Confirme ou Ajuste os Horários, Milhas e Valor Final Sing
+                    </h2>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Cia Aérea (Ida)
+                      </label>
+                      <input
+                        type="text"
+                        value={airline}
+                        onChange={(e) => setAirline(e.target.value)}
+                        placeholder="Ex.: LATAM Airlines"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Voo Ida
+                      </label>
+                      <input
+                        type="text"
+                        value={flightCode}
+                        onChange={(e) => setFlightCode(e.target.value)}
+                        placeholder="Ex.: LA3410"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-orange-700 mb-1">
+                        Horário Ida (Saída → Chegada)
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={outboundDepartureTime}
+                          onChange={(e) => setOutboundDepartureTime(e.target.value)}
+                          placeholder="10:40"
+                          className="w-full rounded-xl border border-orange-200 bg-orange-50/40 px-2.5 py-2 text-xs font-mono font-bold text-orange-900"
+                        />
+                        <input
+                          type="text"
+                          value={outboundArrivalTime}
+                          onChange={(e) => setOutboundArrivalTime(e.target.value)}
+                          placeholder="13:55"
+                          className="w-full rounded-xl border border-orange-200 bg-orange-50/40 px-2.5 py-2 text-xs font-mono font-bold text-orange-900"
+                        />
+                      </div>
+                    </div>
+                    {tripType === "ROUND_TRIP" ? (
+                      <div>
+                        <label className="block text-[11px] font-bold text-orange-700 mb-1">
+                          Horário Volta (Saída → Chegada)
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={returnDepartureTime}
+                            onChange={(e) => setReturnDepartureTime(e.target.value)}
+                            placeholder="16:10"
+                            className="w-full rounded-xl border border-orange-200 bg-orange-50/40 px-2.5 py-2 text-xs font-mono font-bold text-orange-900"
+                          />
+                          <input
+                            type="text"
+                            value={returnArrivalTime}
+                            onChange={(e) => setReturnArrivalTime(e.target.value)}
+                            placeholder="19:20"
+                            className="w-full rounded-xl border border-orange-200 bg-orange-50/40 px-2.5 py-2 text-xs font-mono font-bold text-orange-900"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div />
+                    )}
+
+                    {tripType === "ROUND_TRIP" && (
+                      <>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Cia Aérea (Volta)
+                          </label>
+                          <input
+                            type="text"
+                            value={returnAirline}
+                            onChange={(e) => setReturnAirline(e.target.value)}
+                            placeholder="Mesma da ida ou outra"
+                            className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Voo Volta
+                          </label>
+                          <input
+                            type="text"
+                            value={returnFlightCode}
+                            onChange={(e) => setReturnFlightCode(e.target.value)}
+                            placeholder="Ex.: LA3415"
+                            className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono"
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Total de Milhas Estimado
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step={100}
+                        value={totalMilesRequired}
+                        onChange={(e) => setTotalMilesRequired(e.target.value)}
+                        placeholder="Ex.: 36000"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-sky-800 mb-1">
+                        Custo Estimado Milhas + Taxas (R$)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={milesCostTotal}
+                        onChange={(e) => setMilesCostTotal(e.target.value)}
+                        placeholder="Ex.: 980.00"
+                        className="w-full rounded-xl border border-sky-300 bg-sky-50/40 px-3 py-2 text-xs font-mono font-bold text-sky-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Valor Referência na Cia Aérea (R$)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={airlineDirectReferencePrice}
+                        onChange={(e) =>
+                          setAirlineDirectReferencePrice(e.target.value)
+                        }
+                        placeholder="Ex.: 1890.00"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-extrabold text-emerald-800 mb-1">
+                        Valor Final Proposto Sing (R$) *
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={singTotalPrice}
+                        onChange={(e) => setSingTotalPrice(e.target.value)}
+                        placeholder="Ex.: 1435.00"
+                        className="w-full rounded-xl border-2 border-emerald-400 bg-emerald-50/40 px-3 py-2 text-xs font-mono font-black text-emerald-800"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Barra de Economia & Margem */}
+                  {(liveSavingsPreview > 0 || liveProfitPreview > 0) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 flex items-center justify-between">
+                        <span className="font-bold text-emerald-900">
+                          Economia do Cliente vs. Cia Aérea:
+                        </span>
+                        <span className="font-mono font-black text-emerald-700">
+                          {formatBRL(liveSavingsPreview)}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-[#172C3B] text-white px-4 py-2.5 flex items-center justify-between">
+                        <span className="font-bold text-[#BD9472]">
+                          Lucro Estimado Sing (Venda − Custo):
+                        </span>
+                        <span className="font-mono font-black">
+                          {formatBRL(liveProfitPreview)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Passageiros Opcionais já conhecidos */}
+                  <div className="pt-3 border-t border-gray-100 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B] flex items-center gap-1.5">
+                        <Users className="w-4 h-4 text-[#BD9472]" />
+                        <span>
+                          Passageiros da Cotação ({passengers.length}) — opcional agora,
+                          obrigatório ao converter para o CRM
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPassengers((prev) => [
+                            ...prev,
+                            {
+                              typeLabel: `Passageiro ${prev.length + 1}`,
+                              fullName: prev.length === 0 ? customerName : "",
+                              cpf: prev.length === 0 ? customerCpf : "",
+                              birthDate: "",
+                              phone: prev.length === 0 ? customerPhone : "",
+                              email: prev.length === 0 ? customerEmail : "",
+                            },
+                          ])
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#FAF8F5] border border-gray-300 hover:border-[#BD9472] text-[11px] font-bold text-[#172C3B]"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Adicionar Passageiro</span>
+                      </button>
+                    </div>
+
+                    {selectedCustomerObj &&
+                      selectedCustomerObj.frequentPassengers.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="text-gray-500 font-semibold">
+                            Carteira do cliente:
+                          </span>
+                          {selectedCustomerObj.frequentPassengers.map((fp) => (
+                            <button
+                              key={fp.id}
+                              type="button"
+                              onClick={() => {
+                                if (
+                                  passengers.some(
+                                    (p) => p.cpf && fp.cpf && p.cpf === fp.cpf
+                                  )
+                                ) {
+                                  return;
+                                }
+                                setPassengers((prev) => [
+                                  ...prev,
+                                  {
+                                    typeLabel: `Passageiro ${prev.length + 1}`,
+                                    firstName: fp.firstName,
+                                    lastName: fp.lastName,
+                                    fullName: fp.fullName,
+                                    cpf: fp.cpf,
+                                    birthDate: fp.birthDate,
+                                    phone: fp.phone,
+                                    email: fp.email,
+                                    passport: fp.passport,
+                                    passportExpiry: fp.passportExpiry,
+                                  },
+                                ]);
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-900 font-bold"
+                            >
+                              + {fp.fullName}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                    {passengers.length > 0 && (
+                      <div className="space-y-2">
+                        {passengers.map((pax, idx) => (
+                          <div
+                            key={idx}
+                            className="grid grid-cols-1 sm:grid-cols-5 gap-2 p-2.5 rounded-xl bg-[#FAF8F5] border border-gray-200 text-xs items-center"
+                          >
+                            <input
+                              type="text"
+                              value={pax.fullName}
+                              onChange={(e) =>
+                                setPassengers((prev) =>
+                                  prev.map((p, i) =>
+                                    i === idx ? { ...p, fullName: e.target.value } : p
+                                  )
+                                )
+                              }
+                              placeholder="Nome completo"
+                              className="sm:col-span-2 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={pax.cpf || ""}
+                              onChange={(e) =>
+                                setPassengers((prev) =>
+                                  prev.map((p, i) =>
+                                    i === idx ? { ...p, cpf: e.target.value } : p
+                                  )
+                                )
+                              }
+                              placeholder="CPF"
+                              className="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                            />
+                            <input
+                              type="date"
+                              value={pax.birthDate || ""}
+                              onChange={(e) =>
+                                setPassengers((prev) =>
+                                  prev.map((p, i) =>
+                                    i === idx ? { ...p, birthDate: e.target.value } : p
+                                  )
+                                )
+                              }
+                              className="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                            />
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                value={pax.phone || ""}
+                                onChange={(e) =>
+                                  setPassengers((prev) =>
+                                    prev.map((p, i) =>
+                                      i === idx ? { ...p, phone: e.target.value } : p
+                                    )
+                                  )
+                                }
+                                placeholder="WhatsApp"
+                                className="flex-1 min-w-0 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-mono"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPassengers((prev) =>
+                                    prev.filter((_, i) => i !== idx)
+                                  )
+                                }
+                                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50"
+                                title="Remover"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                      Observações Internas da Equipe (não enviadas ao cliente)
+                    </label>
+                    <input
+                      type="text"
+                      value={internalNotes}
+                      onChange={(e) => setInternalNotes(e.target.value)}
+                      placeholder="Ex.: Cliente aguardando retorno do esposo até 18h, tarifa válida hoje..."
+                      className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+
+                  {/* Botões de Registro & Continuação do Fluxo */}
+                  <div className="pt-3 border-t border-gray-100 flex flex-col md:flex-row gap-2.5">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleSaveQuote("SAVE_ONLY")}
+                      className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border-2 border-[#172C3B] text-[#172C3B] hover:bg-gray-50 font-extrabold text-xs transition disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>
+                        {saving
+                          ? "Salvando..."
+                          : editingQuoteId
+                          ? "Salvar Alterações da Cotação"
+                          : "Registrar Cotação"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleSaveQuote("SAVE_AND_WHATSAPP")}
+                      className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs transition shadow-sm disabled:opacity-60"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Registrar & Enviar Proposta no WhatsApp</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleSaveQuote("SAVE_AND_CONVERT")}
+                      className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0E1B24] hover:bg-[#172C3B] text-[#BD9472] border border-[#BD9472]/50 font-extrabold text-xs transition shadow-sm disabled:opacity-60"
+                    >
+                      <ArrowRight className="w-4 h-4" />
+                      <span>Registrar & Seguir Fluxo no CRM Agora</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* ===============================================================
+                 ABA 2: COTAÇÕES REGISTRADAS & CONVERSÃO PARA O CRM
+                 =============================================================== */
+              <div className="space-y-4">
+                {/* Barra de Filtros */}
+                <div className="rounded-2xl bg-white border border-gray-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={searchText}
+                      onChange={(e) => setSearchText(e.target.value)}
+                      placeholder="Buscar por protocolo COT, cliente, telefone, rota ou admin..."
+                      className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-300 text-xs"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <select
+                      value={filterAdminEmail}
+                      onChange={(e) => setFilterAdminEmail(e.target.value)}
+                      className="rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-[#172C3B]"
+                    >
+                      <option value="ALL">Todos os Admins Originadores</option>
+                      {adminUsers.map((adm) => (
+                        <option key={adm.email} value={adm.email}>
+                          {adm.name} ({adm.email})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={filterStatus}
+                      onChange={(e) => setFilterStatus(e.target.value)}
+                      className="rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-[#172C3B]"
+                    >
+                      <option value="ALL">Todos os Status</option>
+                      {ALL_ASSISTED_QUOTE_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {ASSISTED_QUOTE_STATUS_META[st].label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {loading ? (
+                  <div className="rounded-2xl bg-white border border-gray-200 p-10 text-center text-sm text-gray-500">
+                    Carregando cotações assistidas...
+                  </div>
+                ) : filteredQuotes.length === 0 ? (
+                  <div className="rounded-2xl bg-white border border-dashed border-gray-300 p-12 text-center space-y-3">
+                    <Plane className="w-8 h-8 text-gray-300 mx-auto" />
+                    <div className="text-sm font-bold text-[#172C3B]">
+                      Nenhuma cotação encontrada
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("NEW")}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#172C3B] text-white text-xs font-bold"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#BD9472]" />
+                      <span>Criar Primeira Cotação via Atendente</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredQuotes.map((q) => {
+                      const meta = ASSISTED_QUOTE_STATUS_META[q.status];
+                      const waQuick = buildAssistedQuoteClientWhatsApp(q);
+                      return (
+                        <div
+                          key={q.id}
+                          className="rounded-2xl bg-white border border-gray-200 p-5 shadow-xs space-y-3"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-xs font-black text-[#172C3B]">
+                                  {q.id}
+                                </span>
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${meta.badgeClass}`}
+                                >
+                                  {meta.label}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-[#FAF8F5] border border-[#BD9472]/40 text-[10px] font-bold text-[#172C3B]">
+                                  Originada por:{" "}
+                                  {q.originatedByAdminName ||
+                                    q.originatedByAdminEmail}
+                                </span>
+                                <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-600 text-[10px] font-semibold">
+                                  Canal: {q.contactChannel}
+                                </span>
+                                <span className="text-[10px] font-mono text-gray-400">
+                                  {new Date(q.createdAt).toLocaleString("pt-BR")}
+                                </span>
+                              </div>
+                              <div className="text-base font-extrabold text-[#172C3B]">
+                                {q.customerName}{" "}
+                                <span className="font-mono text-xs font-semibold text-gray-500">
+                                  • {q.customerPhone || "Sem telefone"}
+                                  {q.customerEmail ? ` • ${q.customerEmail}` : ""}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="text-right">
+                              <div className="font-mono text-xl font-black text-emerald-700">
+                                {formatBRL(q.singTotalPrice)}
+                              </div>
+                              {q.savingsAmount > 0 && (
+                                <div className="text-[11px] font-bold text-emerald-700">
+                                  Economia de {formatBRL(q.savingsAmount)} vs. Cia
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 rounded-xl bg-[#FAF8F5] border border-gray-200 p-3 text-xs">
+                            <div>
+                              <div className="text-[10px] uppercase font-bold text-gray-400">
+                                Trecho & Datas
+                              </div>
+                              <div className="font-extrabold text-[#172C3B]">
+                                {q.originCity || q.origin} →{" "}
+                                {q.destinationCity || q.destination}
+                              </div>
+                              <div className="text-[11px] text-gray-600 flex items-center gap-1 mt-0.5">
+                                <Calendar className="w-3 h-3 text-[#BD9472]" />
+                                <span>
+                                  Ida: {q.departureDate}
+                                  {q.outboundDepartureTime
+                                    ? ` (${q.outboundDepartureTime}${
+                                        q.outboundArrivalTime
+                                          ? `→${q.outboundArrivalTime}`
+                                          : ""
+                                      })`
+                                    : ""}
+                                </span>
+                              </div>
+                              {q.tripType === "ROUND_TRIP" && q.returnDate && (
+                                <div className="text-[11px] text-gray-600">
+                                  Volta: {q.returnDate}
+                                  {q.returnDepartureTime
+                                    ? ` (${q.returnDepartureTime}${
+                                        q.returnArrivalTime
+                                          ? `→${q.returnArrivalTime}`
+                                          : ""
+                                      })`
+                                    : ""}
+                                </div>
+                              )}
+                            </div>
+
+                            <div>
+                              <div className="text-[10px] uppercase font-bold text-gray-400">
+                                Cia & Voo
+                              </div>
+                              <div className="font-bold text-orange-600">
+                                {q.airline || "A definir"}
+                                {q.flightCode ? ` (${q.flightCode})` : ""}
+                              </div>
+                              {q.returnFlightCode && (
+                                <div className="text-[11px] text-gray-600">
+                                  Volta: {q.returnAirline || q.airline} (
+                                  {q.returnFlightCode})
+                                </div>
+                              )}
+                            </div>
+
+                            <div>
+                              <div className="text-[10px] uppercase font-bold text-gray-400">
+                                Passageiros & Milhas
+                              </div>
+                              <div className="font-bold text-[#172C3B]">
+                                {q.passengersSummary}
+                              </div>
+                              <div className="font-mono text-[11px] text-gray-600">
+                                {Number(q.totalMilesRequired || 0).toLocaleString(
+                                  "pt-BR"
+                                )}{" "}
+                                milhas • Custo {formatBRL(q.milesCostTotal)}
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="text-[10px] uppercase font-bold text-gray-400">
+                                Pedido enviado ao atendente
+                              </div>
+                              <div className="text-[11px] text-gray-700 line-clamp-3">
+                                {q.clientRequestNotes || "—"}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Barra de Ações */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleSendExistingWhatsApp(q)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition"
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                                <span>Enviar Proposta no WhatsApp</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  copyText(`copy-${q.id}`, waQuick.formattedMessage);
+                                  setFeedbackMsg(
+                                    `Texto da proposta ${q.id} copiado para colar no WhatsApp!`
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-gray-300 hover:border-[#BD9472] text-xs font-bold text-[#172C3B]"
+                              >
+                                {copiedKey === `copy-${q.id}` ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <ClipboardCopy className="w-3.5 h-3.5" />
+                                )}
+                                <span>Copiar Texto</span>
+                              </button>
+                              {!q.convertedOrderId && (
+                                <button
+                                  type="button"
+                                  onClick={() => loadQuoteIntoForm(q)}
+                                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-gray-300 hover:border-[#BD9472] text-xs font-bold text-[#172C3B]"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  <span>Editar / Re-cotar</span>
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              {q.convertedOrderId ? (
+                                <Link
+                                  href={`/admin/crm?demandId=${encodeURIComponent(
+                                    q.convertedOrderId
+                                  )}`}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#172C3B] hover:bg-[#0E1B24] text-[#BD9472] text-xs font-extrabold transition shadow-xs"
+                                >
+                                  <KanbanSquare className="w-3.5 h-3.5" />
+                                  <span>
+                                    Abrir Demanda {q.convertedOrderId} no CRM
+                                  </span>
+                                  <ArrowRight className="w-3.5 h-3.5" />
+                                </Link>
+                              ) : (
+                                <>
+                                  <select
+                                    value={q.status}
+                                    onChange={(e) =>
+                                      handleQuickStatusChange(
+                                        q.id,
+                                        e.target.value as AssistedQuoteStatus
+                                      )
+                                    }
+                                    className="rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-[11px] font-bold text-[#172C3B]"
+                                  >
+                                    {ALL_ASSISTED_QUOTE_STATUSES.filter(
+                                      (s) => s !== "CONVERTIDA_DEMANDA"
+                                    ).map((st) => (
+                                      <option key={st} value={st}>
+                                        {ASSISTED_QUOTE_STATUS_META[st].shortLabel}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => openConvertModal(q)}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0E1B24] hover:bg-[#172C3B] text-[#BD9472] border border-[#BD9472]/50 text-xs font-extrabold transition shadow-xs"
+                                  >
+                                    <UserCheck className="w-3.5 h-3.5" />
+                                    <span>Seguir Fluxo → Criar Demanda CRM</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteQuote(q.id)}
+                                    title="Excluir cotação"
+                                    className="p-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* MODAL DE CONVERSÃO DA COTAÇÃO EM DEMANDA NO CRM ("SEGUIR FLUXO") */}
+      {convertingQuote && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-gray-200 overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="bg-[#0E1B24] text-white px-6 py-4 flex items-center justify-between border-b border-[#BD9472]/40">
+              <div>
+                <div className="text-[10px] font-mono uppercase text-[#BD9472] font-bold">
+                  Seguir Fluxo para o CRM • Cotação {convertingQuote.id}
+                </div>
+                <h3 className="text-base font-extrabold mt-0.5">
+                  Confirmar Passageiros & Criar Demanda de Viagem
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConvertingQuote(null)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 overflow-y-auto text-xs">
+              <div className="rounded-xl bg-[#FAF8F5] border border-gray-200 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-extrabold text-[#172C3B]">
+                    {convertingQuote.origin} → {convertingQuote.destination} •{" "}
+                    {convertingQuote.airline} ({convertingQuote.flightCode})
+                  </div>
+                  <div className="text-[11px] text-gray-600">
+                    Originada por:{" "}
+                    <strong>{convertingQuote.originatedByAdminName}</strong> •
+                    Cliente: <strong>{convertingQuote.customerName}</strong>
+                  </div>
+                </div>
+                <div className="font-mono font-black text-base text-emerald-700">
+                  {formatBRL(convertingQuote.singTotalPrice)}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  Etapa Inicial no CRM de Demandas
+                </label>
+                <select
+                  value={convertInitialStatus}
+                  onChange={(e) =>
+                    setConvertInitialStatus(
+                      e.target.value as
+                        | "SOLICITACAO_PENDENTE"
+                        | "SOLICITACAO_EM_ANDAMENTO"
+                    )
+                  }
+                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs font-bold text-[#172C3B]"
+                >
+                  <option value="SOLICITACAO_PENDENTE">
+                    1. Solicitação Pendente (entrada padrão do funil)
+                  </option>
+                  <option value="SOLICITACAO_EM_ANDAMENTO">
+                    2. Solicitação em Andamento (já iniciar emissão com vendedor)
+                  </option>
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold uppercase text-[#172C3B]">
+                    Dados dos Passageiros (enviados ao vendedor de milhas no CRM)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConvertPassengers((prev) => [
+                        ...prev,
+                        {
+                          typeLabel: `Passageiro ${prev.length + 1}`,
+                          fullName: "",
+                          cpf: "",
+                          birthDate: "",
+                          phone: "",
+                          email: "",
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-[11px] font-bold"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>+ Passageiro</span>
+                  </button>
+                </div>
+
+                {convertPassengers.map((pax, idx) => (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-xl bg-[#FAF8F5] border border-gray-200"
+                  >
+                    <input
+                      type="text"
+                      value={pax.fullName}
+                      onChange={(e) =>
+                        setConvertPassengers((prev) =>
+                          prev.map((p, i) =>
+                            i === idx ? { ...p, fullName: e.target.value } : p
+                          )
+                        )
+                      }
+                      placeholder="Nome Completo do Passageiro *"
+                      className="sm:col-span-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold"
+                    />
+                    <input
+                      type="text"
+                      value={pax.cpf || ""}
+                      onChange={(e) =>
+                        setConvertPassengers((prev) =>
+                          prev.map((p, i) =>
+                            i === idx ? { ...p, cpf: e.target.value } : p
+                          )
+                        )
+                      }
+                      placeholder="CPF"
+                      className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-mono"
+                    />
+                    <input
+                      type="date"
+                      value={pax.birthDate || ""}
+                      onChange={(e) =>
+                        setConvertPassengers((prev) =>
+                          prev.map((p, i) =>
+                            i === idx ? { ...p, birthDate: e.target.value } : p
+                          )
+                        )
+                      }
+                      className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-mono"
+                    />
+                    <input
+                      type="text"
+                      value={pax.phone || ""}
+                      onChange={(e) =>
+                        setConvertPassengers((prev) =>
+                          prev.map((p, i) =>
+                            i === idx ? { ...p, phone: e.target.value } : p
+                          )
+                        )
+                      }
+                      placeholder="WhatsApp (para envio do bilhete)"
+                      className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-mono"
+                    />
+                    <input
+                      type="text"
+                      value={pax.passport || ""}
+                      onChange={(e) =>
+                        setConvertPassengers((prev) =>
+                          prev.map((p, i) =>
+                            i === idx ? { ...p, passport: e.target.value } : p
+                          )
+                        )
+                      }
+                      placeholder="Passaporte (se internacional)"
+                      className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConvertingQuote(null)}
+                className="px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-xs font-bold text-gray-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={convertingBusy}
+                onClick={handleConfirmConvertToDemand}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition shadow disabled:opacity-60"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {convertingBusy
+                    ? "Criando Demanda..."
+                    : "Confirmar & Criar Demanda no CRM"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

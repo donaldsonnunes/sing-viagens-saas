@@ -6,10 +6,12 @@ import {
   ACTIVE_DEMAND_PIPELINE,
   ALL_DEMAND_STATUSES,
   buildTelegramSupplierShareMessage,
+  computeDemandSlaStatus,
   DEMAND_STATUS_META,
   type DemandStatus,
 } from "@/lib/travelDemandCrm";
 import {
+  AlertTriangle,
   ArrowLeft,
   Calendar,
   Check,
@@ -17,11 +19,13 @@ import {
   ClipboardCopy,
   Clock,
   ExternalLink,
+  History,
   Image as ImageIcon,
   KanbanSquare,
   ListFilter,
   MessageCircle,
   Plane,
+  QrCode,
   RefreshCw,
   Save,
   Search,
@@ -38,6 +42,28 @@ import {
   TicketShareImageModal,
   type TicketCardRenderInput,
 } from "@/components/TicketShareImageModal";
+
+interface CrmAuditEntry {
+  at: string;
+  actorEmail: string;
+  actorName?: string;
+  action: string;
+  fromStatus?: string;
+  toStatus?: string;
+  summary: string;
+}
+
+interface MilesSupplierOption {
+  id: string;
+  name: string;
+  email: string;
+  telegramUsername: string;
+  whatsappPhone: string;
+  pixKey: string;
+  pixKeyType?: string;
+  airlines?: string[];
+  active: boolean;
+}
 
 interface DemandRecord {
   id: string;
@@ -84,14 +110,26 @@ interface DemandRecord {
   paymentMethod: string;
   status: string;
   demandStatus: DemandStatus;
+  milesSellerId?: string;
   milesSellerName?: string;
   milesSellerEmail?: string;
   milesSellerPixKey?: string;
   milesPurchaseAmountBrl?: number | null;
+  milesSellerPaid?: boolean;
+  milesSellerPaidAt?: string | null;
+  assignedOperatorEmail?: string;
+  lastUpdatedByEmail?: string;
+  crmAuditLog?: CrmAuditEntry[];
   emissionDatetime?: string | null;
   pixKey?: string;
   pixBeneficiary?: string;
   pixCopyPaste?: string;
+  trackingToken?: string;
+  pixPaymentId?: string | null;
+  pixQrCodeBase64?: string | null;
+  pixExpiresAt?: string | null;
+  pixPaidAt?: string | null;
+  pixProvider?: string;
   crmNotes?: string;
   whatsappPaymentSentAt?: string | null;
   createdAt: string;
@@ -114,6 +152,8 @@ function toDatetimeLocalValue(iso?: string | null): string {
 
 export default function AdminCrmPage() {
   const [demands, setDemands] = useState<DemandRecord[]>([]);
+  const [suppliers, setSuppliers] = useState<MilesSupplierOption[]>([]);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState("");
   const [viewMode, setViewMode] = useState<"KANBAN" | "LIST">("KANBAN");
@@ -123,6 +163,9 @@ export default function AdminCrmPage() {
     pixKey: "",
     pixBeneficiary: "Sing Viagens e Turismo Ltda",
     whatsappWebhookConfigured: false,
+    mercadoPagoConfigured: false,
+    siteUrl: "https://www.singviagens.com.br",
+    telegramAlertsConfigured: false,
   });
 
   // Estado do Drawer de Edição da Demanda
@@ -135,9 +178,11 @@ export default function AdminCrmPage() {
   const [formRetArrTime, setFormRetArrTime] = useState("");
   const [formTotalMiles, setFormTotalMiles] = useState("");
   const [formMilesPurchaseAmount, setFormMilesPurchaseAmount] = useState("");
+  const [formSellerId, setFormSellerId] = useState("");
   const [formSellerName, setFormSellerName] = useState("");
   const [formSellerEmail, setFormSellerEmail] = useState("");
   const [formSellerPixKey, setFormSellerPixKey] = useState("");
+  const [formSellerPaid, setFormSellerPaid] = useState(false);
   const [formEmissionDatetime, setFormEmissionDatetime] = useState("");
   const [formFinalAmount, setFormFinalAmount] = useState("");
   const [formPixKey, setFormPixKey] = useState("");
@@ -146,6 +191,7 @@ export default function AdminCrmPage() {
   const [formNotes, setFormNotes] = useState("");
 
   const [saving, setSaving] = useState(false);
+  const [generatingPix, setGeneratingPix] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -180,8 +226,11 @@ export default function AdminCrmPage() {
       if (Array.isArray(data.demands)) {
         setDemands(data.demands);
       }
+      if (Array.isArray(data.suppliers)) {
+        setSuppliers(data.suppliers);
+      }
       if (data.defaults) {
-        setDefaults(data.defaults);
+        setDefaults((prev) => ({ ...prev, ...data.defaults }));
       }
     } catch {
       setAuthError("Erro de conexão ao carregar demandas do CRM.");
@@ -192,6 +241,27 @@ export default function AdminCrmPage() {
 
   useEffect(() => {
     loadDemands();
+  }, []);
+
+  // Abre automaticamente o drawer se vier com ?demandId=DEM-... (ex.: vindo de /admin/cotacoes)
+  const [deepLinkApplied, setDeepLinkApplied] = useState(false);
+  useEffect(() => {
+    if (deepLinkApplied || demands.length === 0 || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const targetId = params.get("demandId");
+    if (targetId) {
+      const found = demands.find((d) => d.id === targetId);
+      if (found) {
+        openDemandDrawer(found);
+      }
+      setDeepLinkApplied(true);
+    }
+  }, [demands, deepLinkApplied]);
+
+  // Atualiza cronômetro de SLA visual a cada 30 segundos
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(timer);
   }, []);
 
   const openDemandDrawer = (d: DemandRecord) => {
@@ -206,9 +276,11 @@ export default function AdminCrmPage() {
     setFormMilesPurchaseAmount(
       String(d.milesPurchaseAmountBrl ?? d.milesCostTotal ?? "")
     );
+    setFormSellerId(d.milesSellerId || "");
     setFormSellerName(d.milesSellerName || "");
     setFormSellerEmail(d.milesSellerEmail || "");
     setFormSellerPixKey(d.milesSellerPixKey || "");
+    setFormSellerPaid(Boolean(d.milesSellerPaid));
     setFormEmissionDatetime(toDatetimeLocalValue(d.emissionDatetime));
     setFormFinalAmount(String(d.finalAmountBrl ?? d.singTotalPrice ?? ""));
     setFormPixKey(d.pixKey || defaults.pixKey || "");
@@ -292,9 +364,11 @@ export default function AdminCrmPage() {
             formMilesPurchaseAmount !== ""
               ? Number(formMilesPurchaseAmount)
               : undefined,
+          milesSellerId: formSellerId || "",
           milesSellerName: formSellerName,
           milesSellerEmail: formSellerEmail,
           milesSellerPixKey: formSellerPixKey,
+          milesSellerPaid: formSellerPaid,
           emissionDatetime: formEmissionDatetime || null,
           finalAmountBrl: formFinalAmount ? Number(formFinalAmount) : undefined,
           pixKey: formPixKey,
@@ -313,6 +387,7 @@ export default function AdminCrmPage() {
           prev.map((item) => (item.id === data.demand.id ? data.demand : item))
         );
         setFormStatus(data.demand.demandStatus);
+        setFormSellerPaid(Boolean(data.demand.milesSellerPaid));
       }
       if (data.whatsappDispatch) {
         setLastWhatsappDispatch(data.whatsappDispatch);
@@ -337,6 +412,51 @@ export default function AdminCrmPage() {
       setErrorMsg("Erro de rede ao salvar demanda.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleGenerateDynamicPix = async () => {
+    if (!selectedDemand) return;
+    setGeneratingPix(true);
+    setErrorMsg("");
+    setFeedbackMsg("");
+    try {
+      const res = await fetch("/api/admin/demands", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "GENERATE_DYNAMIC_PIX",
+          orderId: selectedDemand.id,
+          pnr: formPnr.trim() || selectedDemand.pnr || "AGUARDANDO",
+          finalAmountBrl: formFinalAmount
+            ? Number(formFinalAmount)
+            : selectedDemand.finalAmountBrl ?? selectedDemand.singTotalPrice,
+          pixKey: formPixKey,
+          pixBeneficiary: formPixBeneficiary,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setErrorMsg(data.error || "Não foi possível gerar o PIX Dinâmico.");
+        return;
+      }
+      if (data.demand) {
+        setDemands((prev) =>
+          prev.map((item) => (item.id === data.demand.id ? data.demand : item))
+        );
+      }
+      if (data.pix?.pixCopyPaste) {
+        setFormPixCopyPaste(data.pix.pixCopyPaste);
+      }
+      setFeedbackMsg(
+        data.pix?.provider === "MERCADOPAGO"
+          ? "PIX Dinâmico Mercado Pago gerado! Quando o cliente pagar, a baixa no CRM será automática."
+          : "Código PIX Copia e Cola (padrão oficial BACEN EMV) gerado com valor exato e pronto para envio!"
+      );
+    } catch {
+      setErrorMsg("Erro de rede ao gerar PIX Dinâmico.");
+    } finally {
+      setGeneratingPix(false);
     }
   };
 
@@ -392,6 +512,31 @@ export default function AdminCrmPage() {
     });
   }, [demands, statusFilter, searchQuery]);
 
+  const slaAlertsSummary = useMemo(() => {
+    let critical = 0;
+    let warning = 0;
+    for (const d of demands) {
+      const sla = computeDemandSlaStatus(d.createdAt, d.demandStatus, nowMs);
+      if (sla.level === "CRITICAL") critical += 1;
+      else if (sla.level === "WARNING") warning += 1;
+    }
+    return { critical, warning };
+  }, [demands, nowMs]);
+
+  const selectedSupplierObj = useMemo(
+    () => suppliers.find((s) => s.id === formSellerId) || null,
+    [suppliers, formSellerId]
+  );
+
+  const handleSelectSupplierPreset = (supplierId: string) => {
+    setFormSellerId(supplierId);
+    const found = suppliers.find((s) => s.id === supplierId);
+    if (!found) return;
+    setFormSellerName(found.name);
+    setFormSellerEmail(found.email || "");
+    setFormSellerPixKey(found.pixKey || "");
+  };
+
   const formatBRL = (val: number) =>
     Number(val || 0).toLocaleString("pt-BR", {
       style: "currency",
@@ -418,6 +563,17 @@ export default function AdminCrmPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <span
               className={`px-3 py-1.5 rounded-xl font-mono text-[11px] font-bold border ${
+                defaults.telegramAlertsConfigured
+                  ? "bg-sky-500/15 text-sky-200 border-sky-400/35"
+                  : "bg-white/5 text-white/60 border-white/15"
+              }`}
+              title="Configure TELEGRAM_BOT_TOKEN + TELEGRAM_ALERTS_CHAT_ID (ou TELEGRAM_ALLOWED_USER_IDS) na Vercel para receber alerta instantâneo a cada nova demanda"
+            >
+              Alerta Telegram:{" "}
+              {defaults.telegramAlertsConfigured ? "Ativo" : "Não configurado"}
+            </span>
+            <span
+              className={`px-3 py-1.5 rounded-xl font-mono text-[11px] font-bold border ${
                 defaults.whatsappWebhookConfigured
                   ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/35"
                   : "bg-amber-500/15 text-amber-200 border-amber-400/35"
@@ -436,6 +592,13 @@ export default function AdminCrmPage() {
               <RefreshCw className="w-3.5 h-3.5 text-[#BD9472]" />
               <span>Atualizar</span>
             </button>
+            <Link
+              href="/admin/cotacoes"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-[#0E1B24] text-xs font-extrabold transition"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Cotação via Atendente</span>
+            </Link>
             <Link
               href="/admin"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#BD9472] hover:bg-[#D4AF8E] text-[#0E1B24] text-xs font-extrabold transition"
@@ -496,6 +659,53 @@ export default function AdminCrmPage() {
                 );
               })}
             </div>
+
+            {/* Alerta de SLA em Tempo Real (15+ min amarelo / 30+ min vermelho) */}
+            {(slaAlertsSummary.critical > 0 || slaAlertsSummary.warning > 0) && (
+              <div
+                className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+                  slaAlertsSummary.critical > 0
+                    ? "bg-red-50 border-red-300 text-red-900"
+                    : "bg-amber-50 border-amber-300 text-amber-900"
+                }`}
+              >
+                <div className="flex items-center gap-2.5 text-xs">
+                  <AlertTriangle
+                    className={`w-5 h-5 shrink-0 ${
+                      slaAlertsSummary.critical > 0
+                        ? "text-red-600 animate-pulse"
+                        : "text-amber-600"
+                    }`}
+                  />
+                  <div>
+                    <span className="font-extrabold">
+                      Atenção ao SLA de Emissão:{" "}
+                    </span>
+                    {slaAlertsSummary.critical > 0 && (
+                      <span className="font-bold text-red-700">
+                        {slaAlertsSummary.critical} demanda(s) urgente(s) acima de 30 min
+                      </span>
+                    )}
+                    {slaAlertsSummary.critical > 0 && slaAlertsSummary.warning > 0 && " • "}
+                    {slaAlertsSummary.warning > 0 && (
+                      <span className="font-bold text-amber-800">
+                        {slaAlertsSummary.warning} demanda(s) entre 15 e 29 min
+                      </span>
+                    )}
+                    <span className="text-[11px] opacity-80 ml-1.5">
+                      (Tarifas em milhas podem oscilar rápido — priorize o atendimento.)
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter("SOLICITACAO_PENDENTE")}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-current text-[11px] font-extrabold hover:opacity-90 transition"
+                >
+                  Filtrar Pendentes
+                </button>
+              </div>
+            )}
 
             {/* Barra de Filtros */}
             <div className="rounded-2xl bg-white border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
@@ -598,16 +808,26 @@ export default function AdminCrmPage() {
                             Sem demandas nesta etapa
                           </div>
                         ) : (
-                          colItems.map((d) => (
+                          colItems.map((d) => {
+                            const sla = computeDemandSlaStatus(
+                              d.createdAt,
+                              d.demandStatus,
+                              nowMs
+                            );
+                            const slaCardClasses =
+                              selectedId === d.id
+                                ? "border-[#BD9472] bg-[#FAF8F5] ring-2 ring-[#BD9472]/30"
+                                : sla.level === "CRITICAL"
+                                ? "border-red-400 border-l-4 bg-red-50/40 hover:border-red-500"
+                                : sla.level === "WARNING"
+                                ? "border-amber-400 border-l-4 bg-amber-50/40 hover:border-amber-500"
+                                : "border-gray-200 bg-white hover:border-[#BD9472]";
+                            return (
                             <button
                               key={d.id}
                               type="button"
                               onClick={() => openDemandDrawer(d)}
-                              className={`w-full text-left rounded-xl border p-3.5 space-y-2 transition hover:shadow-md ${
-                                selectedId === d.id
-                                  ? "border-[#BD9472] bg-[#FAF8F5] ring-2 ring-[#BD9472]/30"
-                                  : "border-gray-200 bg-white hover:border-[#BD9472]"
-                              }`}
+                              className={`w-full text-left rounded-xl border p-3.5 space-y-2 transition hover:shadow-md ${slaCardClasses}`}
                             >
                               <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
                                 <span className="text-gray-400 truncate">{d.id}</span>
@@ -623,6 +843,28 @@ export default function AdminCrmPage() {
                                     : "Sem PNR"}
                                 </span>
                               </div>
+
+                              {sla.level !== "NONE" && (
+                                <div className="flex items-center justify-between gap-1">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                      sla.level === "CRITICAL"
+                                        ? "bg-red-600 text-white"
+                                        : sla.level === "WARNING"
+                                        ? "bg-amber-400 text-[#0E1B24]"
+                                        : "bg-gray-100 text-gray-600"
+                                    }`}
+                                  >
+                                    <Clock className="w-2.5 h-2.5" />
+                                    <span>{sla.label}</span>
+                                  </span>
+                                  {d.assignedOperatorEmail && (
+                                    <span className="text-[10px] text-gray-500 truncate max-w-[110px]">
+                                      Op: {d.assignedOperatorEmail.split("@")[0]}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
 
                               <div className="font-extrabold text-sm text-[#172C3B]">
                                 {d.origin} → {d.destination}
@@ -659,7 +901,8 @@ export default function AdminCrmPage() {
                                 </span>
                               </div>
                             </button>
-                          ))
+                            );
+                          })
                         )}
                       </div>
                     </div>
@@ -685,6 +928,7 @@ export default function AdminCrmPage() {
                   <tbody className="divide-y divide-gray-100">
                     {filteredDemands.map((d) => {
                       const meta = DEMAND_STATUS_META[d.demandStatus];
+                      const sla = computeDemandSlaStatus(d.createdAt, d.demandStatus, nowMs);
                       return (
                         <tr key={d.id} className="hover:bg-[#FAF8F5]">
                           <td className="px-4 py-3 font-mono">
@@ -693,12 +937,25 @@ export default function AdminCrmPage() {
                               PNR: {d.pnr || "AGUARDANDO"}
                             </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3 space-y-1">
                             <span
                               className={`inline-block px-2.5 py-1 rounded-full border text-[10px] font-bold ${meta.badgeClass}`}
                             >
                               {meta.label}
                             </span>
+                            {sla.level === "CRITICAL" || sla.level === "WARNING" ? (
+                              <div>
+                                <span
+                                  className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-extrabold ${
+                                    sla.level === "CRITICAL"
+                                      ? "bg-red-600 text-white"
+                                      : "bg-amber-400 text-[#0E1B24]"
+                                  }`}
+                                >
+                                  {sla.label}
+                                </span>
+                              </div>
+                            ) : null}
                           </td>
                           <td className="px-4 py-3">
                             <div className="font-bold text-[#172C3B]">
@@ -931,6 +1188,57 @@ export default function AdminCrmPage() {
                     Ref. Cia: {formatBRL(selectedDemand.airlineDirectReferencePrice)}
                   </span>
                 </div>
+
+                {/* Portal Público VIP de Acompanhamento sem Login */}
+                {selectedDemand.trackingToken && (
+                  <div className="pt-2 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="text-[11px]">
+                      <span className="font-extrabold text-[#172C3B]">
+                        Portal VIP do Cliente (sem login):
+                      </span>{" "}
+                      <span className="font-mono text-gray-500">
+                        /acompanhar/{selectedDemand.trackingToken}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const originBase =
+                            typeof window !== "undefined"
+                              ? window.location.origin
+                              : defaults.siteUrl;
+                          copyText(
+                            "tracking-link",
+                            `${originBase}/acompanhar/${selectedDemand.trackingToken}`
+                          );
+                          setFeedbackMsg(
+                            "Link VIP de acompanhamento copiado! Basta enviar para o cliente."
+                          );
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-300 hover:border-[#BD9472] text-[11px] font-bold text-[#172C3B]"
+                      >
+                        {copiedKey === "tracking-link" ? (
+                          <Check className="w-3 h-3 text-emerald-600" />
+                        ) : (
+                          <ClipboardCopy className="w-3 h-3" />
+                        )}
+                        <span>
+                          {copiedKey === "tracking-link" ? "Copiado!" : "Copiar Link"}
+                        </span>
+                      </button>
+                      <a
+                        href={`/acompanhar/${selectedDemand.trackingToken}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#172C3B] text-[#BD9472] text-[11px] font-extrabold hover:bg-[#0E1B24]"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Abrir Portal</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Bloco de Compartilhamento Rápido para Vendedor de Milhas (Telegram / App Celular) */}
@@ -1264,6 +1572,49 @@ export default function AdminCrmPage() {
                     />
                   </div>
 
+                  {/* Seleção 1-Clique de Fornecedor / Vendedor de Milhas Cadastrado */}
+                  <div className="sm:col-span-2 rounded-xl bg-sky-50/70 border border-sky-200 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-[11px] font-extrabold text-sky-950">
+                        Selecionar Vendedor de Milhas Cadastrado (Preenche Nome, E-mail e PIX)
+                      </label>
+                      {selectedSupplierObj?.telegramUsername && (
+                        <a
+                          href={`https://t.me/${selectedSupplierObj.telegramUsername}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#229ED9] hover:bg-[#1b8abf] text-white text-[10px] font-extrabold transition"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>Chat direto @{selectedSupplierObj.telegramUsername}</span>
+                        </a>
+                      )}
+                    </div>
+                    <select
+                      value={formSellerId}
+                      onChange={(e) => handleSelectSupplierPreset(e.target.value)}
+                      className="w-full rounded-xl border border-sky-300 bg-white px-3 py-2 text-xs font-semibold text-[#172C3B]"
+                    >
+                      <option value="">
+                        {suppliers.filter((s) => s.active).length > 0
+                          ? "— Selecione um vendedor salvo (ou digite manualmente abaixo) —"
+                          : "— Nenhum vendedor cadastrado ainda (cadastre em /admin → Fornecedores) —"}
+                      </option>
+                      {suppliers
+                        .filter((s) => s.active || s.id === formSellerId)
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                            {s.telegramUsername ? ` (@${s.telegramUsername})` : ""}
+                            {s.airlines && s.airlines.length > 0
+                              ? ` • ${s.airlines.join("/")}`
+                              : ""}
+                            {s.pixKey ? ` • PIX: ${s.pixKey}` : ""}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
                   <div>
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
                       Vendedor das Milhas
@@ -1317,6 +1668,23 @@ export default function AdminCrmPage() {
                         </button>
                       )}
                     </div>
+                    <label className="mt-2 inline-flex items-center gap-2 text-[11px] font-bold text-sky-950 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={formSellerPaid}
+                        onChange={(e) => setFormSellerPaid(e.target.checked)}
+                        className="rounded border-sky-400 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      <span>
+                        Pagamento ao vendedor das milhas já efetuado (baixa no Contas a Pagar)
+                      </span>
+                      {selectedDemand.milesSellerPaidAt && (
+                        <span className="font-mono text-[10px] text-emerald-700">
+                          • Pago em{" "}
+                          {new Date(selectedDemand.milesSellerPaidAt).toLocaleString("pt-BR")}
+                        </span>
+                      )}
+                    </label>
                   </div>
 
                   <div>
@@ -1376,9 +1744,50 @@ export default function AdminCrmPage() {
 
                 {/* Dados do PIX da Sing para cobrança enviada ao cliente no WhatsApp */}
                 <div className="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="sm:col-span-2 text-[11px] font-extrabold uppercase tracking-wider text-gray-500">
-                    PIX da Sing Viagens (enviado ao cliente no WhatsApp ao mudar para Pendente Pagamento)
+                  <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500">
+                      PIX da Sing Viagens (Cobrança & Baixa Automática)
+                    </div>
+                    <button
+                      type="button"
+                      disabled={generatingPix}
+                      onClick={handleGenerateDynamicPix}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold transition shadow-xs disabled:opacity-60"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>
+                        {generatingPix
+                          ? "Gerando PIX..."
+                          : defaults.mercadoPagoConfigured
+                          ? "Gerar PIX Dinâmico (Mercado Pago)"
+                          : "Gerar PIX Copia e Cola (BACEN EMV)"}
+                      </span>
+                    </button>
                   </div>
+                  {selectedDemand.pixPaidAt && (
+                    <div className="sm:col-span-2 rounded-xl bg-emerald-50 border border-emerald-300 px-3 py-2 text-[11px] font-bold text-emerald-900">
+                      ✅ PIX confirmado automaticamente em{" "}
+                      {new Date(selectedDemand.pixPaidAt).toLocaleString("pt-BR")} (
+                      {selectedDemand.pixProvider || "Gateway"}).
+                    </div>
+                  )}
+                  {selectedDemand.pixQrCodeBase64 && (
+                    <div className="sm:col-span-2 flex items-center gap-3 p-3 rounded-xl bg-[#FAF8F5] border border-gray-200">
+                      <img
+                        src={`data:image/png;base64,${selectedDemand.pixQrCodeBase64}`}
+                        alt="QR Code PIX Dinâmico"
+                        className="w-20 h-20 rounded-lg border border-gray-200 bg-white p-1"
+                      />
+                      <div className="text-[11px] space-y-1">
+                        <div className="font-extrabold text-[#172C3B]">
+                          QR Code PIX Dinâmico Ativo ({selectedDemand.pixProvider})
+                        </div>
+                        <div className="text-gray-600">
+                          ID: <span className="font-mono">{selectedDemand.pixPaymentId}</span> — já visível no Portal VIP do cliente.
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
                       Chave PIX Sing Viagens (Cobrança Cliente) *
@@ -1548,6 +1957,52 @@ export default function AdminCrmPage() {
                     <pre className="whitespace-pre-wrap text-[11px] font-sans bg-white rounded-lg border border-emerald-200 p-3 text-gray-800 max-h-60 overflow-y-auto">
                       {lastWhatsappDispatch.formattedMessage}
                     </pre>
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Auditoria & Linha do Tempo por Operador (RBAC) */}
+              <div className="rounded-2xl bg-[#FAF8F5] border border-gray-200 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B] flex items-center gap-1.5">
+                    <History className="w-4 h-4 text-[#BD9472]" />
+                    <span>
+                      4. Auditoria & Histórico por Operador (
+                      {selectedDemand.crmAuditLog?.length || 0})
+                    </span>
+                  </div>
+                  {selectedDemand.assignedOperatorEmail && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#172C3B] text-[#BD9472] font-mono text-[10px] font-bold">
+                      Responsável: {selectedDemand.assignedOperatorEmail}
+                    </span>
+                  )}
+                </div>
+
+                {!selectedDemand.crmAuditLog || selectedDemand.crmAuditLog.length === 0 ? (
+                  <p className="text-[11px] text-gray-500">
+                    Nenhuma alteração operacional registrada ainda. As próximas mudanças de status, PNR, valores ou pagamento ao vendedor aparecerão aqui com data, hora e operador responsável.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                    {[...selectedDemand.crmAuditLog].reverse().map((entry, idx) => (
+                      <div
+                        key={`${entry.at}-${idx}`}
+                        className="rounded-xl bg-white border border-gray-200 px-3 py-2 text-[11px] flex flex-col gap-0.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="font-bold text-[#172C3B]">
+                            {entry.actorName || entry.actorEmail}
+                            <span className="font-mono text-[10px] text-gray-400 ml-1.5">
+                              ({entry.actorEmail})
+                            </span>
+                          </span>
+                          <span className="font-mono text-[10px] text-gray-500">
+                            {new Date(entry.at).toLocaleString("pt-BR")}
+                          </span>
+                        </div>
+                        <div className="text-gray-700">{entry.summary}</div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

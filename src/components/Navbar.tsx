@@ -211,14 +211,23 @@ export function Navbar() {
               </Link>
             )}
             {canOpenCrmOnly && (
-              <Link
-                href="/admin/crm"
-                className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/25 transition"
-                title="CRM de Demandas de Viagens"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-300" />
-                <span>CRM</span>
-              </Link>
+              <>
+                <Link
+                  href="/admin/cotacoes"
+                  className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-500/15 border border-sky-400/40 text-sky-300 hover:bg-sky-500/25 transition"
+                  title="Cotação via Atendente"
+                >
+                  <span>Cotações</span>
+                </Link>
+                <Link
+                  href="/admin/crm"
+                  className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/25 transition"
+                  title="CRM de Demandas de Viagens"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>CRM</span>
+                </Link>
+              </>
             )}
 
             <Link
