@@ -22,6 +22,12 @@ import {
   Plus,
   Pencil,
   Trash2,
+  Wallet,
+  ShieldCheck,
+  KeyRound,
+  Cpu,
+  KanbanSquare,
+  FileText,
 } from "lucide-react";
 import { AdminV3ModulesPanel } from "@/components/AdminV3ModulesPanel";
 import { LcmMilesImporterCard } from "@/components/LcmMilesImporterCard";
@@ -60,6 +66,16 @@ export default function AdminPricingPage() {
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [loading, setLoading] = useState(true);
   const [adminUser, setAdminUser] = useState<any>(null);
+  const [activeSection, setActiveSection] = useState<
+    | "dashboard"
+    | "financeiro"
+    | "precificacao"
+    | "shows_cupons"
+    | "equipe"
+    | "integracoes"
+    | "motores"
+    | "alertas_leads"
+  >("dashboard");
   const [apiViagensStatus, setApiViagensStatus] = useState<any>(null);
   const [loadingApiBalance, setLoadingApiBalance] = useState(false);
   const [syncOrigin, setSyncOrigin] = useState("GRU");
@@ -524,6 +540,135 @@ export default function AdminPricingPage() {
   const profileLabel =
     ADMIN_PROFILE_META[adminAccess.adminProfile]?.label || "Administrador";
 
+  // Lê aba inicial (?tab=...) e ajusta automaticamente se perfil for só Operação
+  useEffect(() => {
+    if (!adminUser) return;
+    if (typeof window !== "undefined") {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      const validTabs = [
+        "dashboard",
+        "financeiro",
+        "precificacao",
+        "shows_cupons",
+        "equipe",
+        "integracoes",
+        "motores",
+        "alertas_leads",
+      ];
+      if (tab && validTabs.includes(tab)) {
+        setActiveSection(tab as any);
+        return;
+      }
+    }
+    if (!canManage && canOperate) {
+      setActiveSection("motores");
+    }
+  }, [adminUser, canManage, canOperate]);
+
+  const handleSelectSection = (
+    key:
+      | "dashboard"
+      | "financeiro"
+      | "precificacao"
+      | "shows_cupons"
+      | "equipe"
+      | "integracoes"
+      | "motores"
+      | "alertas_leads"
+  ) => {
+    setActiveSection(key);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", key);
+      window.history.replaceState({}, "", url.toString());
+    }
+  };
+
+  const sidebarItems: Array<{
+    key:
+      | "dashboard"
+      | "financeiro"
+      | "precificacao"
+      | "shows_cupons"
+      | "equipe"
+      | "integracoes"
+      | "motores"
+      | "alertas_leads";
+    group: "GERENCIAMENTO" | "OPERACAO";
+    label: string;
+    subtitle: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    ...(canManage
+      ? [
+          {
+            key: "dashboard" as const,
+            group: "GERENCIAMENTO" as const,
+            label: "Dashboard & Pedidos",
+            subtitle: "KPIs, vendas e margem",
+            icon: BarChart3,
+          },
+          {
+            key: "financeiro" as const,
+            group: "GERENCIAMENTO" as const,
+            label: "Financeiro & Fornecedores",
+            subtitle: "Contas a pagar/receber",
+            icon: Wallet,
+          },
+          {
+            key: "precificacao" as const,
+            group: "GERENCIAMENTO" as const,
+            label: "Precificação & LCM",
+            subtitle: "Milheiros, simulador e Bot",
+            icon: SlidersHorizontal,
+          },
+          {
+            key: "shows_cupons" as const,
+            group: "GERENCIAMENTO" as const,
+            label: "Shows & Cupons",
+            subtitle: "Vitrine Home e descontos",
+            icon: Music,
+          },
+          {
+            key: "equipe" as const,
+            group: "GERENCIAMENTO" as const,
+            label: "Equipe & Perfis RBAC",
+            subtitle: "Usuários e permissões",
+            icon: ShieldCheck,
+          },
+          {
+            key: "integracoes" as const,
+            group: "GERENCIAMENTO" as const,
+            label: "APIs & Auditoria",
+            subtitle: "Chaves v1, Swagger e logs",
+            icon: KeyRound,
+          },
+        ]
+      : []),
+    ...(canOperate
+      ? [
+          {
+            key: "motores" as const,
+            group: "OPERACAO" as const,
+            label: "Motores de Voos",
+            subtitle: "APIVIAGENS, EconoMilha e rotas",
+            icon: Cpu,
+          },
+          {
+            key: "alertas_leads" as const,
+            group: "OPERACAO" as const,
+            label: "Alertas & Grupos",
+            subtitle: "Leads, MCP e excursões",
+            icon: BellRing,
+          },
+        ]
+      : []),
+  ];
+
+  const effectiveSection = sidebarItems.some((i) => i.key === activeSection)
+    ? activeSection
+    : sidebarItems[0]?.key || "dashboard";
+
   if (!adminUser) {
     return (
       <div className="bg-[#FAF8F5] min-h-screen py-20 px-4 flex items-center justify-center">
@@ -585,21 +730,21 @@ export default function AdminPricingPage() {
   return (
     <div className="bg-[#FAFAFA] min-h-screen pb-20 text-[#09090B]">
       {/* Header Dark Mode Sofisticado */}
-      <section className="bg-[#09090B] text-white pt-24 pb-12 -mt-20 border-b border-white/10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2">
+      <section className="bg-[#09090B] text-white pt-24 pb-8 -mt-20 border-b border-white/10">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold uppercase tracking-widest text-[#BD9472]">
               <SlidersHorizontal className="w-4 h-4" />
               <span>
                 {profileLabel}: {String(adminUser.email || "").toUpperCase()}
               </span>
             </div>
-            <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
               {canManage
-                ? "Dashboard Gerencial, Margem de Lucro e Precificação"
+                ? "Painel Administrativo — Gestão, Financeiro & Operação"
                 : "Painel de Operação de Voos, APIs e Alertas"}
             </h1>
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <span className="text-[11px] text-zinc-400">Módulos ativos:</span>
               {adminAccess.adminModules.map((mod) => (
                 <span
@@ -615,7 +760,7 @@ export default function AdminPricingPage() {
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <Link
               href="/admin/cotacoes"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-sky-500 text-[#09090B] font-display font-extrabold text-xs sm:text-sm hover:bg-sky-400 transition shadow"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-500 text-[#09090B] font-display font-extrabold text-xs hover:bg-sky-400 transition shadow"
             >
               <span>Cotação via Atendente</span>
               <ArrowRight className="w-4 h-4" />
@@ -623,9 +768,9 @@ export default function AdminPricingPage() {
             {canCrm && (
               <Link
                 href="/admin/crm"
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 text-[#09090B] font-display font-extrabold text-xs sm:text-sm hover:bg-emerald-400 transition shadow"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 text-[#09090B] font-display font-extrabold text-xs hover:bg-emerald-400 transition shadow"
               >
-                <span>CRM de Demandas de Viagens</span>
+                <span>CRM de Demandas</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
             )}
@@ -633,11 +778,169 @@ export default function AdminPricingPage() {
         </div>
       </section>
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {/* Menu Horizontal Compacto (Mobile / Tablet) */}
+        <div className="lg:hidden mb-5 flex items-center gap-2 overflow-x-auto pb-2">
+          {sidebarItems.map((item) => {
+            const Icon = item.icon;
+            const active = effectiveSection === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => handleSelectSection(item.key)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
+                  active
+                    ? "bg-[#0E1B24] text-[#BD9472] border-[#BD9472]"
+                    : "bg-white text-zinc-700 border-zinc-200"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* SUBMENU LATERAL ESQUERDO (Desktop Sticky) */}
+          <aside className="hidden lg:block lg:col-span-3 xl:col-span-3 lg:sticky lg:top-24">
+            <div className="rounded-2xl bg-white border border-zinc-200/90 shadow-sm overflow-hidden">
+              <div className="bg-[#0E1B24] px-4 py-3 border-b border-[#BD9472]/30">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#BD9472]">
+                  Navegação do Painel
+                </div>
+                <div className="text-xs font-extrabold text-white mt-0.5">
+                  Selecione um submódulo
+                </div>
+              </div>
+
+              <div className="p-2.5 space-y-4">
+                {canManage && (
+                  <div className="space-y-1">
+                    <div className="px-2.5 text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">
+                      Gerenciamento
+                    </div>
+                    {sidebarItems
+                      .filter((i) => i.group === "GERENCIAMENTO")
+                      .map((item) => {
+                        const Icon = item.icon;
+                        const active = effectiveSection === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => handleSelectSection(item.key)}
+                            className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 transition ${
+                              active
+                                ? "bg-[#0E1B24] text-white shadow-sm ring-1 ring-[#BD9472]/40"
+                                : "text-zinc-700 hover:bg-[#FAF8F5] hover:text-[#0E1B24]"
+                            }`}
+                          >
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${
+                                active ? "text-[#BD9472]" : "text-zinc-400"
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-extrabold truncate">
+                                {item.label}
+                              </div>
+                              <div
+                                className={`text-[10px] truncate ${
+                                  active ? "text-zinc-300" : "text-zinc-400"
+                                }`}
+                              >
+                                {item.subtitle}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+
+                {canOperate && (
+                  <div className="space-y-1 pt-2 border-t border-zinc-100">
+                    <div className="px-2.5 text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">
+                      Operação & Motores
+                    </div>
+                    {sidebarItems
+                      .filter((i) => i.group === "OPERACAO")
+                      .map((item) => {
+                        const Icon = item.icon;
+                        const active = effectiveSection === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => handleSelectSection(item.key)}
+                            className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-3 transition ${
+                              active
+                                ? "bg-[#0E1B24] text-white shadow-sm ring-1 ring-[#BD9472]/40"
+                                : "text-zinc-700 hover:bg-[#FAF8F5] hover:text-[#0E1B24]"
+                            }`}
+                          >
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${
+                                active ? "text-[#BD9472]" : "text-zinc-400"
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-extrabold truncate">
+                                {item.label}
+                              </div>
+                              <div
+                                className={`text-[10px] truncate ${
+                                  active ? "text-zinc-300" : "text-zinc-400"
+                                }`}
+                              >
+                                {item.subtitle}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+
+                <div className="space-y-1 pt-2 border-t border-zinc-100">
+                  <div className="px-2.5 text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">
+                    Atendimento & Balcão
+                  </div>
+                  {canCrm && (
+                    <Link
+                      href="/admin/crm"
+                      className="w-full px-3 py-2 rounded-xl flex items-center justify-between text-xs font-bold text-emerald-800 bg-emerald-50/70 hover:bg-emerald-100/80 transition"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <KanbanSquare className="w-4 h-4 text-emerald-600" />
+                        <span>CRM de Demandas</span>
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
+                  )}
+                  <Link
+                    href="/admin/cotacoes"
+                    className="w-full px-3 py-2 rounded-xl flex items-center justify-between text-xs font-bold text-sky-900 bg-sky-50/70 hover:bg-sky-100/80 transition"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-sky-600" />
+                      <span>Cotação via Atendente</span>
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          {/* CONTEÚDO PRINCIPAL DO SUBMÓDULO SELECIONADO */}
+          <main className="lg:col-span-9 xl:col-span-9 min-w-0 space-y-6">
         {/* =====================================================================
             DASHBOARD DO ADMINISTRADOR POR PERÍODO INFORMADO (Módulo Gerenciamento)
            ===================================================================== */}
-        {canManage && (
+        {canManage && effectiveSection === "dashboard" && (
         <div className="rounded-2xl bg-white border border-zinc-200/90 shadow-md p-6 sm:p-7 space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-zinc-100 pb-5">
             <div className="space-y-1">
@@ -911,7 +1214,7 @@ export default function AdminPricingPage() {
         {/* =====================================================================
             GATEWAY APIVIAGENS — SALDO EM TEMPO REAL & ECONOMIA DO CACHE (Módulo Operação)
            ===================================================================== */}
-        {canOperate && (
+        {canOperate && effectiveSection === "motores" && (
         <div className="rounded-2xl bg-[#09090B] text-white border border-white/10 shadow-md p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
             <div className="space-y-1">
@@ -1099,7 +1402,7 @@ export default function AdminPricingPage() {
         {/* =====================================================================
             PARAMETRIZAÇÃO DE MILHEIRO E SIMULADOR (Módulo Gerenciamento)
            ===================================================================== */}
-        {canManage && (
+        {canManage && effectiveSection === "precificacao" && (
         <>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Coluna Esquerda (7 cols): Formulário de Parametrização */}
@@ -1441,11 +1744,12 @@ export default function AdminPricingPage() {
         {/* =====================================================================
             GESTÃO DE PRÓXIMOS SHOWS EM DESTAQUE (Gerenciamento) & LEADS DE ALERTA (Operação)
            ===================================================================== */}
-        {(canManage || canOperate) && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          {/* Coluna Esquerda (6 cols): Gestão de Shows & Festivais da Home */}
-          {canManage && (
-          <div className={`${canOperate ? "lg:col-span-6" : "lg:col-span-12"} rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5`}>
+        {((canManage && effectiveSection === "shows_cupons") ||
+          (canOperate && effectiveSection === "alertas_leads")) && (
+        <div className="space-y-6">
+          {/* Gestão de Shows & Festivais da Home */}
+          {canManage && effectiveSection === "shows_cupons" && (
+          <div className="rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
             <div className="flex items-center gap-2 border-b border-zinc-100 pb-4">
               <Music className="w-5 h-5 text-[#BD9472]" />
               <div>
@@ -1648,9 +1952,9 @@ export default function AdminPricingPage() {
           </div>
           )}
 
-          {/* Coluna Direita (6 cols): Central de Leads / Alertas de Preço de Shows (Operação) */}
-          {canOperate && (
-          <div className={`${canManage ? "lg:col-span-6" : "lg:col-span-12"} rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5`}>
+          {/* Central de Leads / Alertas de Preço de Shows (Operação) */}
+          {canOperate && effectiveSection === "alertas_leads" && (
+          <div className="rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
             <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
               <div className="flex items-center gap-2">
                 <BellRing className="w-5 h-5 text-[#BD9472]" />
@@ -1766,13 +2070,44 @@ export default function AdminPricingPage() {
         )}
 
         {/* Financeiro Real (Contas a Receber / Contas a Pagar) & Cadastro de Fornecedores de Milhas */}
-        {canManage && <AdminFinanceAndSuppliersCard />}
+        {canManage && effectiveSection === "financeiro" && (
+          <AdminFinanceAndSuppliersCard />
+        )}
 
         {/* Gestão de Usuários Administradores & Perfis RBAC (Módulo Gerenciamento) */}
-        {canManage && <AdminTeamAccessCard />}
+        {canManage && effectiveSection === "equipe" && <AdminTeamAccessCard />}
 
-        {/* Módulos v3.0: EconoMilha API, Cupons, Auditoria, Alertas MCP e Chaves API */}
-        <AdminV3ModulesPanel canManage={canManage} canOperate={canOperate} />
+        {/* Módulos v3.0 organizados por submenu */}
+        {canManage && effectiveSection === "shows_cupons" && (
+          <AdminV3ModulesPanel
+            canManage={canManage}
+            canOperate={false}
+            visibleGroup="CUPONS"
+          />
+        )}
+        {canManage && effectiveSection === "integracoes" && (
+          <AdminV3ModulesPanel
+            canManage={canManage}
+            canOperate={false}
+            visibleGroup="INTEGRACOES"
+          />
+        )}
+        {canOperate && effectiveSection === "motores" && (
+          <AdminV3ModulesPanel
+            canManage={false}
+            canOperate={canOperate}
+            visibleGroup="MOTORES"
+          />
+        )}
+        {canOperate && effectiveSection === "alertas_leads" && (
+          <AdminV3ModulesPanel
+            canManage={false}
+            canOperate={canOperate}
+            visibleGroup="ALERTAS_GRUPOS"
+          />
+        )}
+          </main>
+        </div>
       </div>
     </div>
   );

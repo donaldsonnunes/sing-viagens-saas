@@ -4,6 +4,16 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.1.2] — 2026-12-07
+### Melhorado (Submenu Lateral Esquerdo no Painel Admin `/admin`)
+- **Navegação Lateral Fixa no `/admin` (`src/app/admin/page.tsx`, `src/components/AdminV3ModulesPanel.tsx`)**:
+  - Reorganização do Painel Admin em **submódulos dedicados no menu lateral esquerdo** (sticky no desktop + barra horizontal compacta no mobile), respeitando o RBAC e sincronizando com `?tab=...`:
+    - **Gerenciamento**: `Dashboard & Pedidos`, `Financeiro & Fornecedores`, `Precificação & LCM`, `Shows & Cupons`, `Equipe & Perfis RBAC` e `APIs & Auditoria`.
+    - **Operação & Motores**: `Motores de Voos` (APIVIAGENS + EconoMilha + Inteligência de Rotas) e `Alertas & Grupos` (Leads de Shows + Alertas MCP + Excursões).
+    - **Atendimento & Balcão**: atalhos diretos para `CRM de Demandas` e `Cotação via Atendente`.
+
+---
+
 ## [4.1.1] — 2026-12-07
 ### Melhorado (Separação de Escopo Admin vs. Cliente na Navbar & Correção de Corte no "Buscar Passagens")
 - **Navbar com Escopo Estrito por Perfil (`src/components/Navbar.tsx`)**:

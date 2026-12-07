@@ -21,12 +21,21 @@ import {
   BookOpen,
 } from "lucide-react";
 
+export type AdminV3VisibleGroup =
+  | "ALL"
+  | "CUPONS"
+  | "INTEGRACOES"
+  | "MOTORES"
+  | "ALERTAS_GRUPOS";
+
 export function AdminV3ModulesPanel({
   canManage = true,
   canOperate = true,
+  visibleGroup = "ALL",
 }: {
   canManage?: boolean;
   canOperate?: boolean;
+  visibleGroup?: AdminV3VisibleGroup;
 }) {
   const [ecoStatus, setEcoStatus] = useState<any>(null);
   const [histOrigin, setHistOrigin] = useState("GRU");
@@ -381,10 +390,23 @@ export function AdminV3ModulesPanel({
     }
   };
 
+  const showEcoAndRoutes =
+    canOperate && (visibleGroup === "ALL" || visibleGroup === "MOTORES");
+  const showCoupons =
+    canManage && (visibleGroup === "ALL" || visibleGroup === "CUPONS");
+  const showGroups =
+    canOperate && (visibleGroup === "ALL" || visibleGroup === "ALERTAS_GRUPOS");
+  const showAudit =
+    canManage && (visibleGroup === "ALL" || visibleGroup === "INTEGRACOES");
+  const showMcpAlerts =
+    canOperate && (visibleGroup === "ALL" || visibleGroup === "ALERTAS_GRUPOS");
+  const showApiKeys =
+    canManage && (visibleGroup === "ALL" || visibleGroup === "INTEGRACOES");
+
   return (
-    <div className="space-y-8 pt-4">
+    <div className="space-y-6">
       {/* 5. Monitoramento EconoMilha API v1 + Testador de Histórico (Módulo Operação) */}
-      {canOperate && (
+      {showEcoAndRoutes && (
       <div className="rounded-2xl bg-[#09090B] text-white border border-[#BD9472]/40 p-7 shadow-lg space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div className="flex items-center gap-2.5">
@@ -533,11 +555,11 @@ export function AdminV3ModulesPanel({
       )}
 
       {/* 6. Cupons de Desconto (Gerenciamento) + 7. Cotações de Grupos & Excursões (Operação) */}
-      {(canManage || canOperate) && (
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      {(showCoupons || showGroups) && (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Gestão de Cupons */}
-        {canManage && (
-        <div className={`${canOperate ? "lg:col-span-6" : "lg:col-span-12"} rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5`}>
+        {showCoupons && (
+        <div className={`${showGroups ? "lg:col-span-6" : "lg:col-span-12"} rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5`}>
           <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
             <div className="flex items-center gap-2">
               <Tag className="w-5 h-5 text-[#BD9472]" />
@@ -659,8 +681,8 @@ export function AdminV3ModulesPanel({
         )}
 
         {/* Cotações de Grupos & Excursões (Módulo Operação) */}
-        {canOperate && (
-        <div className={`${canManage ? "lg:col-span-6" : "lg:col-span-12"} rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5`}>
+        {showGroups && (
+        <div className={`${showCoupons ? "lg:col-span-6" : "lg:col-span-12"} rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5`}>
           <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
             <div className="flex items-center gap-2">
               <Users className="w-5 h-5 text-[#BD9472]" />
@@ -743,7 +765,7 @@ export function AdminV3ModulesPanel({
       )}
 
       {/* 8. Inteligência de Rotas & Cias Aéreas Aprendidas por Trecho (Módulo Operação) */}
-      {canOperate && (
+      {showEcoAndRoutes && (
       <div className="rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-2">
@@ -816,7 +838,7 @@ export function AdminV3ModulesPanel({
       )}
 
       {/* 9. Auditoria de Cotações & Margem Real das APIs (Módulo Gerenciamento) */}
-      {canManage && (
+      {showAudit && (
       <div className="rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-2">
@@ -914,7 +936,7 @@ export function AdminV3ModulesPanel({
       )}
 
       {/* 10. Alertas Automáticos de Preço (EconoMilha MCP — Módulo Operação) */}
-      {canOperate && (
+      {showMcpAlerts && (
       <div className="rounded-2xl bg-white border border-[#BD9472]/50 p-6 sm:p-7 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-2.5">
@@ -1268,7 +1290,7 @@ export function AdminV3ModulesPanel({
       )}
 
       {/* 11. APIs de Integração Externa (Partner API v1 — Módulo Gerenciamento) */}
-      {canManage && (
+      {showApiKeys && (
       <div className="rounded-2xl bg-white border border-[#172C3B]/25 p-6 sm:p-7 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-2.5">
