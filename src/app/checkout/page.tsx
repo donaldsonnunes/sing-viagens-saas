@@ -182,7 +182,9 @@ export default function CheckoutPage() {
 
   const loadFrequentPassengersForEmail = async (
     targetEmail: string,
-    initialRows?: PassengerFormRow[]
+    initialRows?: PassengerFormRow[],
+    preselectedCpfs?: string[],
+    travelDateIso?: string
   ) => {
     if (!targetEmail) {
       setFrequentPassengers([]);
@@ -199,28 +201,78 @@ export default function CheckoutPage() {
       setFrequentPassengers(list);
 
       if (list.length > 0 && initialRows && initialRows.length > 0) {
-        const firstSaved = list[0];
         const updatedRows = [...initialRows];
-        updatedRows[0] = {
-          ...updatedRows[0],
-          frequentPassengerId: firstSaved.id,
-          firstName: firstSaved.firstName || "",
-          lastName: firstSaved.lastName || "",
-          birthDate: firstSaved.birthDate || "",
-          cpf: firstSaved.cpf || "",
-          email: firstSaved.email || "",
-          phone: firstSaved.phone || "",
-          passport: firstSaved.passport || "",
-          passportExpiry: firstSaved.passportExpiry || "",
+
+        const mapPaxToRow = (row: PassengerFormRow, saved: any): PassengerFormRow => ({
+          ...row,
+          frequentPassengerId: saved.id,
+          firstName: saved.firstName || "",
+          lastName: saved.lastName || "",
+          birthDate: saved.birthDate || "",
+          cpf: saved.cpf || "",
+          email: saved.email || "",
+          phone: saved.phone || "",
+          passport: saved.passport || "",
+          passportExpiry: saved.passportExpiry || "",
           saveAsFrequentPassenger: true,
-          fullName: `${firstSaved.firstName || ""} ${
-            firstSaved.lastName || ""
-          }`.trim(),
-          documentCpfOrPassport: firstSaved.cpf || firstSaved.passport || "",
-        };
-        setPassengersDetails(updatedRows);
-        if (firstSaved.cpf) {
-          setPayerCpf(firstSaved.cpf);
+          fullName: `${saved.firstName || ""} ${saved.lastName || ""}`.trim(),
+          documentCpfOrPassport: saved.cpf || saved.passport || "",
+        });
+
+        const cleanPreselected = Array.isArray(preselectedCpfs)
+          ? preselectedCpfs
+              .map((c) => String(c || "").replace(/\D/g, ""))
+              .filter((c) => c.length === 11)
+          : [];
+
+        if (cleanPreselected.length > 0) {
+          const matchedFromApi = cleanPreselected
+            .map((digits) =>
+              list.find(
+                (p: any) => String(p.cpf || "").replace(/\D/g, "") === digits
+              )
+            )
+            .filter(Boolean);
+
+          const calcAge = (birth?: string) => {
+            if (!birth || !/^\d{4}-\d{2}-\d{2}$/.test(birth)) return 30;
+            const ref =
+              travelDateIso && /^\d{4}-\d{2}-\d{2}$/.test(travelDateIso)
+                ? travelDateIso
+                : new Date().toISOString().slice(0, 10);
+            const [bY, bM, bD] = birth.split("-").map(Number);
+            const [tY, tM, tD] = ref.split("-").map(Number);
+            let age = tY - bY;
+            if (tM < bM || (tM === bM && tD < bD)) age -= 1;
+            return Math.max(0, age);
+          };
+
+          const adultsPool = matchedFromApi.filter((p: any) => calcAge(p.birthDate) >= 12);
+          const minorsPool = matchedFromApi.filter((p: any) => calcAge(p.birthDate) < 12);
+          let aIdx = 0;
+          let mIdx = 0;
+
+          for (let rIdx = 0; rIdx < updatedRows.length; rIdx++) {
+            const label = updatedRows[rIdx].typeLabel.toLowerCase();
+            const isMinorSlot = label.startsWith("criança") || label.startsWith("bebê");
+            const chosen = isMinorSlot
+              ? minorsPool[mIdx++]
+              : adultsPool[aIdx++] || minorsPool[mIdx++];
+            if (chosen) {
+              updatedRows[rIdx] = mapPaxToRow(updatedRows[rIdx], chosen);
+            }
+          }
+          setPassengersDetails(updatedRows);
+          if (adultsPool[0]?.cpf) {
+            setPayerCpf(adultsPool[0].cpf);
+          }
+        } else {
+          const firstSaved = list[0];
+          updatedRows[0] = mapPaxToRow(updatedRows[0], firstSaved);
+          setPassengersDetails(updatedRows);
+          if (firstSaved.cpf) {
+            setPayerCpf(firstSaved.cpf);
+          }
         }
       }
     } catch {
@@ -293,10 +345,18 @@ export default function CheckoutPage() {
       ];
 
       const raw = localStorage.getItem("sing_selected_checkout");
+      let preselectedCpfs: string[] = [];
+      let travelDateForAges: string | undefined;
       if (raw) {
         try {
           const parsed = JSON.parse(raw);
           setSelectedData(parsed);
+          if (Array.isArray(parsed?.preselectedPassengerCpfs)) {
+            preselectedCpfs = parsed.preselectedPassengerCpfs;
+          }
+          if (parsed?.searchParams?.departureDate) {
+            travelDateForAges = parsed.searchParams.departureDate;
+          }
 
           const adultsCount = Math.max(
             1,
@@ -357,7 +417,12 @@ export default function CheckoutPage() {
       setAuthChecked(true);
 
       if (defaultEmail) {
-        loadFrequentPassengersForEmail(defaultEmail, computedRows);
+        loadFrequentPassengersForEmail(
+          defaultEmail,
+          computedRows,
+          preselectedCpfs,
+          travelDateForAges
+        );
       } else {
         setFrequentPassengers([]);
       }

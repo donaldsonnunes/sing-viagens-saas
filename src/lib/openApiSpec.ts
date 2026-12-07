@@ -17,7 +17,7 @@ export function buildSingOpenApiSpec(baseUrl: string = "https://www.singviagens.
         "- **Passageiros Frequentes** (`GET/POST /api/v1/users/{email}/passengers`): consulta e inclui passageiros frequentes adicionais vinculados à conta do titular (com deduplicação idempotente por CPF e `phone` obrigatório).\n" +
         "- **Pesquisa Automática de Voos + Envio no WhatsApp** (`POST /api/v1/flights/search`): executa a busca de passagens aéreas em tempo real, grava no histórico com `createdViaApi: true` e dispara automaticamente os valores encontrados para o WhatsApp do administrador.\n\n" +
         "### Chaves de Identificação (Idempotência)\n" +
-        "- **Conta do Administrador Titular (`users`)**: chave única = **`email`** (normalizado em minúsculas). Caso o administrador já exista no lote, ele **NÃO é recriado** nem recebe novo e-mail de onboarding — a API verifica apenas os integrantes faltantes.\n" +
+        "- **Conta do Administrador Titular (`users`)**: chave única = **`email`** (normalizado em minúsculas) com validação de **unicidade de CPF** (se o CPF já estiver em outra conta, retorna `409 Conflict`). Caso o administrador já exista no lote, ele **NÃO é recriado** nem recebe novo e-mail de onboarding — a API verifica apenas os integrantes faltantes.\n" +
         "- **Passageiros Frequentes (`frequent_passengers`)**: chave única = **`adminEmail + cpf`** (11 dígitos). Passageiros cujo CPF já exista na carteira do administrador **NÃO são recriados** (`status: EXISTING`); apenas os faltantes são criados (`status: CREATED`).\n\n" +
         "### Segurança\n" +
         "Todas as rotas `/api/v1/*` exigem uma chave de API (`sk_sing_...`) gerada no Painel Admin (`/admin` → Seção 11) e enviada no header **`x-sing-api-key`** ou **`Authorization: Bearer <chave>`**. As chaves são armazenadas apenas como hash **SHA-256**, possuem escopos granulares (`users:write`, `passengers:write`, `flights:search`) e proteção contra abuso via **Rate Limiting** por minuto (HTTP 429).",
@@ -436,6 +436,15 @@ export function buildSingOpenApiSpec(baseUrl: string = "https://www.singviagens.
             },
             "403": {
               description: "Chave de API sem escopo `users:write`.",
+            },
+            "409": {
+              description:
+                "Conflito: o CPF do administrador já está vinculado a outra conta de e-mail.",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/ErrorResponse" },
+                },
+              },
             },
             "429": {
               description: "Limite de requisições por minuto excedido.",

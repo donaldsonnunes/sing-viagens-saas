@@ -12,6 +12,29 @@ function SearchPageInner() {
   const destination = searchParams.get("destination") || "GIG";
   const departureDate = searchParams.get("departureDate") || "";
   const returnDate = searchParams.get("returnDate") || "";
+  const tripTypeParam = searchParams.get("tripType");
+  const initialTripType: "ROUND_TRIP" | "ONE_WAY" =
+    tripTypeParam === "ONE_WAY" ? "ONE_WAY" : "ROUND_TRIP";
+  const initialAdults = Math.max(1, Math.min(9, Number(searchParams.get("adults")) || 1));
+  const childrenAgesParam = searchParams.get("childrenAges") || "";
+  const initialChildrenAges = childrenAgesParam
+    ? childrenAgesParam
+        .split(",")
+        .map((v) => Number(v.trim()))
+        .filter((n) => Number.isFinite(n) && n >= 0 && n <= 17)
+    : [];
+  const cabinParam = searchParams.get("cabinClass");
+  const initialCabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" =
+    cabinParam === "BUSINESS" || cabinParam === "PREMIUM_ECONOMY"
+      ? cabinParam
+      : "ECONOMY";
+  const cpfsParam = searchParams.get("passengerCpfs") || "";
+  const initialPassengerCpfs = cpfsParam
+    ? cpfsParam
+        .split(",")
+        .map((c) => c.replace(/\D/g, ""))
+        .filter((c) => c.length === 11)
+    : [];
 
   return (
     <FlightSearchExperience
@@ -19,6 +42,11 @@ function SearchPageInner() {
       initialDestination={destination}
       initialDepartureDate={departureDate}
       initialReturnDate={returnDate}
+      initialTripType={initialTripType}
+      initialAdults={initialAdults}
+      initialChildrenAges={initialChildrenAges}
+      initialCabinClass={initialCabinClass}
+      initialPassengerCpfs={initialPassengerCpfs}
     />
   );
 }

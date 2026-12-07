@@ -30,6 +30,11 @@ interface FlightSearchExperienceProps {
   initialDestination?: string;
   initialDepartureDate?: string;
   initialReturnDate?: string;
+  initialTripType?: "ROUND_TRIP" | "ONE_WAY";
+  initialAdults?: number;
+  initialChildrenAges?: number[];
+  initialCabinClass?: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS";
+  initialPassengerCpfs?: string[];
   compactHeroMode?: boolean;
 }
 
@@ -38,10 +43,15 @@ export function FlightSearchExperience({
   initialDestination = "",
   initialDepartureDate = "",
   initialReturnDate = "",
+  initialTripType = "ROUND_TRIP",
+  initialAdults = 1,
+  initialChildrenAges = [],
+  initialCabinClass = "ECONOMY",
+  initialPassengerCpfs = [],
   compactHeroMode = false,
 }: FlightSearchExperienceProps) {
   const router = useRouter();
-  const [tripType, setTripType] = useState<"ROUND_TRIP" | "ONE_WAY">("ROUND_TRIP");
+  const [tripType, setTripType] = useState<"ROUND_TRIP" | "ONE_WAY">(initialTripType);
 
   const [originIata, setOriginIata] = useState(initialOrigin);
   const [destinationIata, setDestinationIata] = useState(initialDestination);
@@ -53,11 +63,12 @@ export function FlightSearchExperience({
   const [departureDate, setDepartureDate] = useState(initialDepartureDate);
   const [returnDate, setReturnDate] = useState(initialReturnDate);
 
-  const [adults, setAdults] = useState(1);
-  const [childrenAges, setChildrenAges] = useState<number[]>([]);
+  const [adults, setAdults] = useState(Math.max(1, initialAdults));
+  const [childrenAges, setChildrenAges] = useState<number[]>(initialChildrenAges);
   const [cabinClass, setCabinClass] = useState<"ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS">(
-    "ECONOMY"
+    initialCabinClass
   );
+  const [preselectedPassengerCpfs] = useState<string[]>(initialPassengerCpfs);
   const [showPassengerPopover, setShowPassengerPopover] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -539,6 +550,9 @@ export function FlightSearchExperience({
         childrenAges,
         cabinClass,
       },
+      ...(preselectedPassengerCpfs.length > 0
+        ? { preselectedPassengerCpfs }
+        : {}),
     };
     if (typeof window !== "undefined") {
       localStorage.setItem("sing_selected_checkout", JSON.stringify(checkoutPayload));

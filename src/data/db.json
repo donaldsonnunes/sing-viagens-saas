@@ -132,7 +132,7 @@
       "createdAt": "2026-12-06T22:17:03.983+00:00"
     },
     {
-      "id": "usr-api-1796607870573-77e2",
+      "id": "usr-api-1796608950861-4d62",
       "name": "Carlos Mendes",
       "firstName": "Carlos",
       "lastName": "Mendes",
@@ -140,8 +140,8 @@
       "cpf": "529.982.247-25",
       "passport": "",
       "passportExpiry": "",
-      "email": "e2e.partner.1796607869072@singviagens.test",
-      "passwordHash": "scrypt:8b76a7b1a45056a8c70a9c7d83688c7d:126195e8a0207886952e8f702b3e2fc7e2f46e230fecf8d857d48a14012b8ace5e8f4409c5c5b05c13e808d7ba9c45836b3607337bf2c8e67450f44c5c6cd849",
+      "email": "e2e.partner.1796608947296@singviagens.test",
+      "passwordHash": "scrypt:c033961c94a1c000da97cefeab4468d5:604215ff6f7cae291cf7659df6f9a9da782ebd568ed0c60969d548de2f5e2f0c8d5dbc73d73138328d72c7d0d3d1553b0a7f1eb9a708e87e1ee4d71f48c731c3",
       "phone": "5511988887777",
       "role": "CUSTOMER",
       "authProvider": "EMAIL",
@@ -149,16 +149,16 @@
       "verificationCode": "",
       "createdViaApi": true,
       "externalSource": "e2e_suite",
-      "apiOnboardingToken": "QYqREgeR27yfMCfUNtFgKCMNPPmhLNqz",
-      "apiOnboardingExpiresAt": "2026-12-10T01:44:30.572+00:00",
-      "createdAt": "2026-12-07T01:44:30.572+00:00"
+      "apiOnboardingToken": "NOdIB1b7d5tAbX0NSN1scIqHnZZ_FZLE",
+      "apiOnboardingExpiresAt": "2026-12-10T02:02:30.861+00:00",
+      "createdAt": "2026-12-07T02:02:30.861+00:00"
     }
   ],
   "searchHistory": [
     {
-      "id": "sch-api-1796607875192",
-      "userId": "usr-api-1796607870573-77e2",
-      "userEmail": "e2e.partner.1796607869072@singviagens.test",
+      "id": "sch-api-1796608954113",
+      "userId": "usr-api-1796608950861-4d62",
+      "userEmail": "e2e.partner.1796608947296@singviagens.test",
       "origin": "GRU",
       "destination": "REC",
       "departureDate": "2027-02-17",
@@ -173,7 +173,7 @@
       "lowestAirlineDirectPrice": 2004,
       "createdViaApi": true,
       "externalSource": "E2E Temp Partner Key",
-      "createdAt": "2026-12-07T01:44:35.192Z"
+      "createdAt": "2026-12-07T02:02:34.113Z"
     },
     {
       "id": "sch-1796595534640",

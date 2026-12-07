@@ -433,6 +433,9 @@ export async function POST(request: Request) {
     if (childrenAges.length > 0) {
       qs.set("childrenAges", childrenAges.join(","));
     }
+    if (uniqueCpfDigits.length > 0) {
+      qs.set("passengerCpfs", uniqueCpfDigits.join(","));
+    }
     const searchUrl = `${baseUrl}/pesquisa?${qs.toString()}`;
 
     const childrenCount = childrenAges.filter((a) => a >= 2).length;

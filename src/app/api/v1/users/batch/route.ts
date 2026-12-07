@@ -205,10 +205,28 @@ export async function POST(request: Request) {
     const adminCpfFormatted = formatCpfInput(String(adminInput.cpf || ""));
 
     const db = await fetchDatabaseFromSupabase();
-    // Chave única da conta do administrador: email (normalizado em minúsculas)
+    const adminCpfDigits = normalizeCpfDigits(adminCpfFormatted);
+    // Chave única da conta do administrador: email (normalizado) + proteção de unicidade de CPF
     const existingUser = db.users.find(
       (u) => u.email.trim().toLowerCase() === adminEmail
     );
+
+    if (!existingUser && adminCpfDigits) {
+      const existingByCpf = db.users.find(
+        (u) => u.cpf && normalizeCpfDigits(u.cpf) === adminCpfDigits
+      );
+      if (existingByCpf) {
+        return NextResponse.json(
+          {
+            error: "ADMIN_CPF_ALREADY_REGISTERED",
+            message:
+              "O CPF informado para o administrador já está vinculado a outra conta de usuário na Sing Viagens. Utilize o e-mail já cadastrado para este CPF.",
+            existingAdminEmail: existingByCpf.email,
+          },
+          { status: 409 }
+        );
+      }
+    }
 
     const nowIso = new Date().toISOString();
     let adminUserRecord: UserAccount;
