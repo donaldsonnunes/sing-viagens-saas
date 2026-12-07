@@ -51,3 +51,48 @@ Você **não precisa alterar os Nameservers (NS)** da HostGator se já usa e-mai
    - **Se estiver usando Railway**:
      - **Tipo `CNAME`** | Nome: `www` | Valor/Destino: *(o endereço `.up.railway.app` que a Railway exibir na tela de Custom Domain)*
 4. Salve as alterações. Em cerca de **15 a 30 minutos**, o seu domínio oficial na HostGator já abrirá o sistema da **Sing Viagens e Turismo** com cadeado de segurança **HTTPS (SSL)** ativo!
+
+---
+
+## Passo 4 — Variáveis de Ambiente de Produção (Vercel / Railway)
+
+Configure as variáveis abaixo em **Project Settings → Environment Variables** na Vercel (ambiente `Production`):
+
+### Essenciais (Banco, Sessão & Domínio)
+| Variável | Descrição |
+| --- | --- |
+| `NEXT_PUBLIC_SITE_URL` | Domínio oficial (`https://www.singviagens.com.br`) — usado em links VIP `/acompanhar/trk_...`, onboarding e webhooks |
+| `NEXT_PUBLIC_SUPABASE_URL` | URL do projeto Supabase |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Chave pública (anon/publishable) do Supabase |
+| `SUPABASE_SERVICE_ROLE_KEY` | Chave `service_role` (somente servidor) para acesso às tabelas protegidas por RLS |
+| `SING_AUTH_SECRET` | Segredo forte para assinatura HMAC dos cookies de sessão `HttpOnly` |
+
+### Motores de Voos & Inteligência
+| Variável | Descrição |
+| --- | --- |
+| `APIVIAGENS_TOKEN` | Token oficial da APIVIAGENS |
+| `ECONOMILHA_API_KEY` | Chave da API EconoMilha v1 (e MCP de alertas) |
+| `ECONOMILHA_HISTORY_API_KEY` | *(Opcional)* Chave dedicada para `/radar` (se omitida, usa `ECONOMILHA_API_KEY`) |
+
+### PIX, Pagamentos & Baixa Automática (Onda 2)
+| Variável | Descrição |
+| --- | --- |
+| `SING_PIX_KEY` | Chave PIX padrão da Sing Viagens (usada no CRM e no gerador BACEN EMV Copia e Cola) |
+| `SING_PIX_BENEFICIARY` | Nome do favorecido (`Sing Viagens e Turismo Ltda`) |
+| `MERCADOPAGO_ACCESS_TOKEN` | *(Opcional — ativa PIX Dinâmico)* Gera QR Code PNG + baixa automática no CRM via `/api/payments/webhook` |
+| `MERCADOPAGO_WEBHOOK_SECRET` | *(Recomendado com Mercado Pago)* Valida assinatura HMAC `x-signature` do webhook |
+
+### Alertas da Equipe, Bot LCM & Automações (Ondas 1 e 3)
+| Variável | Descrição |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | Token do Bot do Telegram (importador LCM + alertas instantâneos de nova demanda e PIX pago) |
+| `TELEGRAM_WEBHOOK_SECRET` | Segredo enviado no header `x-telegram-bot-api-secret-token` |
+| `TELEGRAM_ALLOWED_USER_IDS` | IDs numéricos do Telegram autorizados (separados por vírgula) |
+| `TELEGRAM_ALERTS_CHAT_ID` | *(Opcional)* Chat/grupo específico para receber alertas de novas demandas e PIX pagos (se omitido, usa `TELEGRAM_ALLOWED_USER_IDS`) |
+| `WHATSAPP_WEBHOOK_URL` | *(Opcional)* URL de webhook de WhatsApp (Evolution API / Z-API / Cloud API) para envio automático |
+| `WHATSAPP_WEBHOOK_TOKEN` | *(Opcional)* Bearer token do webhook de WhatsApp |
+| `SING_TEAM_WHATSAPP` / `SING_ADMIN_WHATSAPP` | Telefone WhatsApp da equipe/atendimento (usado em alertas e botão de suporte no `/acompanhar`) |
+| `RESEND_API_KEY` | *(Opcional)* Chave Resend para envio automático de e-mails de onboarding e notificações |
+| `CRON_SECRET` | *(Opcional)* Segredo `Bearer` para agendar `GET /api/admin/checkin-reminders?cron=1` (lembretes automáticos 48h/24h) |
+| `SING_PARTNER_API_KEY` | *(Opcional)* Chave estática adicional da Partner API v1 (além das chaves SHA-256 geradas no `/admin`) |
+

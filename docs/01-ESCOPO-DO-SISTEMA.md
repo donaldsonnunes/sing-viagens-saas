@@ -110,4 +110,21 @@ Para cada voo retornado pela pesquisa, a interface apresenta duas visões integr
 - **Dashboard do Viajante (`/conta`)**:
   - **Cadastro de Passageiros Frequentes (Sem Limites por Conta)**: Permite cadastrar, editar e remover quantos passageiros desejar com os dados oficiais de emissão aérea: **Nome\***, **Sobrenome\***, **Data de Nascimento\***, **CPF\***, **E-mail (opcional)**, **Celular (opcional)** e **Passaporte (opcional)**. No `/checkout`, cada assento permite selecionar um passageiro já cadastrado com 1 clique ou cadastrar um novo na hora (salvando automaticamente na conta).
   - **Histórico de Pesquisas Recentes**: Salva automaticamente origem, destino, datas, passageiros (incluindo idades dos menores) e menor preço encontrado, com botão **"Repetir Busca"**.
-  - **Histórico de Compras e Reservas**: Lista de pedidos realizados no checkout, código localizador (PNR), status do pedido e recibo detalhado.
+  - **Histórico de Compras e Reservas**: Lista de pedidos realizados no checkout, código localizador (PNR), timeline de 5 etapas e link direto para acompanhamento.
+
+---
+
+## 7. Módulos Operacionais & Escala (v3.3.0 a v4.1.0 — Em Produção)
+- **Radar de Preços & Melhores Datas (`/radar`)**: Histórico de tarifas em milhas por rota, Top 5 datas mais baratas, filtro por mês e ranking por companhia.
+- **Partner API v1 & Swagger UI (`/api-docs`, `/api/v1/*`)**: Integração B2B com chaves SHA-256 (`public.api_keys`), cadastro em lote com administrador titular, onboarding seguro (72h) e busca de voos com retorno no WhatsApp.
+- **Importador LCM ALERTAS & Bot Telegram (`/admin`, `/api/webhooks/telegram-miles`)**: Atualização diária do milheiro (`LATAM`, `GOL`/Smiles, `AZUL`, `TAP` e `IBERIA`) com acréscimo padrão `+R$ 0,50` e trava de segurança.
+- **RBAC Multi-Perfis para Equipe (`/admin`, `src/lib/adminRbac.ts`)**: Controle de acesso por módulos (`crm`, `gerenciamento`, `operacao`) com perfis `SUPER_ADMIN`, `GERENTE`, `OPERADOR`, `ATENDENTE_CRM` e `PERSONALIZADO`.
+- **CRM de Demandas de Viagens (`/admin/crm`)**:
+  - Funil Kanban/Lista de 5 etapas (`Solicitação Pendente` → `Em Andamento` → `Pendente Pagamento` → `Pagamento Realizado` → `Pedido Finalizado`).
+  - Cadastro de **Fornecedores/Vendedores de Milhas** (`public.miles_suppliers`) com seleção 1-clique, compartilhamento direto p/ Telegram, **Financeiro Real** (Contas a Receber × Contas a Pagar × Lucro Líquido Real), **SLA Visual** (15/30 min), **Alerta Instantâneo** no Telegram/WhatsApp e **Log de Auditoria por Operador**.
+  - **PIX Dinâmico** (Mercado Pago com baixa automática via webhook `/api/payments/webhook` + gerador oficial BACEN EMVCo CRC-16).
+  - **Bilhete Visual VIP em PNG** (Logo Sing Viagens, horários Ida/Volta em laranja, escalas/conexões, franquia de bagagem e localizador separado para WhatsApp).
+  - **Fila de Check-in VIP (48h / 24h)** com disparo 1-clique por passageiro e endpoint pronto para Cron (`/api/admin/checkin-reminders?cron=1`).
+- **Módulo de Cotação Assistida via Atendente (`/admin/cotacoes`)**: Registro de cotações (`public.assisted_quotes`) selecionando o **administrador originador**, busca de voos integrada, envio de proposta em texto ou **Cartão Visual PNG da Proposta**, ranking por administrador e conversão 1-clique em Demanda no CRM.
+- **Portal VIP Público sem Login (`/acompanhar/[token]`)**: Link seguro por token `trk_...` com timeline ao vivo (polling 10s), QR Code / PIX Copia e Cola, Localizador Oficial copiável e download do Bilhete PNG (com CPFs mascarados pela LGPD).
+
