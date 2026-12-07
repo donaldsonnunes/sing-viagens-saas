@@ -21,7 +21,13 @@ import {
   BookOpen,
 } from "lucide-react";
 
-export function AdminV3ModulesPanel() {
+export function AdminV3ModulesPanel({
+  canManage = true,
+  canOperate = true,
+}: {
+  canManage?: boolean;
+  canOperate?: boolean;
+}) {
   const [ecoStatus, setEcoStatus] = useState<any>(null);
   const [histOrigin, setHistOrigin] = useState("GRU");
   const [histDest, setHistDest] = useState("LIS");
@@ -88,32 +94,32 @@ export function AdminV3ModulesPanel() {
     try {
       const [ecoRes, cpnRes, portalRes, intelRes, auditRes, alertsRes, keysRes] =
         await Promise.all([
-          fetch("/api/economilha/status", { cache: "no-store" }),
-          fetch("/api/coupons", { cache: "no-store" }),
-          fetch("/api/portal", { cache: "no-store" }),
-          fetch("/api/intelligence/routes", { cache: "no-store" }),
-          fetch("/api/admin/quote-audit", { cache: "no-store" }),
-          fetch("/api/admin/economilha-alerts", { cache: "no-store" }),
-          fetch("/api/admin/api-keys", { cache: "no-store" }),
+          canOperate ? fetch("/api/economilha/status", { cache: "no-store" }) : Promise.resolve(null),
+          canManage ? fetch("/api/coupons", { cache: "no-store" }) : Promise.resolve(null),
+          canOperate ? fetch("/api/portal", { cache: "no-store" }) : Promise.resolve(null),
+          canOperate ? fetch("/api/intelligence/routes", { cache: "no-store" }) : Promise.resolve(null),
+          canManage ? fetch("/api/admin/quote-audit", { cache: "no-store" }) : Promise.resolve(null),
+          canOperate ? fetch("/api/admin/economilha-alerts", { cache: "no-store" }) : Promise.resolve(null),
+          canManage ? fetch("/api/admin/api-keys", { cache: "no-store" }) : Promise.resolve(null),
         ]);
-      if (ecoRes.ok) setEcoStatus(await ecoRes.json());
-      if (cpnRes.ok) {
+      if (ecoRes && ecoRes.ok) setEcoStatus(await ecoRes.json());
+      if (cpnRes && cpnRes.ok) {
         const d = await cpnRes.json();
         if (Array.isArray(d.coupons)) setCoupons(d.coupons);
       }
-      if (portalRes.ok) {
+      if (portalRes && portalRes.ok) {
         const p = await portalRes.json();
         if (Array.isArray(p.groupQuotes)) setGroupQuotes(p.groupQuotes);
       }
-      if (intelRes.ok) {
+      if (intelRes && intelRes.ok) {
         const ri = await intelRes.json();
         if (Array.isArray(ri.routes)) setLearnedRoutes(ri.routes);
       }
-      if (auditRes.ok) {
+      if (auditRes && auditRes.ok) {
         const qa = await auditRes.json();
         if (Array.isArray(qa.audits)) setQuoteAudits(qa.audits);
       }
-      if (alertsRes.ok) {
+      if (alertsRes && alertsRes.ok) {
         const al = await alertsRes.json();
         setEcoAlertsConfigured(al.configured !== false);
         setEcoAlerts(Array.isArray(al.alerts) ? al.alerts : []);
@@ -121,7 +127,7 @@ export function AdminV3ModulesPanel() {
         setEcoAlertsLimit(Number(al.limit ?? 10));
         if (al.error) setEcoAlertsError(al.error);
       }
-      if (keysRes.ok) {
+      if (keysRes && keysRes.ok) {
         const kd = await keysRes.json();
         setApiKeys(Array.isArray(kd.keys) ? kd.keys : []);
         setApiKeysStatus({
@@ -377,7 +383,8 @@ export function AdminV3ModulesPanel() {
 
   return (
     <div className="space-y-8 pt-4">
-      {/* 5. Monitoramento EconoMilha API v1 + Testador de Histórico */}
+      {/* 5. Monitoramento EconoMilha API v1 + Testador de Histórico (Módulo Operação) */}
+      {canOperate && (
       <div className="rounded-2xl bg-[#09090B] text-white border border-[#BD9472]/40 p-7 shadow-lg space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div className="flex items-center gap-2.5">
@@ -523,11 +530,14 @@ export function AdminV3ModulesPanel() {
           )}
         </div>
       </div>
+      )}
 
-      {/* 6. Cupons de Desconto + 7. Cotações de Grupos & Excursões (Fase 2) */}
+      {/* 6. Cupons de Desconto (Gerenciamento) + 7. Cotações de Grupos & Excursões (Operação) */}
+      {(canManage || canOperate) && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Gestão de Cupons */}
-        <div className="lg:col-span-6 rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
+        {canManage && (
+        <div className={`${canOperate ? "lg:col-span-6" : "lg:col-span-12"} rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5`}>
           <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
             <div className="flex items-center gap-2">
               <Tag className="w-5 h-5 text-[#BD9472]" />
@@ -646,9 +656,11 @@ export function AdminV3ModulesPanel() {
             ))}
           </div>
         </div>
+        )}
 
-        {/* Cotações de Grupos & Excursões (Fase 2) */}
-        <div className="lg:col-span-6 rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
+        {/* Cotações de Grupos & Excursões (Módulo Operação) */}
+        {canOperate && (
+        <div className={`${canManage ? "lg:col-span-6" : "lg:col-span-12"} rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5`}>
           <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
             <div className="flex items-center gap-2">
               <Users className="w-5 h-5 text-[#BD9472]" />
@@ -726,9 +738,12 @@ export function AdminV3ModulesPanel() {
             </div>
           )}
         </div>
+        )}
       </div>
+      )}
 
-      {/* 8. Inteligência de Rotas & Cias Aéreas Aprendidas por Trecho (v3.1) */}
+      {/* 8. Inteligência de Rotas & Cias Aéreas Aprendidas por Trecho (Módulo Operação) */}
+      {canOperate && (
       <div className="rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-2">
@@ -798,8 +813,10 @@ export function AdminV3ModulesPanel() {
           </div>
         )}
       </div>
+      )}
 
-      {/* 9. Auditoria de Cotações & Margem Real das APIs (APIVIAGENS + EconoMilha) */}
+      {/* 9. Auditoria de Cotações & Margem Real das APIs (Módulo Gerenciamento) */}
+      {canManage && (
       <div className="rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-2">
@@ -894,8 +911,10 @@ export function AdminV3ModulesPanel() {
           </div>
         )}
       </div>
+      )}
 
-      {/* 10. Alertas Automáticos de Preço (EconoMilha MCP — 0 Créditos, Verificação Diária) */}
+      {/* 10. Alertas Automáticos de Preço (EconoMilha MCP — Módulo Operação) */}
+      {canOperate && (
       <div className="rounded-2xl bg-white border border-[#BD9472]/50 p-6 sm:p-7 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-2.5">
@@ -1246,8 +1265,10 @@ export function AdminV3ModulesPanel() {
           </div>
         )}
       </div>
+      )}
 
-      {/* 11. APIs de Integração Externa (Partner API v1 — Chaves SHA-256 & Swagger) */}
+      {/* 11. APIs de Integração Externa (Partner API v1 — Módulo Gerenciamento) */}
+      {canManage && (
       <div className="rounded-2xl bg-white border border-[#172C3B]/25 p-6 sm:p-7 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="flex items-center gap-2.5">
@@ -1492,6 +1513,7 @@ export function AdminV3ModulesPanel() {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
   Plane,
 } from "lucide-react";
+import { resolveEffectiveAdminAccess, type AdminModule } from "@/lib/adminRbac";
 
 export function SingCompactSymbol({ className = "w-10 h-10" }: { className?: string }) {
   return (
@@ -117,7 +118,7 @@ export function Navbar() {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userName, setUserName] = useState<string | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminModules, setAdminModules] = useState<AdminModule[]>([]);
 
   useEffect(() => {
     const syncUser = () => {
@@ -126,18 +127,15 @@ export function Navbar() {
         try {
           const parsed = JSON.parse(saved);
           setUserName(parsed.name || null);
-          setIsAdmin(
-            parsed.role === "ADMIN" ||
-              parsed.email?.toLowerCase() === "donaldson.nunes@gmail.com" ||
-              parsed.email?.toLowerCase() === "admin@singviagens.com.br"
-          );
+          const access = resolveEffectiveAdminAccess(parsed);
+          setAdminModules(access.isAdminStaff ? access.adminModules : []);
         } catch {
           setUserName(null);
-          setIsAdmin(false);
+          setAdminModules([]);
         }
       } else {
         setUserName(null);
-        setIsAdmin(false);
+        setAdminModules([]);
       }
     };
 
@@ -145,6 +143,10 @@ export function Navbar() {
     window.addEventListener("sing-auth-change", syncUser);
     return () => window.removeEventListener("sing-auth-change", syncUser);
   }, [pathname]);
+
+  const canOpenAdminPanel =
+    adminModules.includes("gerenciamento") || adminModules.includes("operacao");
+  const canOpenCrmOnly = adminModules.includes("crm") && !canOpenAdminPanel;
 
   const navLinks = [
     { href: "/", label: "Início" },
@@ -198,7 +200,7 @@ export function Navbar() {
 
           {/* Ações Direita */}
           <div className="hidden md:flex items-center gap-2 shrink-0">
-            {isAdmin && (
+            {canOpenAdminPanel && (
               <Link
                 href="/admin"
                 className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#BD9472]/15 border border-[#BD9472]/40 text-[#BD9472] hover:bg-[#BD9472]/25 transition"
@@ -206,6 +208,16 @@ export function Navbar() {
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-[#BD9472]" />
                 <span>Admin</span>
+              </Link>
+            )}
+            {canOpenCrmOnly && (
+              <Link
+                href="/admin/crm"
+                className="whitespace-nowrap flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/25 transition"
+                title="CRM de Demandas de Viagens"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-300" />
+                <span>CRM</span>
               </Link>
             )}
 

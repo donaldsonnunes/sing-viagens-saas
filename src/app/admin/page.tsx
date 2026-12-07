@@ -25,6 +25,12 @@ import {
 } from "lucide-react";
 import { AdminV3ModulesPanel } from "@/components/AdminV3ModulesPanel";
 import { LcmMilesImporterCard } from "@/components/LcmMilesImporterCard";
+import { AdminTeamAccessCard } from "@/components/AdminTeamAccessCard";
+import {
+  ADMIN_MODULE_META,
+  ADMIN_PROFILE_META,
+  resolveEffectiveAdminAccess,
+} from "@/lib/adminRbac";
 
 export default function AdminPricingPage() {
   const [config, setConfig] = useState({
@@ -350,11 +356,8 @@ export default function AdminPricingPage() {
           return;
         }
         const parsed = JSON.parse(raw);
-        const isAdmin =
-          parsed?.role === "ADMIN" ||
-          parsed?.email?.toLowerCase() === "donaldson.nunes@gmail.com" ||
-          parsed?.email?.toLowerCase() === "admin@singviagens.com.br";
-        if (isAdmin) {
+        const access = resolveEffectiveAdminAccess(parsed);
+        if (access.isAdminStaff) {
           setAdminUser(parsed);
           loadAdminData();
         } else {
@@ -513,6 +516,13 @@ export default function AdminPricingPage() {
   const formatBRL = (val: number) =>
     val.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+  const adminAccess = resolveEffectiveAdminAccess(adminUser);
+  const canCrm = adminAccess.adminModules.includes("crm");
+  const canManage = adminAccess.adminModules.includes("gerenciamento");
+  const canOperate = adminAccess.adminModules.includes("operacao");
+  const profileLabel =
+    ADMIN_PROFILE_META[adminAccess.adminProfile]?.label || "Administrador";
+
   if (!adminUser) {
     return (
       <div className="bg-[#FAF8F5] min-h-screen py-20 px-4 flex items-center justify-center">
@@ -538,32 +548,72 @@ export default function AdminPricingPage() {
     );
   }
 
+  // Perfil exclusivo de CRM (ex.: ATENDENTE_CRM) é direcionado ao seu módulo dedicado /admin/crm
+  if (canCrm && !canManage && !canOperate) {
+    return (
+      <div className="bg-[#FAF8F5] min-h-screen py-20 px-4 flex items-center justify-center">
+        <div className="max-w-md w-full rounded-2xl bg-white border border-emerald-200 p-8 text-center space-y-4 shadow-md">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+            Perfil: {profileLabel}
+          </div>
+          <h1 className="text-xl font-extrabold text-[#172C3B]">
+            Seu acesso está habilitado para o módulo CRM
+          </h1>
+          <p className="text-xs text-gray-600 leading-relaxed">
+            Logado como <strong>{adminUser.email}</strong>. Utilize o painel do CRM de Demandas de Viagens para acompanhar solicitações, enviar dados ao vendedor de milhas e concluir emissões.
+          </p>
+          <Link
+            href="/admin/crm"
+            className="inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-emerald-600 text-white font-extrabold text-xs hover:bg-emerald-700 transition shadow"
+          >
+            <span>Abrir CRM de Demandas de Viagens</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-[#FAFAFA] min-h-screen pb-20 text-[#09090B]">
       {/* Header Dark Mode Sofisticado */}
       <section className="bg-[#09090B] text-white pt-24 pb-12 -mt-20 border-b border-white/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-widest text-[#BD9472]">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold uppercase tracking-widest text-[#BD9472]">
               <SlidersHorizontal className="w-4 h-4" />
-              <span>ADMINISTRADOR MASTER: DONALDSON.NUNES@GMAIL.COM</span>
+              <span>
+                {profileLabel}: {String(adminUser.email || "").toUpperCase()}
+              </span>
             </div>
             <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
-              Dashboard Gerencial, Margem de Lucro e Precificação
+              {canManage
+                ? "Dashboard Gerencial, Margem de Lucro e Precificação"
+                : "Painel de Operação de Voos, APIs e Alertas"}
             </h1>
-            <p className="text-sm text-zinc-400 max-w-3xl">
-              Acompanhe por período o volume de pesquisas, passagens emitidas, margem de lucro real e cancelamentos, além de parametrizar o valor do milheiro por companhia aérea.
-            </p>
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="text-[11px] text-zinc-400">Módulos ativos:</span>
+              {adminAccess.adminModules.map((mod) => (
+                <span
+                  key={mod}
+                  className="px-2.5 py-0.5 rounded-full bg-white/10 border border-[#BD9472]/40 font-mono text-[10px] font-bold text-[#BD9472]"
+                >
+                  {ADMIN_MODULE_META[mod]?.shortLabel || mod}
+                </span>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <Link
-              href="/admin/crm"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 text-[#09090B] font-display font-extrabold text-xs sm:text-sm hover:bg-emerald-400 transition shadow"
-            >
-              <span>CRM de Demandas de Viagens</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+            {canCrm && (
+              <Link
+                href="/admin/crm"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 text-[#09090B] font-display font-extrabold text-xs sm:text-sm hover:bg-emerald-400 transition shadow"
+              >
+                <span>CRM de Demandas de Viagens</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            )}
             <Link
               href="/pesquisa"
               className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#BD9472] text-[#09090B] font-display font-bold text-xs sm:text-sm hover:bg-[#D4AF8E] transition shadow"
@@ -577,8 +627,9 @@ export default function AdminPricingPage() {
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
         {/* =====================================================================
-            DASHBOARD DO ADMINISTRADOR POR PERÍODO INFORMADO
+            DASHBOARD DO ADMINISTRADOR POR PERÍODO INFORMADO (Módulo Gerenciamento)
            ===================================================================== */}
+        {canManage && (
         <div className="rounded-2xl bg-white border border-zinc-200/90 shadow-md p-6 sm:p-7 space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-zinc-100 pb-5">
             <div className="space-y-1">
@@ -847,10 +898,12 @@ export default function AdminPricingPage() {
             </div>
           </div>
         </div>
+        )}
 
         {/* =====================================================================
-            GATEWAY APIVIAGENS — SALDO EM TEMPO REAL & ECONOMIA DO CACHE
+            GATEWAY APIVIAGENS — SALDO EM TEMPO REAL & ECONOMIA DO CACHE (Módulo Operação)
            ===================================================================== */}
+        {canOperate && (
         <div className="rounded-2xl bg-[#09090B] text-white border border-white/10 shadow-md p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
             <div className="space-y-1">
@@ -1033,10 +1086,13 @@ export default function AdminPricingPage() {
             </div>
           )}
         </div>
+        )}
 
         {/* =====================================================================
-            PARAMETRIZAÇÃO DE MILHEIRO E SIMULADOR
+            PARAMETRIZAÇÃO DE MILHEIRO E SIMULADOR (Módulo Gerenciamento)
            ===================================================================== */}
+        {canManage && (
+        <>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Coluna Esquerda (7 cols): Formulário de Parametrização */}
           <form
@@ -1371,13 +1427,17 @@ export default function AdminPricingPage() {
             }
           }}
         />
+        </>
+        )}
 
         {/* =====================================================================
-            GESTÃO DE PRÓXIMOS SHOWS EM DESTAQUE & LEADS DE ALERTA DE PREÇO
+            GESTÃO DE PRÓXIMOS SHOWS EM DESTAQUE (Gerenciamento) & LEADS DE ALERTA (Operação)
            ===================================================================== */}
+        {(canManage || canOperate) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Coluna Esquerda (6 cols): Gestão de Shows & Festivais da Home */}
-          <div className="lg:col-span-6 rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
+          {canManage && (
+          <div className={`${canOperate ? "lg:col-span-6" : "lg:col-span-12"} rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5`}>
             <div className="flex items-center gap-2 border-b border-zinc-100 pb-4">
               <Music className="w-5 h-5 text-[#BD9472]" />
               <div>
@@ -1578,9 +1638,11 @@ export default function AdminPricingPage() {
               )}
             </div>
           </div>
+          )}
 
-          {/* Coluna Direita (6 cols): Central de Leads / Alertas de Preço de Shows */}
-          <div className="lg:col-span-6 rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
+          {/* Coluna Direita (6 cols): Central de Leads / Alertas de Preço de Shows (Operação) */}
+          {canOperate && (
+          <div className={`${canManage ? "lg:col-span-6" : "lg:col-span-12"} rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5`}>
             <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
               <div className="flex items-center gap-2">
                 <BellRing className="w-5 h-5 text-[#BD9472]" />
@@ -1691,10 +1753,15 @@ export default function AdminPricingPage() {
               })}
             </div>
           </div>
+          )}
         </div>
+        )}
 
-        {/* Módulos v3.0: EconoMilha API, Cupons e Cotações de Grupos */}
-        <AdminV3ModulesPanel />
+        {/* Gestão de Usuários Administradores & Perfis RBAC (Módulo Gerenciamento) */}
+        {canManage && <AdminTeamAccessCard />}
+
+        {/* Módulos v3.0: EconoMilha API, Cupons, Auditoria, Alertas MCP e Chaves API */}
+        <AdminV3ModulesPanel canManage={canManage} canOperate={canOperate} />
       </div>
     </div>
   );

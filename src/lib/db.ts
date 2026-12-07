@@ -1,5 +1,10 @@
 import fs from "fs";
 import path from "path";
+import {
+  resolveEffectiveAdminAccess,
+  type AdminModule,
+  type AdminProfile,
+} from "@/lib/adminRbac";
 
 export type AirlineKey =
   | "LATAM"
@@ -175,6 +180,8 @@ export interface UserAccount {
   passwordHash: string;
   phone: string;
   role: "CUSTOMER" | "ADMIN";
+  adminProfile?: AdminProfile;
+  adminModules?: AdminModule[];
   authProvider?: "EMAIL" | "GOOGLE" | "APPLE";
   avatarUrl?: string;
   emailVerified?: boolean;
@@ -430,34 +437,43 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
 
     const users: UserAccount[] =
       Array.isArray(userRows) && userRows.length > 0
-        ? userRows.map((u: any) => ({
-            id: u.id,
-            name: u.name,
-            firstName: u.first_name || "",
-            lastName: u.last_name || "",
-            birthDate: u.birth_date || "",
-            cpf: u.cpf || "",
-            passport: u.passport || "",
-            passportExpiry: u.passport_expiry || "",
-            email: u.email,
-            passwordHash: u.password_hash,
-            phone: u.phone || "",
-            role:
-              u.role === "ADMIN" || isSuperAdminEmail(u.email) ? "ADMIN" : "CUSTOMER",
-            authProvider: u.auth_provider || "EMAIL",
-            avatarUrl: u.avatar_url || undefined,
-            emailVerified:
-              typeof u.email_verified === "boolean"
-                ? u.email_verified
-                : isSuperAdminEmail(u.email) || u.auth_provider !== "EMAIL",
-            verificationCode: u.verification_code || "",
-            verifiedAt: u.verified_at || undefined,
-            createdViaApi: Boolean(u.created_via_api),
-            externalSource: u.external_source || "",
-            apiOnboardingToken: u.api_onboarding_token || null,
-            apiOnboardingExpiresAt: u.api_onboarding_expires_at || null,
-            createdAt: u.created_at,
-          }))
+        ? userRows.map((u: any) => {
+            const access = resolveEffectiveAdminAccess({
+              email: u.email,
+              role: u.role,
+              adminProfile: u.admin_profile,
+              adminModules: u.admin_modules,
+            });
+            return {
+              id: u.id,
+              name: u.name,
+              firstName: u.first_name || "",
+              lastName: u.last_name || "",
+              birthDate: u.birth_date || "",
+              cpf: u.cpf || "",
+              passport: u.passport || "",
+              passportExpiry: u.passport_expiry || "",
+              email: u.email,
+              passwordHash: u.password_hash,
+              phone: u.phone || "",
+              role: access.isAdminStaff ? "ADMIN" : "CUSTOMER",
+              adminProfile: access.adminProfile,
+              adminModules: access.adminModules,
+              authProvider: u.auth_provider || "EMAIL",
+              avatarUrl: u.avatar_url || undefined,
+              emailVerified:
+                typeof u.email_verified === "boolean"
+                  ? u.email_verified
+                  : isSuperAdminEmail(u.email) || u.auth_provider !== "EMAIL",
+              verificationCode: u.verification_code || "",
+              verifiedAt: u.verified_at || undefined,
+              createdViaApi: Boolean(u.created_via_api),
+              externalSource: u.external_source || "",
+              apiOnboardingToken: u.api_onboarding_token || null,
+              apiOnboardingExpiresAt: u.api_onboarding_expires_at || null,
+              createdAt: u.created_at,
+            };
+          })
         : fallback.users;
 
     const searchHistory: SearchHistoryItem[] =
@@ -612,6 +628,12 @@ export async function insertSearchHistoryToSupabase(
 
 export async function insertUserToSupabase(user: UserAccount): Promise<{ ok: boolean; error?: string }> {
   try {
+    const effectiveAccess = resolveEffectiveAdminAccess({
+      email: user.email,
+      role: user.role,
+      adminProfile: user.adminProfile,
+      adminModules: user.adminModules,
+    });
     const res = await fetch(`${SUPABASE_URL}/rest/v1/users?on_conflict=email`, {
       method: "POST",
       headers: supabaseHeaders({
@@ -629,7 +651,9 @@ export async function insertUserToSupabase(user: UserAccount): Promise<{ ok: boo
         email: user.email,
         password_hash: user.passwordHash,
         phone: user.phone,
-        role: isSuperAdminEmail(user.email) ? "ADMIN" : user.role,
+        role: effectiveAccess.isAdminStaff ? "ADMIN" : "CUSTOMER",
+        admin_profile: effectiveAccess.adminProfile,
+        admin_modules: effectiveAccess.adminModules,
         auth_provider: user.authProvider || "EMAIL",
         avatar_url: user.avatarUrl || null,
         email_verified:

@@ -10,6 +10,10 @@ import {
   validatePassportWithExpiry,
 } from "@/lib/documentValidation";
 import {
+  ADMIN_PROFILE_META,
+  resolveEffectiveAdminAccess,
+} from "@/lib/adminRbac";
+import {
   History,
   ShoppingBag,
   RotateCcw,
@@ -729,9 +733,14 @@ export default function ContaPage() {
     }
   };
 
-  const isAdmin =
-    user?.role === "ADMIN" ||
-    user?.email?.toLowerCase() === "donaldson.nunes@gmail.com";
+  const adminAccess = resolveEffectiveAdminAccess(user);
+  const isAdmin = adminAccess.isAdminStaff;
+  const canOpenAdminPanel =
+    adminAccess.adminModules.includes("gerenciamento") ||
+    adminAccess.adminModules.includes("operacao");
+  const canOpenCrm = adminAccess.adminModules.includes("crm");
+  const adminProfileLabel =
+    ADMIN_PROFILE_META[adminAccess.adminProfile]?.label || "Equipe Administrativa";
 
   // Cálculos do Dashboard do Usuário (Apenas Passagens Confirmadas para Economia Real)
   const confirmedOrders = orders.filter((o) => o.status !== "CANCELADO");
@@ -791,13 +800,22 @@ export default function ContaPage() {
           </div>
           {user && (
             <div className="flex flex-wrap items-center gap-2.5">
-              {isAdmin && (
+              {canOpenCrm && (
+                <Link
+                  href="/admin/crm"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 text-[#0E1B24] text-xs font-extrabold hover:bg-emerald-400 transition shadow"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                  <span>CRM de Demandas</span>
+                </Link>
+              )}
+              {canOpenAdminPanel && (
                 <Link
                   href="/admin"
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#BD9472] text-[#0E1B24] text-xs font-extrabold hover:bg-[#D4AF8E] transition shadow"
                 >
                   <SlidersHorizontal className="w-4 h-4" />
-                  <span>Painel do Administrador</span>
+                  <span>Painel Admin</span>
                 </Link>
               )}
               <button
@@ -962,7 +980,7 @@ export default function ContaPage() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[11px] text-[#BD9472] font-bold uppercase tracking-wider">
-                      {isAdmin ? "Administrador Master" : "Conta Verificada"}
+                      {isAdmin ? adminProfileLabel : "Conta Verificada"}
                     </span>
                     {user.authProvider && (
                       <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-mono text-white">
@@ -983,18 +1001,35 @@ export default function ContaPage() {
                 <div className="rounded-xl bg-[#BD9472]/15 border border-[#BD9472]/45 p-3.5 space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[#BD9472]">
                     <ShieldCheck className="w-4 h-4" />
-                    <span>Acesso de Administrador Ativo</span>
+                    <span>Perfil Ativo: {adminProfileLabel}</span>
                   </div>
                   <p className="text-[11px] text-[#E8E2D9]/85 leading-relaxed">
-                    Seu e-mail (<strong>{user.email}</strong>) possui permissão total para gerenciar o valor do milheiro por companhia aérea e a margem de lucro.
+                    Módulos liberados:{" "}
+                    <strong className="uppercase">
+                      {adminAccess.adminModules.join(" • ")}
+                    </strong>
+                    .
                   </p>
-                  <Link
-                    href="/admin"
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-[#BD9472] text-[#0E1B24] font-extrabold text-xs hover:bg-[#D4AF8E] transition"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span>Abrir Painel Admin de Precificação</span>
-                  </Link>
+                  <div className="space-y-1.5">
+                    {canOpenCrm && (
+                      <Link
+                        href="/admin/crm"
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-emerald-500 text-[#0E1B24] font-extrabold text-xs hover:bg-emerald-400 transition"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span>Abrir CRM de Demandas de Viagens</span>
+                      </Link>
+                    )}
+                    {canOpenAdminPanel && (
+                      <Link
+                        href="/admin"
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-[#BD9472] text-[#0E1B24] font-extrabold text-xs hover:bg-[#D4AF8E] transition"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span>Abrir Painel Admin</span>
+                      </Link>
+                    )}
+                  </div>
                 </div>
               )}
 

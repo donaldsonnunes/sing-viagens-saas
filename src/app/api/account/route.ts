@@ -33,6 +33,7 @@ import {
 } from "@/lib/authSession";
 import { findVerifiedOfferForCheckout } from "@/lib/flightGateway";
 import { sendOrderConfirmationNotifications } from "@/lib/alertNotifier";
+import { resolveEffectiveAdminAccess } from "@/lib/adminRbac";
 
 export async function GET(request: Request) {
   const session = getSessionFromRequest(request);
@@ -86,6 +87,7 @@ export async function GET(request: Request) {
       o.userEmail.toLowerCase() === user.email.toLowerCase() || o.userId === user.id
   );
 
+  const getAccess = resolveEffectiveAdminAccess(user);
   return NextResponse.json({
     user: {
       id: user.id,
@@ -98,7 +100,9 @@ export async function GET(request: Request) {
       passportExpiry: user.passportExpiry || "",
       email: user.email,
       phone: user.phone,
-      role: isAdmin ? "ADMIN" : "CUSTOMER",
+      role: getAccess.isAdminStaff ? "ADMIN" : "CUSTOMER",
+      adminProfile: getAccess.adminProfile,
+      adminModules: getAccess.adminModules,
       authProvider: user.authProvider || "EMAIL",
       avatarUrl: user.avatarUrl,
     },
@@ -160,7 +164,10 @@ export async function POST(request: Request) {
         );
       }
 
-      const role = isSuperAdminEmail(user.email) ? "ADMIN" : user.role;
+      const loginAccess = resolveEffectiveAdminAccess(user);
+      const role: "ADMIN" | "CUSTOMER" = loginAccess.isAdminStaff
+        ? "ADMIN"
+        : "CUSTOMER";
       const res = NextResponse.json({
         user: {
           id: user.id,
@@ -174,6 +181,8 @@ export async function POST(request: Request) {
           email: user.email,
           phone: user.phone,
           role,
+          adminProfile: loginAccess.adminProfile,
+          adminModules: loginAccess.adminModules,
           emailVerified: true,
           authProvider: user.authProvider || "EMAIL",
           avatarUrl: user.avatarUrl,
@@ -184,6 +193,8 @@ export async function POST(request: Request) {
         email: user.email,
         name: user.name,
         role,
+        adminProfile: loginAccess.adminProfile,
+        adminModules: loginAccess.adminModules,
       });
     }
 
@@ -565,6 +576,7 @@ export async function POST(request: Request) {
 
       writeDb(db);
 
+      const socialAccess = resolveEffectiveAdminAccess(userRecord);
       const socialRes = NextResponse.json({
         user: {
           id: userRecord.id,
@@ -577,7 +589,9 @@ export async function POST(request: Request) {
           passportExpiry: userRecord.passportExpiry || "",
           email: userRecord.email,
           phone: userRecord.phone,
-          role: userRecord.role,
+          role: socialAccess.isAdminStaff ? "ADMIN" : "CUSTOMER",
+          adminProfile: socialAccess.adminProfile,
+          adminModules: socialAccess.adminModules,
           authProvider: userRecord.authProvider,
         },
       });
@@ -585,7 +599,9 @@ export async function POST(request: Request) {
         userId: userRecord.id,
         email: userRecord.email,
         name: userRecord.name,
-        role: userRecord.role,
+        role: socialAccess.isAdminStaff ? "ADMIN" : "CUSTOMER",
+        adminProfile: socialAccess.adminProfile,
+        adminModules: socialAccess.adminModules,
       });
     }
 
@@ -656,6 +672,7 @@ export async function POST(request: Request) {
 
       await insertUserToSupabase(syncedUser);
 
+      const supaAccess = resolveEffectiveAdminAccess(syncedUser);
       const supaRes = NextResponse.json({
         user: {
           id: syncedUser.id,
@@ -668,7 +685,9 @@ export async function POST(request: Request) {
           passportExpiry: syncedUser.passportExpiry || "",
           email: syncedUser.email,
           phone: syncedUser.phone,
-          role: syncedUser.role,
+          role: supaAccess.isAdminStaff ? "ADMIN" : "CUSTOMER",
+          adminProfile: supaAccess.adminProfile,
+          adminModules: supaAccess.adminModules,
           emailVerified: true,
           authProvider: syncedUser.authProvider,
           avatarUrl: syncedUser.avatarUrl,
@@ -678,7 +697,9 @@ export async function POST(request: Request) {
         userId: syncedUser.id,
         email: syncedUser.email,
         name: syncedUser.name,
-        role: syncedUser.role,
+        role: supaAccess.isAdminStaff ? "ADMIN" : "CUSTOMER",
+        adminProfile: supaAccess.adminProfile,
+        adminModules: supaAccess.adminModules,
       });
     }
 
@@ -1188,6 +1209,7 @@ export async function POST(request: Request) {
       await insertUserToSupabase(matchedUser);
       writeDb(db);
 
+      const onbAccess = resolveEffectiveAdminAccess(matchedUser);
       const res = NextResponse.json({
         success: true,
         user: {
@@ -1201,7 +1223,9 @@ export async function POST(request: Request) {
           passportExpiry: matchedUser.passportExpiry || "",
           email: matchedUser.email,
           phone: matchedUser.phone || "",
-          role: matchedUser.role,
+          role: onbAccess.isAdminStaff ? "ADMIN" : "CUSTOMER",
+          adminProfile: onbAccess.adminProfile,
+          adminModules: onbAccess.adminModules,
           emailVerified: true,
           authProvider: matchedUser.authProvider || "EMAIL",
           createdViaApi: Boolean(matchedUser.createdViaApi),
@@ -1211,7 +1235,9 @@ export async function POST(request: Request) {
         userId: matchedUser.id,
         email: matchedUser.email,
         name: matchedUser.name,
-        role: matchedUser.role,
+        role: onbAccess.isAdminStaff ? "ADMIN" : "CUSTOMER",
+        adminProfile: onbAccess.adminProfile,
+        adminModules: onbAccess.adminModules,
       });
     }
 

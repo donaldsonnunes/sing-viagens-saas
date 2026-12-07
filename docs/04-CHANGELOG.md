@@ -4,6 +4,21 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [3.6.0] — 2026-12-07
+### Adicionado (RBAC Multi-Perfis para Administradores — Módulos CRM, Gerenciamento e Operação)
+- **Migration & Domínio RBAC (`supabase/migrations/20261207091000_v3_6_admin_rbac_profiles.sql`, `src/lib/adminRbac.ts`, `src/lib/db.ts`)**:
+  - Novas colunas `admin_profile` (`SUPER_ADMIN`, `GERENTE`, `OPERADOR`, `ATENDENTE_CRM`, `PERSONALIZADO`, `CUSTOMER`) e `admin_modules` (`["crm", "gerenciamento", "operacao"]`) em `public.users`.
+- **Segurança Server-Side por Módulo (`src/lib/authSession.ts`, `src/app/api/admin/*`)**:
+  - Cookie `HttpOnly` JWT agora transporta `adminProfile` e `adminModules`.
+  - Novas guardas `requireAdminModule(request, module)` aplicadas em todas as rotas administrativas: `crm` (`/api/admin/demands`), `gerenciamento` (`/api/admin/pricing`, `/api/admin/miles-import`, `/api/admin/api-keys`, `/api/admin/quote-audit`, `/api/admin/users`) e `operacao` (`/api/admin/economilha-alerts` e leitura operacional).
+- **Painel de Gestão de Equipe Administrativa (`src/app/api/admin/users/route.ts`, `src/components/AdminTeamAccessCard.tsx`)**:
+  - Permite criar novos usuários administrativos, promover contas existentes, escolher perfil pronto ou personalizar checkboxes dos 3 módulos (`CRM`, `Gerenciamento`, `Operação`), redefinir senha e revogar acesso (com proteção blindada ao Administrador Master).
+- **UI Adaptativa por Perfil (`src/components/Navbar.tsx`, `src/app/admin/page.tsx`, `src/components/AdminV3ModulesPanel.tsx`, `src/app/conta/page.tsx`)**:
+  - Cada perfil visualiza apenas os menus, botões e módulos autorizados (ex.: `ATENDENTE_CRM` acessa diretamente `/admin/crm`; `OPERADOR` não vê dados financeiros/precificação/chaves API).
+  - Cobertura ampliada para **21 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [3.5.0] — 2026-12-07
 ### Adicionado (Bot do Telegram + Importador de Boletim LCM ALERTAS com Acréscimo Padrão +R$ 0,50)
 - **Parser Oficial do Boletim LCM ALERTAS (`src/lib/lcmMilesParser.ts`)**:

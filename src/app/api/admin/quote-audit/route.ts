@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/authSession";
+import { requireAdminModule } from "@/lib/authSession";
 import { buildSupabaseServerHeaders, SUPABASE_URL } from "@/lib/db";
 
 /**
@@ -8,7 +8,7 @@ import { buildSupabaseServerHeaders, SUPABASE_URL } from "@/lib/db";
  * salvos em public.external_api_logs no Supabase.
  */
 export async function GET(request: Request) {
-  const { errorResponse } = requireAdmin(request);
+  const { errorResponse } = requireAdminModule(request, "gerenciamento");
   if (errorResponse) return errorResponse;
 
   try {

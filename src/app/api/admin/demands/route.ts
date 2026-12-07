@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/authSession";
+import { requireAdminModule } from "@/lib/authSession";
 import {
   fetchDatabaseFromSupabase,
   updateOrderCrmInSupabase,
@@ -44,7 +44,7 @@ async function dispatchWhatsAppWebhookIfConfigured(payload: {
 }
 
 export async function GET(request: Request) {
-  const { session, errorResponse } = requireAdmin(request);
+  const { session, errorResponse } = requireAdminModule(request, "crm");
   if (errorResponse || !session) return errorResponse!;
 
   const db = await fetchDatabaseFromSupabase();
@@ -81,7 +81,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const { session, errorResponse } = requireAdmin(request);
+  const { session, errorResponse } = requireAdminModule(request, "crm");
   if (errorResponse || !session) return errorResponse!;
 
   try {

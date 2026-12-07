@@ -5,35 +5,45 @@ import {
   updateOrderStatusInSupabase,
   writeDb,
 } from "@/lib/db";
-import { getSessionFromRequest, requireAdmin } from "@/lib/authSession";
+import {
+  getSessionFromRequest,
+  requireAdminModule,
+} from "@/lib/authSession";
+import { hasAdminModule, resolveEffectiveAdminAccess } from "@/lib/adminRbac";
 
 export async function GET(request: Request) {
   const db = await fetchDatabaseFromSupabase();
   const session = getSessionFromRequest(request);
-  const isAdmin = session?.role === "ADMIN";
+  const access = resolveEffectiveAdminAccess(session);
+  const canManage = hasAdminModule(session, "gerenciamento");
+  const canOperate = hasAdminModule(session, "operacao");
 
-  if (!isAdmin) {
+  if (!access.isAdminStaff || (!canManage && !canOperate)) {
     return NextResponse.json({
       pricingConfig: db.pricingConfig,
       authorizedAdmin: false,
+      adminProfile: access.adminProfile,
+      adminModules: access.adminModules,
     });
   }
 
   return NextResponse.json({
     authorizedAdmin: true,
+    adminProfile: access.adminProfile,
+    adminModules: access.adminModules,
     pricingConfig: db.pricingConfig,
     searchHistory: db.searchHistory,
-    orders: db.orders,
+    orders: canManage ? db.orders : [],
     stats: {
       totalSearches: db.searchHistory.length,
-      totalOrders: db.orders.length,
-      totalUsers: db.users.length,
+      totalOrders: canManage ? db.orders.length : 0,
+      totalUsers: canManage ? db.users.length : 0,
     },
   });
 }
 
 export async function PUT(request: Request) {
-  const { errorResponse } = requireAdmin(request);
+  const { errorResponse } = requireAdminModule(request, "gerenciamento");
   if (errorResponse) return errorResponse;
 
   try {
@@ -103,7 +113,7 @@ export async function PUT(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const { errorResponse } = requireAdmin(request);
+  const { errorResponse } = requireAdminModule(request, "gerenciamento");
   if (errorResponse) return errorResponse;
 
   try {

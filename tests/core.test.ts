@@ -50,6 +50,10 @@ import {
   applyLcmUpdatesToPricingConfig,
   parseLcmBulletinText,
 } from "@/lib/lcmMilesParser";
+import {
+  hasAdminModule,
+  resolveEffectiveAdminAccess,
+} from "@/lib/adminRbac";
 
 test("Auth: hashPassword gera hash scrypt e verifyPassword valida corretamente", () => {
   const hashed = hashPassword("SingTeste#2026");
@@ -1028,4 +1032,46 @@ Total: 65,5 milhões de milhas pedidas.`;
     updated.mileCostPerThousand.AMERICAN,
     DEFAULT_DB.pricingConfig.mileCostPerThousand.AMERICAN
   );
+});
+
+test("RBAC Admin: resolve perfis e bloqueia módulos não autorizados (CRM, Gerenciamento e Operação)", () => {
+  const master = resolveEffectiveAdminAccess({
+    email: "donaldson.nunes@gmail.com",
+    role: "CUSTOMER",
+  });
+  assert.equal(master.isSuperAdmin, true);
+  assert.deepEqual(master.adminModules, ["crm", "gerenciamento", "operacao"]);
+
+  const crmOnly = {
+    email: "atendente@singviagens.com.br",
+    role: "ADMIN",
+    adminProfile: "ATENDENTE_CRM",
+    adminModules: ["crm"],
+  };
+  assert.equal(hasAdminModule(crmOnly, "crm"), true);
+  assert.equal(hasAdminModule(crmOnly, "gerenciamento"), false);
+  assert.equal(hasAdminModule(crmOnly, "operacao"), false);
+
+  const operador = {
+    email: "ops@singviagens.com.br",
+    role: "ADMIN",
+    adminProfile: "OPERADOR",
+    adminModules: ["operacao", "crm"],
+  };
+  assert.equal(hasAdminModule(operador, "operacao"), true);
+  assert.equal(hasAdminModule(operador, "crm"), true);
+  assert.equal(hasAdminModule(operador, "gerenciamento"), false);
+
+  // JWT carrega adminProfile + adminModules
+  const token = signSessionToken({
+    userId: "usr-staff-1",
+    email: "atendente@singviagens.com.br",
+    name: "Atendente CRM",
+    role: "ADMIN",
+    adminProfile: "ATENDENTE_CRM",
+    adminModules: ["crm"],
+  });
+  const decoded = verifySessionToken(token);
+  assert.equal(decoded?.adminProfile, "ATENDENTE_CRM");
+  assert.deepEqual(decoded?.adminModules, ["crm"]);
 });

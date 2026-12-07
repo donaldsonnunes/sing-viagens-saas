@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/authSession";
+import { requireAdminModule } from "@/lib/authSession";
 import {
   fetchDatabaseFromSupabase,
   logExternalApiTestToSupabase,
@@ -27,7 +27,7 @@ function resolveWebhookUrl(request: Request): string {
 }
 
 export async function GET(request: Request) {
-  const { session, errorResponse } = requireAdmin(request);
+  const { session, errorResponse } = requireAdminModule(request, "gerenciamento");
   if (errorResponse || !session) return errorResponse!;
 
   return NextResponse.json({
@@ -50,7 +50,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const startedAt = Date.now();
-  const { session, errorResponse } = requireAdmin(request);
+  const { session, errorResponse } = requireAdminModule(request, "gerenciamento");
   if (errorResponse || !session) return errorResponse!;
 
   try {

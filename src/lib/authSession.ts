@@ -1,5 +1,12 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
+import {
+  ADMIN_MODULE_META,
+  hasAdminModule,
+  resolveEffectiveAdminAccess,
+  type AdminModule,
+  type AdminProfile,
+} from "@/lib/adminRbac";
 
 export const SESSION_COOKIE_NAME = "sing_session";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 dias
@@ -9,6 +16,8 @@ export interface SessionPayload {
   email: string;
   name: string;
   role: "CUSTOMER" | "ADMIN";
+  adminProfile?: AdminProfile;
+  adminModules?: AdminModule[];
   iat: number;
   exp: number;
 }
@@ -85,14 +94,25 @@ function fromBase64Url(input: string): string {
 }
 
 export function signSessionToken(
-  user: Pick<SessionPayload, "userId" | "email" | "name" | "role">
+  user: Pick<SessionPayload, "userId" | "email" | "name" | "role"> & {
+    adminProfile?: AdminProfile;
+    adminModules?: AdminModule[];
+  }
 ): string {
   const nowSec = Math.floor(Date.now() / 1000);
+  const access = resolveEffectiveAdminAccess({
+    email: user.email,
+    role: user.role,
+    adminProfile: user.adminProfile,
+    adminModules: user.adminModules,
+  });
   const payload: SessionPayload = {
     userId: user.userId,
     email: user.email.trim().toLowerCase(),
     name: user.name,
-    role: user.role,
+    role: access.isAdminStaff ? "ADMIN" : "CUSTOMER",
+    adminProfile: access.adminProfile,
+    adminModules: access.adminModules,
     iat: nowSec,
     exp: nowSec + SESSION_MAX_AGE_SECONDS,
   };
@@ -157,7 +177,10 @@ export function getSessionFromRequest(request: Request): SessionPayload | null {
 
 export function attachSessionCookie(
   response: NextResponse,
-  user: Pick<SessionPayload, "userId" | "email" | "name" | "role">
+  user: Pick<SessionPayload, "userId" | "email" | "name" | "role"> & {
+    adminProfile?: AdminProfile;
+    adminModules?: AdminModule[];
+  }
 ): NextResponse {
   const token = signSessionToken(user);
   response.cookies.set(SESSION_COOKIE_NAME, token, {
@@ -203,12 +226,63 @@ export function requireAdmin(request: Request): {
   errorResponse: NextResponse | null;
 } {
   const { session, errorResponse } = requireAuth(request);
-  if (errorResponse) return { session: null, errorResponse };
-  if (session?.role !== "ADMIN") {
+  if (errorResponse || !session) return { session: null, errorResponse };
+  const access = resolveEffectiveAdminAccess(session);
+  if (!access.isAdminStaff) {
     return {
       session: null,
       errorResponse: NextResponse.json(
         { error: "Acesso restrito a administradores da Sing Viagens." },
+        { status: 403 }
+      ),
+    };
+  }
+  return { session, errorResponse: null };
+}
+
+export function requireAdminModule(
+  request: Request,
+  requiredModule: AdminModule
+): {
+  session: SessionPayload | null;
+  errorResponse: NextResponse | null;
+} {
+  const { session, errorResponse } = requireAdmin(request);
+  if (errorResponse || !session) return { session: null, errorResponse };
+  if (!hasAdminModule(session, requiredModule)) {
+    const label = ADMIN_MODULE_META[requiredModule]?.label || requiredModule;
+    return {
+      session: null,
+      errorResponse: NextResponse.json(
+        {
+          error: `Seu perfil de acesso não possui permissão para o módulo '${label}'.`,
+          missingModule: requiredModule,
+        },
+        { status: 403 }
+      ),
+    };
+  }
+  return { session, errorResponse: null };
+}
+
+export function requireAnyAdminModule(
+  request: Request,
+  modules: AdminModule[]
+): {
+  session: SessionPayload | null;
+  errorResponse: NextResponse | null;
+} {
+  const { session, errorResponse } = requireAdmin(request);
+  if (errorResponse || !session) return { session: null, errorResponse };
+  const allowed = modules.some((m) => hasAdminModule(session, m));
+  if (!allowed) {
+    return {
+      session: null,
+      errorResponse: NextResponse.json(
+        {
+          error: "Seu perfil administrativo não possui acesso a este módulo.",
+          requiredAnyOf: modules,
+        },
         { status: 403 }
       ),
     };

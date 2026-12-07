@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/authSession";
+import { requireAdminModule } from "@/lib/authSession";
 import {
   createEconomilhaAlert,
   deleteEconomilhaAlert,
@@ -9,7 +9,7 @@ import {
 } from "@/lib/economilhaAlertsService";
 
 export async function GET(request: Request) {
-  const { errorResponse } = requireAdmin(request);
+  const { errorResponse } = requireAdminModule(request, "operacao");
   if (errorResponse) return errorResponse;
 
   const data = await listEconomilhaAlerts();
@@ -17,7 +17,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const { errorResponse } = requireAdmin(request);
+  const { errorResponse } = requireAdminModule(request, "operacao");
   if (errorResponse) return errorResponse;
 
   try {

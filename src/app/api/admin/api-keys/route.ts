@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/authSession";
+import { requireAdminModule } from "@/lib/authSession";
 import {
   ALL_PARTNER_API_SCOPES,
   createPartnerApiKey,
@@ -10,7 +10,7 @@ import {
 } from "@/lib/partnerApiAuth";
 
 export async function GET(request: Request) {
-  const { session, errorResponse } = requireAdmin(request);
+  const { session, errorResponse } = requireAdminModule(request, "gerenciamento");
   if (errorResponse || !session) return errorResponse!;
 
   const keys = await listPartnerApiKeys();
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const { session, errorResponse } = requireAdmin(request);
+  const { session, errorResponse } = requireAdminModule(request, "gerenciamento");
   if (errorResponse || !session) return errorResponse!;
 
   try {
