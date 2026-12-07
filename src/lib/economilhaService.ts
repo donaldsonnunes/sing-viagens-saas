@@ -1,4 +1,4 @@
-import { AIRPORTS, type Airport } from "@/data/airports";
+import { AIRPORTS, findAirportByIata, type Airport } from "@/data/airports";
 import {
   type AirlineKey,
   type PricingRuleConfig,
@@ -219,7 +219,7 @@ function buildEconomilhaHeaders(apiKey: string, withJsonBody = false): Record<st
 
 function findAirportOrFallback(iata: string, fallback: string): Airport {
   const clean = (iata || "").trim().toUpperCase();
-  const matched = AIRPORTS.find((a) => a.iata === clean);
+  const matched = findAirportByIata(clean);
   if (matched) return matched;
   if (/^[A-Z]{3}$/.test(clean)) {
     return {
@@ -232,7 +232,7 @@ function findAirportOrFallback(iata: string, fallback: string): Airport {
     };
   }
   return (
-    AIRPORTS.find((a) => a.iata === fallback) ||
+    findAirportByIata(fallback) ||
     AIRPORTS[0]
   );
 }

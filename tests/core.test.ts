@@ -62,9 +62,15 @@ import {
 } from "@/lib/checkinReminders";
 import {
   AIRPORTS,
+  METRO_CITY_GROUPS,
   isSameCityAirports,
   searchAirports,
 } from "@/data/airports";
+import {
+  findGlobalAirportByIata,
+  getGlobalAirportsStats,
+  searchGlobalAirports,
+} from "@/lib/worldAirportsSearch";
 import {
   buildCardInstallmentTable,
   buildCardPaymentWhatsAppMessage,
@@ -1511,4 +1517,44 @@ test("Catálogo Global de Aeroportos e Bloqueio de Mesma Cidade (v4.3.1)", () =>
   assert.equal(cghExcluded.length, 0);
   const rioExcluded = searchAirports("rio de janeiro", { excludeSameCityAsIata: "SDU" });
   assert.equal(rioExcluded.length, 0);
+});
+
+test("Autocomplete Padrão Cia Aérea (v4.4): 5.500+ aeroportos mundiais, 'Todos os aeroportos' (SAO/RIO) e destinos turísticos", () => {
+  const stats = getGlobalAirportsStats();
+  assert.ok(stats.totalAirports >= 5000, `Esperado >= 5000 aeroportos globais, obtido ${stats.totalAirports}`);
+  assert.ok(stats.brazilAirports >= 300, `Esperado >= 300 aeroportos no Brasil, obtido ${stats.brazilAirports}`);
+  assert.ok(METRO_CITY_GROUPS.length >= 15);
+
+  // Busca em árvore: "sao paulo" coloca SAO (Todos os aeroportos) no topo seguido por GRU, CGH e VCP
+  const spTree = searchGlobalAirports("sao paulo");
+  assert.equal(spTree.results[0].iata, "SAO");
+  assert.equal(spTree.results[0].isMetroGroup, true);
+  assert.ok(spTree.results.slice(1, 4).some((a) => a.iata === "GRU"));
+  assert.ok(spTree.results.slice(1, 4).some((a) => a.iata === "CGH"));
+
+  // Bloqueio de mesma cidade também vale para código metropolitano SAO / RIO
+  assert.equal(isSameCityAirports("SAO", "GRU"), true);
+  assert.equal(isSameCityAirports("SAO", "CGH"), true);
+  assert.equal(isSameCityAirports("SAO", "VCP"), true);
+  assert.equal(isSameCityAirports("RIO", "GIG"), true);
+  assert.equal(isSameCityAirports("RIO", "SDU"), true);
+  assert.equal(isSameCityAirports("SAO", "RIO"), false);
+
+  const blockedCgh = searchGlobalAirports("congonhas", { excludeSameCityAsIata: "SAO" });
+  assert.equal(blockedCgh.results.length, 0);
+  assert.equal(blockedCgh.blockedBySameCity, true);
+
+  // Destinos turísticos / apelidos encontram o aeroporto mais próximo
+  const gramado = searchGlobalAirports("gramado");
+  assert.ok(gramado.results.some((a) => a.iata === "POA" || a.iata === "CXJ"));
+  const disney = searchGlobalAirports("disney");
+  assert.ok(disney.results.some((a) => a.iata === "MCO"));
+  const betoCarrero = searchGlobalAirports("beto carrero");
+  assert.ok(betoCarrero.results.some((a) => a.iata === "NVT"));
+
+  // Aeroportos regionais menores do Brasil presentes na base global (5.515+)
+  assert.ok(findGlobalAirportByIata("CAC")); // Cascavel
+  assert.ok(findGlobalAirportByIata("LEC")); // Lençóis / Chapada Diamantina
+  const bauru = searchGlobalAirports("bauru");
+  assert.ok(bauru.results.some((a) => a.iata === "JTC"));
 });

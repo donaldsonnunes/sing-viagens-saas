@@ -2,7 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AIRPORTS, isSameCityAirports } from "@/data/airports";
+import { findAirportByIata, isSameCityAirports } from "@/data/airports";
+import { AirportCombobox } from "@/components/AirportCombobox";
 import {
   ALL_ASSISTED_QUOTE_STATUSES,
   ASSISTED_QUOTE_STATUS_META,
@@ -72,9 +73,7 @@ interface CustomerOption {
 }
 
 function getAirportCityLabel(iata: string): string {
-  const found = AIRPORTS.find(
-    (a) => a.iata.toUpperCase() === String(iata || "").trim().toUpperCase()
-  );
+  const found = findAirportByIata(iata);
   return found ? `${found.city} (${found.iata})` : iata.toUpperCase();
 }
 
@@ -1178,66 +1177,38 @@ export default function AdminAssistedQuotesPage() {
                     </span>
                   </div>
 
-                  <datalist id="sing-airports-origin-datalist">
-                    {AIRPORTS.filter((ap) => !isSameCityAirports(ap.iata, destination)).map(
-                      (ap) => (
-                        <option
-                          key={ap.iata}
-                          value={ap.iata}
-                        >{`${ap.iata} — ${ap.city} (${ap.stateOrCountry} • ${ap.name})`}</option>
-                      )
-                    )}
-                  </datalist>
-                  <datalist id="sing-airports-dest-datalist">
-                    {AIRPORTS.filter((ap) => !isSameCityAirports(origin, ap.iata)).map((ap) => (
-                      <option
-                        key={ap.iata}
-                        value={ap.iata}
-                      >{`${ap.iata} — ${ap.city} (${ap.stateOrCountry} • ${ap.name})`}</option>
-                    ))}
-                  </datalist>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <AirportCombobox
+                      label="Origem (Cidade, Aeroporto ou IATA) *"
+                      placeholder="Ex.: São Paulo, Congonhas, SAO ou GRU..."
+                      value={origin}
+                      onChange={(iata) => {
+                        setOrigin(iata);
+                        if (destination && isSameCityAirports(iata, destination)) {
+                          setDestination("");
+                        }
+                        setErrorMsg("");
+                      }}
+                      excludeSameCityAs={destination}
+                      variant="admin"
+                    />
+                    <AirportCombobox
+                      label="Destino (Cidade, Destino ou IATA) *"
+                      placeholder="Ex.: Recife, Gramado, Disney, LIS ou REC..."
+                      value={destination}
+                      onChange={(iata) => {
+                        setDestination(iata);
+                        if (origin && isSameCityAirports(origin, iata)) {
+                          setOrigin("");
+                        }
+                        setErrorMsg("");
+                      }}
+                      excludeSameCityAs={origin}
+                      variant="admin"
+                    />
+                  </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 text-xs">
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Origem (IATA) *
-                      </label>
-                      <input
-                        list="sing-airports-origin-datalist"
-                        maxLength={3}
-                        value={origin}
-                        onChange={(e) => {
-                          const next = e.target.value.toUpperCase();
-                          setOrigin(next);
-                          if (next.length === 3 && isSameCityAirports(next, destination)) {
-                            setDestination("");
-                          }
-                        }}
-                        placeholder="GRU"
-                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-extrabold uppercase"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Destino (IATA) *
-                      </label>
-                      <input
-                        list="sing-airports-dest-datalist"
-                        maxLength={3}
-                        value={destination}
-                        onChange={(e) => {
-                          const next = e.target.value.toUpperCase();
-                          setDestination(next);
-                          if (next.length === 3 && isSameCityAirports(origin, next)) {
-                            setErrorMsg(
-                              "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes."
-                            );
-                          }
-                        }}
-                        placeholder="REC"
-                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-extrabold uppercase"
-                      />
-                    </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
                     <div>
                       <label className="block text-[11px] font-bold text-gray-700 mb-1">
                         Tipo

@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { AIRPORTS, isSameCityAirports } from "@/data/airports";
+import { isSameCityAirports } from "@/data/airports";
+import { AirportCombobox } from "@/components/AirportCombobox";
 import {
   Sparkles,
   Calendar,
@@ -266,47 +267,32 @@ export function PortalShowsAndAlertSection() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#E8E2D9] mb-1">
-                    Cidade de Saída
-                  </label>
-                  <select
-                    value={originIata}
-                    onChange={(e) => {
-                      const nextOrigin = e.target.value;
-                      setOriginIata(nextOrigin);
-                      if (isSameCityAirports(nextOrigin, destinationIata)) {
-                        const fallbackDest = AIRPORTS.find(
-                          (a) => !isSameCityAirports(nextOrigin, a.iata)
-                        );
-                        if (fallbackDest) setDestinationIata(fallbackDest.iata);
-                      }
-                    }}
-                    className="w-full rounded-xl bg-[#09090B] border border-white/15 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#BD9472]"
-                  >
-                    {AIRPORTS.map((a) => (
-                      <option key={a.iata} value={a.iata}>
-                        {a.city} — {a.stateOrCountry} ({a.iata})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#E8E2D9] mb-1">
-                    Cidade do Show (Destino)
-                  </label>
-                  <select
-                    value={destinationIata}
-                    onChange={(e) => setDestinationIata(e.target.value)}
-                    className="w-full rounded-xl bg-[#09090B] border border-white/15 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#BD9472]"
-                  >
-                    {AIRPORTS.filter((a) => !isSameCityAirports(originIata, a.iata)).map((a) => (
-                      <option key={a.iata} value={a.iata}>
-                        {a.city} — {a.stateOrCountry} ({a.iata})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <AirportCombobox
+                  label="Cidade de Saída"
+                  placeholder="Digite sua cidade, aeroporto ou IATA..."
+                  value={originIata}
+                  onChange={(iata) => {
+                    setOriginIata(iata);
+                    if (destinationIata && isSameCityAirports(iata, destinationIata)) {
+                      setDestinationIata("");
+                    }
+                  }}
+                  excludeSameCityAs={destinationIata}
+                  variant="dark"
+                />
+                <AirportCombobox
+                  label="Cidade do Show (Destino)"
+                  placeholder="Digite cidade do show, aeroporto ou IATA..."
+                  value={destinationIata}
+                  onChange={(iata) => {
+                    setDestinationIata(iata);
+                    if (originIata && isSameCityAirports(originIata, iata)) {
+                      setOriginIata("");
+                    }
+                  }}
+                  excludeSameCityAs={originIata}
+                  variant="dark"
+                />
               </div>
 
               <button

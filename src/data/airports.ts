@@ -7,6 +7,12 @@ export interface Airport {
   isInternational: boolean;
   /** Código metropolitano para agrupar múltiplos aeroportos da mesma cidade (ex: SAO = GRU/CGH/VCP, RIO = GIG/SDU) */
   cityGroup?: string;
+  /** Indica entrada agregada "Todos os aeroportos" da cidade (ex.: SAO, RIO, NYC, LON, PAR) */
+  isMetroGroup?: boolean;
+  /** Aeroportos que compõem este grupo metropolitano */
+  memberIatas?: string[];
+  /** Apelido / destino turístico correspondente quando encontrado por alias (ex.: "Gramado", "Disney") */
+  matchedAlias?: string;
   popularEventHub?: string;
 }
 
@@ -1964,7 +1970,293 @@ export const AIRPORTS: Airport[] = [
   },
 ];
 
-function normalizeText(value?: string | null): string {
+export const METRO_CITY_GROUPS: Airport[] = [
+  {
+    iata: "SAO",
+    city: "São Paulo",
+    name: "Todos os aeroportos (Guarulhos, Congonhas e Viracopos)",
+    stateOrCountry: "SP, Brasil",
+    country: "Brasil",
+    isInternational: false,
+    cityGroup: "SAO",
+    isMetroGroup: true,
+    memberIatas: ["GRU", "CGH", "VCP"],
+  },
+  {
+    iata: "RIO",
+    city: "Rio de Janeiro",
+    name: "Todos os aeroportos (Galeão e Santos Dumont)",
+    stateOrCountry: "RJ, Brasil",
+    country: "Brasil",
+    isInternational: false,
+    cityGroup: "RIO",
+    isMetroGroup: true,
+    memberIatas: ["GIG", "SDU"],
+  },
+  {
+    iata: "BHZ",
+    city: "Belo Horizonte",
+    name: "Todos os aeroportos (Confins e Pampulha)",
+    stateOrCountry: "MG, Brasil",
+    country: "Brasil",
+    isInternational: false,
+    cityGroup: "BHZ",
+    isMetroGroup: true,
+    memberIatas: ["CNF", "PLU"],
+  },
+  {
+    iata: "BUE",
+    city: "Buenos Aires",
+    name: "Todos os aeroportos (Ezeiza e Aeroparque)",
+    stateOrCountry: "Argentina",
+    country: "Argentina",
+    isInternational: true,
+    cityGroup: "BUE",
+    isMetroGroup: true,
+    memberIatas: ["EZE", "AEP"],
+  },
+  {
+    iata: "NYC",
+    city: "Nova York",
+    name: "Todos os aeroportos (JFK, Newark e LaGuardia)",
+    stateOrCountry: "NY, Estados Unidos",
+    country: "Estados Unidos",
+    isInternational: true,
+    cityGroup: "NYC",
+    isMetroGroup: true,
+    memberIatas: ["JFK", "EWR", "LGA"],
+  },
+  {
+    iata: "LON",
+    city: "Londres",
+    name: "Todos os aeroportos (Heathrow, Gatwick e Stansted)",
+    stateOrCountry: "Reino Unido",
+    country: "Reino Unido",
+    isInternational: true,
+    cityGroup: "LON",
+    isMetroGroup: true,
+    memberIatas: ["LHR", "LGW", "STN", "LCY", "LTN"],
+  },
+  {
+    iata: "PAR",
+    city: "Paris",
+    name: "Todos os aeroportos (Charles de Gaulle e Orly)",
+    stateOrCountry: "França",
+    country: "França",
+    isInternational: true,
+    cityGroup: "PAR",
+    isMetroGroup: true,
+    memberIatas: ["CDG", "ORY"],
+  },
+  {
+    iata: "ROM",
+    city: "Roma",
+    name: "Todos os aeroportos (Fiumicino e Ciampino)",
+    stateOrCountry: "Itália",
+    country: "Itália",
+    isInternational: true,
+    cityGroup: "ROM",
+    isMetroGroup: true,
+    memberIatas: ["FCO", "CIA"],
+  },
+  {
+    iata: "MIL",
+    city: "Milão",
+    name: "Todos os aeroportos (Malpensa, Linate e Bergamo)",
+    stateOrCountry: "Itália",
+    country: "Itália",
+    isInternational: true,
+    cityGroup: "MIL",
+    isMetroGroup: true,
+    memberIatas: ["MXP", "LIN", "BGY"],
+  },
+  {
+    iata: "TYO",
+    city: "Tóquio",
+    name: "Todos os aeroportos (Haneda e Narita)",
+    stateOrCountry: "Japão",
+    country: "Japão",
+    isInternational: true,
+    cityGroup: "TYO",
+    isMetroGroup: true,
+    memberIatas: ["HND", "NRT"],
+  },
+  {
+    iata: "WAS",
+    city: "Washington",
+    name: "Todos os aeroportos (Dulles, Reagan e Baltimore)",
+    stateOrCountry: "DC, Estados Unidos",
+    country: "Estados Unidos",
+    isInternational: true,
+    cityGroup: "WAS",
+    isMetroGroup: true,
+    memberIatas: ["IAD", "DCA", "BWI"],
+  },
+  {
+    iata: "CHI",
+    city: "Chicago",
+    name: "Todos os aeroportos (O'Hare e Midway)",
+    stateOrCountry: "IL, Estados Unidos",
+    country: "Estados Unidos",
+    isInternational: true,
+    cityGroup: "CHI",
+    isMetroGroup: true,
+    memberIatas: ["ORD", "MDW"],
+  },
+  {
+    iata: "IST",
+    city: "Istambul",
+    name: "Todos os aeroportos (Istanbul Airport e Sabiha Gökçen)",
+    stateOrCountry: "Turquia",
+    country: "Turquia",
+    isInternational: true,
+    cityGroup: "IST",
+    isMetroGroup: true,
+    memberIatas: ["IST", "SAW"],
+  },
+  {
+    iata: "YTO",
+    city: "Toronto",
+    name: "Todos os aeroportos (Pearson e Billy Bishop)",
+    stateOrCountry: "ON, Canadá",
+    country: "Canadá",
+    isInternational: true,
+    cityGroup: "YTO",
+    isMetroGroup: true,
+    memberIatas: ["YYZ", "YTZ"],
+  },
+  {
+    iata: "SEL",
+    city: "Seul",
+    name: "Todos os aeroportos (Incheon e Gimpo)",
+    stateOrCountry: "Coreia do Sul",
+    country: "Coreia do Sul",
+    isInternational: true,
+    cityGroup: "SEL",
+    isMetroGroup: true,
+    memberIatas: ["ICN", "GMP"],
+  },
+  {
+    iata: "OSA",
+    city: "Osaka",
+    name: "Todos os aeroportos (Kansai e Itami)",
+    stateOrCountry: "Japão",
+    country: "Japão",
+    isInternational: true,
+    cityGroup: "OSA",
+    isMetroGroup: true,
+    memberIatas: ["KIX", "ITM"],
+  },
+  {
+    iata: "HOU",
+    city: "Houston",
+    name: "Todos os aeroportos (Bush Intercontinental e Hobby)",
+    stateOrCountry: "TX, Estados Unidos",
+    country: "Estados Unidos",
+    isInternational: true,
+    cityGroup: "HOU",
+    isMetroGroup: true,
+    memberIatas: ["IAH", "HOU"],
+  },
+  {
+    iata: "DFW",
+    city: "Dallas",
+    name: "Todos os aeroportos (DFW e Love Field)",
+    stateOrCountry: "TX, Estados Unidos",
+    country: "Estados Unidos",
+    isInternational: true,
+    cityGroup: "DFW",
+    isMetroGroup: true,
+    memberIatas: ["DFW", "DAL"],
+  },
+  {
+    iata: "MEX",
+    city: "Cidade do México",
+    name: "Todos os aeroportos (Benito Juárez e Felipe Ángeles)",
+    stateOrCountry: "México",
+    country: "México",
+    isInternational: true,
+    cityGroup: "MEX",
+    isMetroGroup: true,
+    memberIatas: ["MEX", "NLU"],
+  },
+];
+
+/**
+ * Destinos turísticos, regiões, eventos e apelidos populares mapeados para o(s) aeroporto(s)
+ * mais próximos — igual aos buscadores de grandes Cias Aéreas e OTAs.
+ */
+export const AIRPORT_TOURIST_ALIASES: Record<string, string[]> = {
+  SAO: ["Sampa", "SP", "The Town", "Lollapalooza", "Allianz Parque", "Interlagos", "MorumBIS", "Campos do Jordão"],
+  GRU: ["Cumbica", "Sampa", "SP", "The Town", "Lollapalooza", "Allianz Parque", "Interlagos"],
+  CGH: ["Sampa", "SP", "Vila Congonhas", "Allianz Parque"],
+  VCP: ["Campinas", "Interior SP", "Hopi Hari"],
+  RIO: ["RJ", "Rock in Rio", "Copacabana", "Ipanema", "Barra da Tijuca", "Búzios", "Angra dos Reis", "Paraty"],
+  GIG: ["Tom Jobim", "RJ", "Rock in Rio", "Búzios", "Arraial do Cabo"],
+  SDU: ["Centro Rio", "RJ", "Copacabana", "Ipanema"],
+  CFB: ["Búzios", "Arraial do Cabo", "Região dos Lagos"],
+  BHZ: ["BH", "Minas Gerais", "Ouro Preto", "Inhotim", "Tiradentes"],
+  CNF: ["BH", "Minas Gerais", "Ouro Preto", "Inhotim"],
+  POA: ["Gramado", "Canela", "Serra Gaúcha", "Bento Gonçalves", "Vale dos Vinhedos", "Rio Grande do Sul"],
+  CXJ: ["Gramado", "Canela", "Serra Gaúcha", "Bento Gonçalves", "Vale dos Vinhedos"],
+  NVT: ["Balneário Camboriú", "Beto Carrero", "Penha", "Itajaí", "Blumenau", "Oktoberfest", "Bombinhas", "Itapema"],
+  FLN: ["Floripa", "Jurerê", "Ilha da Magia", "Santa Catarina", "Praia do Rosa", "Guarda do Embaú"],
+  REC: ["Porto de Galinhas", "Maragogi", "Praia dos Carneiros", "Olinda", "Pernambuco"],
+  MCZ: ["Maragogi", "São Miguel dos Milagres", "Praia do Francês", "Alagoas", "Japaratinga"],
+  SSA: ["Praia do Forte", "Morro de São Paulo", "Costa do Sauípe", "Imbassaí", "Bahia", "Carnaval Salvador"],
+  BPS: ["Trancoso", "Arraial d'Ajuda", "Caraíva", "Sul da Bahia"],
+  IOS: ["Itacaré", "Península de Maraú", "Barra Grande", "Comandatuba"],
+  LEC: ["Chapada Diamantina", "Lençóis", "Vale do Capão"],
+  FOR: ["Cumbuco", "Beach Park", "Aquiraz", "Canoa Quebrada", "Ceará"],
+  JJD: ["Jericoacoara", "Jeri", "Preá", "Ceará"],
+  NAT: ["Pipa", "Praia da Pipa", "São Miguel do Gostoso", "Genipabu", "Rio Grande do Norte"],
+  JPA: ["Paraíba", "Tambaba", "Conde"],
+  SLZ: ["Lençóis Maranhenses", "Barreirinhas", "Atins", "Maranhão"],
+  PHB: ["Delta do Parnaíba", "Barra Grande PI", "Rota das Emoções"],
+  PMW: ["Jalapão", "Tocantins"],
+  BSB: ["Chapada dos Veadeiros", "Alto Paraíso", "Pirenópolis", "Distrito Federal"],
+  GYN: ["Caldas Novas", "Pirenópolis", "Goiás"],
+  CLV: ["Caldas Novas", "Rio Quente", "Hot Park"],
+  BYO: ["Bonito", "Pantanal", "Mato Grosso do Sul"],
+  CGR: ["Bonito", "Pantanal"],
+  CGB: ["Chapada dos Guimarães", "Pantanal Norte", "Nobres"],
+  IGU: ["Cataratas do Iguaçu", "Foz", "Paraguai", "Ciudad del Este", "Puerto Iguazú"],
+  FEN: ["Noronha", "Fernando de Noronha"],
+  STM: ["Alter do Chão", "Caribe Amazônico", "Pará"],
+  MAO: ["Amazônia", "Floresta Amazônica", "Amazonas"],
+  MCO: ["Disney", "Walt Disney World", "Universal", "Magic Kingdom", "Kissimmee", "Flórida"],
+  MIA: ["Miami Beach", "Fort Lauderdale", "Key West", "Flórida", "EUA"],
+  NYC: ["New York", "Manhattan", "Times Square", "Brooklyn", "EUA"],
+  JFK: ["New York", "Manhattan", "Times Square"],
+  LIS: ["Portugal", "Europa", "Rock in Rio Lisboa", "Sintra", "Cascais"],
+  OPO: ["Portugal", "Douro", "Europa"],
+  FAO: ["Algarve", "Sul de Portugal"],
+  MAD: ["Espanha", "Europa", "Santiago Bernabéu"],
+  BCN: ["Espanha", "Catalunha", "Europa"],
+  PAR: ["Torre Eiffel", "Disneyland Paris", "França", "Europa"],
+  CDG: ["Torre Eiffel", "França", "Europa"],
+  LON: ["Inglaterra", "Reino Unido", "Europa", "Wembley"],
+  LHR: ["Inglaterra", "Reino Unido", "Europa"],
+  ROM: ["Vaticano", "Coliseu", "Itália", "Europa"],
+  FLR: ["Toscana", "Itália"],
+  CUN: ["Riviera Maya", "Playa del Carmen", "Tulum", "Caribe", "México"],
+  PUJ: ["Caribe", "República Dominicana"],
+  AUA: ["Caribe", "Aruba"],
+  CUR: ["Caribe", "Curaçao"],
+  ADZ: ["San Andrés", "Caribe Colombiano"],
+  BRC: ["Patagônia", "Neve", "Esqui", "Argentina"],
+  USH: ["Patagônia", "Fim do Mundo", "Tierra del Fuego"],
+  SCL: ["Valle Nevado", "Neve", "Andes", "Chile", "Atacama"],
+  CJC: ["Deserto do Atacama", "San Pedro de Atacama"],
+  CUZ: ["Machu Picchu", "Vale Sagrado", "Peru"],
+  MVD: ["Punta del Este", "Colonia del Sacramento", "Uruguai"],
+  PDP: ["Punta del Este", "Uruguai"],
+  DXB: ["Emirados", "Oriente Médio", "Burj Khalifa"],
+  MLE: ["Maldivas", "Ilhas Maldivas"],
+  TYO: ["Tokyo", "Japão", "Ásia"],
+};
+
+export function normalizeAirportText(value?: string | null): string {
   return String(value || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -1972,38 +2264,53 @@ function normalizeText(value?: string | null): string {
     .toLowerCase();
 }
 
+export function getAirportAliases(iata?: string | null): string[] {
+  const code = String(iata || "").trim().toUpperCase();
+  return code ? AIRPORT_TOURIST_ALIASES[code] || [] : [];
+}
+
 export function findAirportByIata(iata?: string | null): Airport | null {
   const code = String(iata || "").trim().toUpperCase();
   if (!code) return null;
-  return AIRPORTS.find((a) => a.iata === code) || null;
+  const individual = AIRPORTS.find((a) => a.iata === code);
+  if (individual) return individual;
+  return METRO_CITY_GROUPS.find((m) => m.iata === code) || null;
 }
 
 /**
- * Retorna a chave canônica da cidade/região metropolitana de um aeroporto.
- * Ex.: GRU, CGH e VCP retornam "metro:SAO"; GIG e SDU retornam "metro:RIO".
+ * Retorna a chave canônica da cidade/região metropolitana de um aeroporto ou código de cidade.
+ * Ex.: SAO, GRU, CGH e VCP retornam "metro:SAO"; RIO, GIG e SDU retornam "metro:RIO".
  */
 export function getAirportCityKey(iataOrAirport?: string | Airport | null): string {
   if (!iataOrAirport) return "";
-  const airport =
-    typeof iataOrAirport === "string"
-      ? findAirportByIata(iataOrAirport)
-      : iataOrAirport;
-  if (!airport) {
-    const raw =
-      typeof iataOrAirport === "string"
-        ? iataOrAirport.trim().toUpperCase()
-        : "";
-    return raw ? `iata:${raw}` : "";
+  if (typeof iataOrAirport === "string") {
+    const raw = iataOrAirport.trim().toUpperCase();
+    if (!raw) return "";
+    const metro = METRO_CITY_GROUPS.find(
+      (m) => m.iata === raw || (m.memberIatas && m.memberIatas.includes(raw))
+    );
+    if (metro) return `metro:${metro.cityGroup || metro.iata}`;
+    const airport = AIRPORTS.find((a) => a.iata === raw);
+    if (!airport) return `iata:${raw}`;
+    if (airport.cityGroup) return `metro:${airport.cityGroup.toUpperCase()}`;
+    return `city:${normalizeAirportText(airport.city)}|${normalizeAirportText(airport.country)}`;
   }
+  const airport = iataOrAirport;
   if (airport.cityGroup) {
     return `metro:${airport.cityGroup.toUpperCase()}`;
   }
-  return `city:${normalizeText(airport.city)}|${normalizeText(airport.country)}`;
+  const metro = METRO_CITY_GROUPS.find(
+    (m) => m.iata === airport.iata || (m.memberIatas && m.memberIatas.includes(airport.iata))
+  );
+  if (metro) {
+    return `metro:${metro.cityGroup || metro.iata}`;
+  }
+  return `city:${normalizeAirportText(airport.city)}|${normalizeAirportText(airport.country)}`;
 }
 
 /**
- * Verifica se dois aeroportos pertencem à mesma cidade (mesmo sendo aeroportos diferentes,
- * ex.: GRU e CGH em São Paulo, GIG e SDU no Rio, EZE e AEP em Buenos Aires, JFK e EWR em NY).
+ * Verifica se dois aeroportos (ou códigos de cidade como SAO/RIO) pertencem à mesma cidade
+ * (ex.: SAO e GRU, GRU e CGH, RIO e SDU, GIG e SDU, EZE e AEP, NYC e EWR).
  */
 export function isSameCityAirports(
   iataA?: string | null,
@@ -2019,52 +2326,136 @@ export function isSameCityAirports(
 }
 
 /**
- * Busca aeroportos sem diferenciar acentos/maiúsculas, priorizando correspondência exata de IATA
- * e excluindo automaticamente todos os aeroportos da mesma cidade do campo oposto.
+ * Busca aeroportos e grupos metropolitanos ("Todos os aeroportos") sem diferenciar acentos/maiúsculas,
+ * aceitando código IATA, nome da cidade, nome do aeroporto, estado, país e destinos turísticos
+ * (ex.: "Gramado", "Disney", "Beto Carrero", "Búzios"), excluindo automaticamente a mesma cidade
+ * do campo oposto e agrupando em árvore (Cidade -> Aeroportos da cidade).
  */
 export function searchAirports(
   query: string,
   options?: {
     excludeSameCityAsIata?: string | null;
     limit?: number;
+    includeMetroGroups?: boolean;
   }
 ): Airport[] {
   const excludeIata = options?.excludeSameCityAsIata || "";
   const limit = options?.limit ?? 40;
-  const pool = excludeIata
+  const includeMetroGroups = options?.includeMetroGroups !== false;
+
+  const baseAirports = excludeIata
     ? AIRPORTS.filter((a) => !isSameCityAirports(a.iata, excludeIata))
     : AIRPORTS;
 
-  const q = normalizeText(query);
+  const baseMetros = includeMetroGroups
+    ? excludeIata
+      ? METRO_CITY_GROUPS.filter((m) => !isSameCityAirports(m.iata, excludeIata))
+      : METRO_CITY_GROUPS
+    : [];
+
+  const q = normalizeAirportText(query);
   if (!q) {
-    return pool.slice(0, limit);
+    // Sem digitação: destaca primeiro os grandes centros (SAO, RIO, BSB, CNF, POA, FLN, REC, SSA, FOR, LIS, MIA...)
+    const ordered: Airport[] = [];
+    const seen = new Set<string>();
+    const featuredMetros = ["SAO", "RIO", "BHZ"];
+    for (const code of featuredMetros) {
+      const m = baseMetros.find((x) => x.iata === code);
+      if (m) {
+        ordered.push(m);
+        seen.add(`M:${m.iata}`);
+        for (const member of m.memberIatas || []) {
+          const ap = baseAirports.find((x) => x.iata === member);
+          if (ap && !seen.has(`A:${ap.iata}`)) {
+            ordered.push(ap);
+            seen.add(`A:${ap.iata}`);
+          }
+        }
+      }
+    }
+    for (const ap of baseAirports) {
+      if (!seen.has(`A:${ap.iata}`)) {
+        ordered.push(ap);
+        seen.add(`A:${ap.iata}`);
+      }
+      if (ordered.length >= limit) break;
+    }
+    return ordered.slice(0, limit);
   }
 
   const scored: Array<{ airport: Airport; score: number }> = [];
-  for (const a of pool) {
+  const allCandidates = [...baseMetros, ...baseAirports];
+
+  for (const a of allCandidates) {
     const iataNorm = a.iata.toLowerCase();
-    const cityNorm = normalizeText(a.city);
-    const nameNorm = normalizeText(a.name);
-    const stateNorm = normalizeText(a.stateOrCountry);
-    const countryNorm = normalizeText(a.country);
-    const groupNorm = normalizeText(a.cityGroup || "");
+    const cityNorm = normalizeAirportText(a.city);
+    const nameNorm = normalizeAirportText(a.name);
+    const stateNorm = normalizeAirportText(a.stateOrCountry);
+    const countryNorm = normalizeAirportText(a.country);
+    const groupNorm = normalizeAirportText(a.cityGroup || "");
+    const aliases = getAirportAliases(a.iata);
 
     let score = 0;
-    if (iataNorm === q) score = 100;
-    else if (iataNorm.startsWith(q)) score = 90;
-    else if (cityNorm.startsWith(q)) score = 80;
-    else if (cityNorm.includes(q)) score = 65;
-    else if (groupNorm && groupNorm === q) score = 60;
-    else if (nameNorm.includes(q)) score = 45;
-    else if (stateNorm.includes(q) || countryNorm.includes(q)) score = 30;
+    let matchedAlias: string | undefined;
+
+    if (iataNorm === q) score = a.isMetroGroup ? 105 : 100;
+    else if (iataNorm.startsWith(q)) score = a.isMetroGroup ? 94 : 90;
+    else if (cityNorm === q) score = a.isMetroGroup ? 98 : 88;
+    else if (cityNorm.startsWith(q)) score = a.isMetroGroup ? 86 : 80;
+    else if (cityNorm.includes(q)) score = a.isMetroGroup ? 70 : 65;
+    else if (groupNorm && groupNorm === q) score = a.isMetroGroup ? 95 : 62;
+    else {
+      const aliasHit = aliases.find((al) => {
+        const alNorm = normalizeAirportText(al);
+        return alNorm === q || alNorm.startsWith(q);
+      });
+      if (aliasHit) {
+        score = normalizeAirportText(aliasHit) === q ? 82 : 74;
+        matchedAlias = aliasHit;
+      } else if (nameNorm.includes(q)) {
+        score = 52;
+      } else if (stateNorm.includes(q) || countryNorm.includes(q)) {
+        score = a.isMetroGroup ? 36 : 32;
+      }
+    }
 
     if (score > 0) {
-      scored.push({ airport: a, score });
+      scored.push({
+        airport: matchedAlias ? { ...a, matchedAlias } : a,
+        score,
+      });
     }
   }
 
-  return scored
-    .sort((x, y) => y.score - x.score)
-    .slice(0, limit)
-    .map((s) => s.airport);
+  scored.sort((x, y) => y.score - x.score);
+
+  // Organização em árvore: quando um grupo metropolitano entra no resultado, garante seus aeroportos logo abaixo dele
+  const finalList: Airport[] = [];
+  const addedKeys = new Set<string>();
+  const pushUnique = (item: Airport) => {
+    const key = `${item.isMetroGroup ? "M" : "A"}:${item.iata}`;
+    if (addedKeys.has(key)) return;
+    addedKeys.add(key);
+    finalList.push(item);
+  };
+
+  for (const entry of scored) {
+    if (finalList.length >= limit) break;
+    pushUnique(entry.airport);
+    if (entry.airport.isMetroGroup && entry.airport.memberIatas?.length) {
+      for (const memberCode of entry.airport.memberIatas) {
+        if (finalList.length >= limit) break;
+        const memberAp = baseAirports.find((x) => x.iata === memberCode);
+        if (memberAp) {
+          pushUnique(
+            entry.airport.matchedAlias
+              ? { ...memberAp, matchedAlias: entry.airport.matchedAlias }
+              : memberAp
+          );
+        }
+      }
+    }
+  }
+
+  return finalList.slice(0, limit);
 }

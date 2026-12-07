@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { AIRPORTS, type Airport } from "@/data/airports";
+import { findAirportByIata, type Airport } from "@/data/airports";
 import {
   type AirlineKey,
   type PricingRuleConfig,
@@ -232,8 +232,7 @@ function buildAuthHeaders(apiKey: string, apiSecret: string): Record<string, str
 }
 
 function findAirportInfo(iata: string): Airport | undefined {
-  const clean = (iata || "").trim().toUpperCase();
-  return AIRPORTS.find((a) => a.iata === clean);
+  return findAirportByIata(iata) || undefined;
 }
 
 /**

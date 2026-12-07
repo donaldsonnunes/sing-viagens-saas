@@ -1,4 +1,4 @@
-import { AIRPORTS, type Airport } from "@/data/airports";
+import { AIRPORTS, findAirportByIata, type Airport } from "@/data/airports";
 import type { PricingRuleConfig, AirlineKey } from "@/lib/db";
 
 export interface FlightSearchParams {
@@ -125,7 +125,7 @@ export function filterOffersBySeatAvailability(
 
 function findAirportOrDefault(iata: string, fallbackIata: string): Airport {
   const clean = (iata || "").trim().toUpperCase();
-  const matched = AIRPORTS.find((a) => a.iata === clean);
+  const matched = findAirportByIata(clean);
   if (matched) return matched;
   if (/^[A-Z]{3}$/.test(clean)) {
     return {
@@ -138,7 +138,7 @@ function findAirportOrDefault(iata: string, fallbackIata: string): Airport {
     };
   }
   return (
-    AIRPORTS.find((a) => a.iata === fallbackIata) ||
+    findAirportByIata(fallbackIata) ||
     AIRPORTS[0]
   );
 }

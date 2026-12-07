@@ -4,6 +4,20 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.4.0] — 2026-12-07
+### Adicionado (Autocomplete Padrão Grandes Cias Aéreas — 5.515 Aeroportos Mundiais, "Todos os Aeroportos" e Destinos Turísticos)
+- **Base Mundial Offline de Aeroportos Comerciais (`src/data/worldAirportsCompact.json`, `src/lib/worldAirportsSearch.ts`, `src/app/api/airports/search/route.ts`)**:
+  - Catálogo completo com **5.515 aeroportos comerciais IATA do mundo inteiro** (sendo **345 aeroportos somente no Brasil**), servido via endpoint interno `GET /api/airports/search` em memória (< 5ms, custo zero de API e sem pesar o bundle do navegador).
+- **Agrupamento Metropolitano "Todos os Aeroportos" & Destinos Turísticos (`src/data/airports.ts`)**:
+  - Inclusão de **19 grupos metropolitanos** (`SAO`, `RIO`, `BHZ`, `BUE`, `NYC`, `LON`, `PAR`, `ROM`, `MIL`, `TYO`, `WAS`, `CHI`, `IST`, `YTO`, `SEL`, `OSA`, `HOU`, `DFW`, `MEX`) exibidos em **árvore** (ex.: **`SAO` — São Paulo — Todos os aeroportos** com `GRU`, `CGH` e `VCP` indentados abaixo), respeitando integralmente o bloqueio de mesma cidade (`SAO` bloqueia `GRU`/`CGH`/`VCP`; `RIO` bloqueia `GIG`/`SDU`).
+  - Busca por **destinos turísticos e apelidos** (`Gramado`, `Canela`, `Beto Carrero`, `Balneário Camboriú`, `Disney`, `Búzios`, `Jericoacoara`, `Porto de Galinhas`, `Maragogi`, `Chapada Diamantina`, `Bonito`, `Jalapão`, `Lençóis Maranhenses`, `Trancoso`, `Noronha`, `Rock in Rio`, `The Town`, etc.) com badge visual do destino correspondente.
+- **Componente Reutilizável `AirportCombobox` (`src/components/AirportCombobox.tsx`)**:
+  - Digitação direta no próprio campo (estilo Google Flights / LATAM / Decolar) com resultados instantâneos + enriquecimento assíncrono na base mundial, navegação por teclado (`↑`/`↓`/`Enter`/`Esc`), árvore visual e suporte a código IATA livre.
+  - Integrado em todas as telas: Busca Principal (`FlightSearchExperience.tsx`), Radar de Preços (`PriceRadarExperience.tsx`), Cotação via Atendente (`/admin/cotacoes`) e Alertas de Shows (`PortalShowsAndAlertSection.tsx`).
+  - Cobertura ampliada para **29 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [4.3.1] — 2026-12-07
 ### Melhorado (Base Global de Aeroportos + Bloqueio Automático de Origem/Destino na Mesma Cidade)
 - **Catálogo Completo de Aeroportos (`src/data/airports.ts`)**:

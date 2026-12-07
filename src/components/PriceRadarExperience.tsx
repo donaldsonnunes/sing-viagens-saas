@@ -2,12 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  AIRPORTS,
-  findAirportByIata,
-  isSameCityAirports,
-  searchAirports,
-} from "@/data/airports";
+import { isSameCityAirports } from "@/data/airports";
+import { AirportCombobox } from "@/components/AirportCombobox";
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -127,10 +123,6 @@ export function PriceRadarExperience({
   const [cabinClass, setCabinClass] = useState<"ECONOMY" | "BUSINESS">("ECONOMY");
   const [lookbackDays, setLookbackDays] = useState<7 | 14 | 30>(30);
   const [selectedMonth, setSelectedMonth] = useState<string>("");
-  const [originQuery, setOriginQuery] = useState("");
-  const [destQuery, setDestQuery] = useState("");
-  const [showOriginDropdown, setShowOriginDropdown] = useState(false);
-  const [showDestDropdown, setShowDestDropdown] = useState(false);
 
   const [history, setHistory] = useState<RadarHistoryResponse | null>(null);
   const [isLiveData, setIsLiveData] = useState(false);
@@ -216,41 +208,6 @@ export function PriceRadarExperience({
     fetchRadar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const originAirport = useMemo(() => findAirportByIata(origin), [origin]);
-  const destAirport = useMemo(() => findAirportByIata(destination), [destination]);
-
-  const filteredOrigins = useMemo(
-    () =>
-      searchAirports(originQuery, {
-        excludeSameCityAsIata: destination || undefined,
-        limit: 40,
-      }),
-    [originQuery, destination]
-  );
-
-  const filteredDests = useMemo(
-    () =>
-      searchAirports(destQuery, {
-        excludeSameCityAsIata: origin || undefined,
-        limit: 40,
-      }),
-    [destQuery, origin]
-  );
-
-  const customOriginCandidate = useMemo(() => {
-    const code = originQuery.trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(code) || findAirportByIata(code)) return "";
-    if (destination && isSameCityAirports(code, destination)) return "";
-    return code;
-  }, [originQuery, destination]);
-
-  const customDestCandidate = useMemo(() => {
-    const code = destQuery.trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(code) || findAirportByIata(code)) return "";
-    if (origin && isSameCityAirports(code, origin)) return "";
-    return code;
-  }, [destQuery, origin]);
 
   const top5CheapestDates = useMemo(() => {
     if (!history?.cheapestByDate) return [];
@@ -391,85 +348,20 @@ export function PriceRadarExperience({
 
         <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr_auto] gap-3 items-center">
           {/* Origem */}
-          <div className="relative">
-            <div
-              onClick={() => {
-                setShowOriginDropdown(!showOriginDropdown);
-                setShowDestDropdown(false);
-              }}
-              className="cursor-pointer rounded-2xl bg-[#F5F5F7] border border-zinc-200/80 hover:border-[#BD9472] px-4 py-3 transition"
-            >
-              <div className="text-[11px] font-medium text-zinc-400">Origem</div>
-              <div className="flex items-center justify-between mt-1">
-                <span className="font-display text-sm sm:text-base font-bold text-[#09090B] truncate">
-                  {originAirport ? originAirport.city : origin}
-                </span>
-                <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-[#172C3B] text-[#E8E2D9]">
-                  {origin}
-                </span>
-              </div>
-            </div>
-            {showOriginDropdown && (
-              <div className="absolute left-0 right-0 top-full mt-2 z-30 bg-white border border-zinc-200 rounded-2xl shadow-2xl p-3 max-h-72 overflow-y-auto">
-                <input
-                  type="text"
-                  value={originQuery}
-                  onChange={(e) => setOriginQuery(e.target.value)}
-                  placeholder="Digite cidade, estado, país ou IATA..."
-                  autoFocus
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs mb-2"
-                />
-                {filteredOrigins.map((a) => (
-                  <button
-                    key={a.iata}
-                    type="button"
-                    onClick={() => {
-                      setOrigin(a.iata);
-                      if (destination && isSameCityAirports(a.iata, destination)) {
-                        setDestination("");
-                      }
-                      setShowOriginDropdown(false);
-                      setOriginQuery("");
-                      setSelectedMonth("");
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-zinc-100 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[#09090B] truncate">
-                        {a.city} — {a.stateOrCountry}
-                      </div>
-                      <div className="text-[10px] text-zinc-500 truncate">{a.name}</div>
-                    </div>
-                    <span className="font-mono font-bold text-[#172C3B] shrink-0">{a.iata}</span>
-                  </button>
-                ))}
-                {customOriginCandidate && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOrigin(customOriginCandidate);
-                      setShowOriginDropdown(false);
-                      setOriginQuery("");
-                      setSelectedMonth("");
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#BD9472]/50 hover:bg-[#BD9472]/15 flex items-center justify-between text-xs mt-1"
-                  >
-                    <span className="font-semibold text-[#172C3B]">
-                      Usar IATA personalizado &quot;{customOriginCandidate}&quot;
-                    </span>
-                    <span className="font-mono font-bold text-[#172C3B]">
-                      {customOriginCandidate}
-                    </span>
-                  </button>
-                )}
-                {filteredOrigins.length === 0 && !customOriginCandidate && (
-                  <div className="px-3 py-2.5 text-[11px] text-zinc-500 text-center">
-                    Nenhum aeroporto disponível (mesma cidade do destino é bloqueada).
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          <AirportCombobox
+            label="Origem"
+            placeholder="Cidade, aeroporto ou código IATA..."
+            value={origin}
+            onChange={(iata) => {
+              setOrigin(iata);
+              if (destination && isSameCityAirports(iata, destination)) {
+                setDestination("");
+              }
+              setSelectedMonth("");
+            }}
+            excludeSameCityAs={destination}
+            variant="radar"
+          />
 
           <button
             type="button"
@@ -487,85 +379,20 @@ export function PriceRadarExperience({
           </button>
 
           {/* Destino */}
-          <div className="relative">
-            <div
-              onClick={() => {
-                setShowDestDropdown(!showDestDropdown);
-                setShowOriginDropdown(false);
-              }}
-              className="cursor-pointer rounded-2xl bg-[#F5F5F7] border border-zinc-200/80 hover:border-[#BD9472] px-4 py-3 transition"
-            >
-              <div className="text-[11px] font-medium text-zinc-400">Destino</div>
-              <div className="flex items-center justify-between mt-1">
-                <span className="font-display text-sm sm:text-base font-bold text-[#09090B] truncate">
-                  {destAirport ? destAirport.city : destination}
-                </span>
-                <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-[#172C3B] text-[#E8E2D9]">
-                  {destination}
-                </span>
-              </div>
-            </div>
-            {showDestDropdown && (
-              <div className="absolute left-0 right-0 top-full mt-2 z-30 bg-white border border-zinc-200 rounded-2xl shadow-2xl p-3 max-h-72 overflow-y-auto">
-                <input
-                  type="text"
-                  value={destQuery}
-                  onChange={(e) => setDestQuery(e.target.value)}
-                  placeholder="Digite cidade, estado, país ou IATA..."
-                  autoFocus
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs mb-2"
-                />
-                {filteredDests.map((a) => (
-                  <button
-                    key={a.iata}
-                    type="button"
-                    onClick={() => {
-                      setDestination(a.iata);
-                      if (origin && isSameCityAirports(origin, a.iata)) {
-                        setOrigin("");
-                      }
-                      setShowDestDropdown(false);
-                      setDestQuery("");
-                      setSelectedMonth("");
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-zinc-100 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[#09090B] truncate">
-                        {a.city} — {a.stateOrCountry}
-                      </div>
-                      <div className="text-[10px] text-zinc-500 truncate">{a.name}</div>
-                    </div>
-                    <span className="font-mono font-bold text-[#172C3B] shrink-0">{a.iata}</span>
-                  </button>
-                ))}
-                {customDestCandidate && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDestination(customDestCandidate);
-                      setShowDestDropdown(false);
-                      setDestQuery("");
-                      setSelectedMonth("");
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#BD9472]/50 hover:bg-[#BD9472]/15 flex items-center justify-between text-xs mt-1"
-                  >
-                    <span className="font-semibold text-[#172C3B]">
-                      Usar IATA personalizado &quot;{customDestCandidate}&quot;
-                    </span>
-                    <span className="font-mono font-bold text-[#172C3B]">
-                      {customDestCandidate}
-                    </span>
-                  </button>
-                )}
-                {filteredDests.length === 0 && !customDestCandidate && (
-                  <div className="px-3 py-2.5 text-[11px] text-zinc-500 text-center">
-                    Nenhum aeroporto disponível (mesma cidade da origem é bloqueada).
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          <AirportCombobox
+            label="Destino"
+            placeholder="Cidade, destino (Gramado, Disney) ou IATA..."
+            value={destination}
+            onChange={(iata) => {
+              setDestination(iata);
+              if (origin && isSameCityAirports(origin, iata)) {
+                setOrigin("");
+              }
+              setSelectedMonth("");
+            }}
+            excludeSameCityAs={origin}
+            variant="radar"
+          />
 
           <button
             type="button"

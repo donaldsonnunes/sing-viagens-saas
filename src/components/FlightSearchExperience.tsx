@@ -2,12 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import {
-  AIRPORTS,
-  findAirportByIata,
-  isSameCityAirports,
-  searchAirports,
-} from "@/data/airports";
+import { findAirportByIata, isSameCityAirports } from "@/data/airports";
+import { AirportCombobox } from "@/components/AirportCombobox";
 import { FlightOfferResult } from "@/lib/flightEngine";
 import {
   Plane,
@@ -60,10 +56,6 @@ export function FlightSearchExperience({
 
   const [originIata, setOriginIata] = useState(initialOrigin);
   const [destinationIata, setDestinationIata] = useState(initialDestination);
-  const [originQuery, setOriginQuery] = useState("");
-  const [destinationQuery, setDestinationQuery] = useState("");
-  const [showOriginDropdown, setShowOriginDropdown] = useState(false);
-  const [showDestinationDropdown, setShowDestinationDropdown] = useState(false);
 
   const [departureDate, setDepartureDate] = useState(initialDepartureDate);
   const [returnDate, setReturnDate] = useState(initialReturnDate);
@@ -134,68 +126,10 @@ export function FlightSearchExperience({
     return () => window.removeEventListener("sing-auth-change", syncRole);
   }, []);
 
-  const selectedOriginAirport = useMemo(
-    () => (originIata ? findAirportByIata(originIata) : null),
-    [originIata]
-  );
   const selectedDestinationAirport = useMemo(
     () => (destinationIata ? findAirportByIata(destinationIata) : null),
     [destinationIata]
   );
-
-  const filteredOriginAirports = useMemo(
-    () =>
-      searchAirports(originQuery, {
-        excludeSameCityAsIata: destinationIata || undefined,
-        limit: 60,
-      }),
-    [originQuery, destinationIata]
-  );
-
-  const filteredDestinationAirports = useMemo(
-    () =>
-      searchAirports(destinationQuery, {
-        excludeSameCityAsIata: originIata || undefined,
-        limit: 60,
-      }),
-    [destinationQuery, originIata]
-  );
-
-  const originBlockedSameCity = useMemo(() => {
-    const q = originQuery.trim();
-    if (!q || !destinationIata || filteredOriginAirports.length > 0) return false;
-    const unfiltered = searchAirports(q, { limit: 10 });
-    return (
-      unfiltered.length > 0 &&
-      unfiltered.every((a) => isSameCityAirports(a.iata, destinationIata))
-    );
-  }, [originQuery, destinationIata, filteredOriginAirports.length]);
-
-  const destinationBlockedSameCity = useMemo(() => {
-    const q = destinationQuery.trim();
-    if (!q || !originIata || filteredDestinationAirports.length > 0) return false;
-    const unfiltered = searchAirports(q, { limit: 10 });
-    return (
-      unfiltered.length > 0 &&
-      unfiltered.every((a) => isSameCityAirports(a.iata, originIata))
-    );
-  }, [destinationQuery, originIata, filteredDestinationAirports.length]);
-
-  const customOriginIataCandidate = useMemo(() => {
-    const code = originQuery.trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(code)) return "";
-    if (findAirportByIata(code)) return "";
-    if (destinationIata && isSameCityAirports(code, destinationIata)) return "";
-    return code;
-  }, [originQuery, destinationIata]);
-
-  const customDestinationIataCandidate = useMemo(() => {
-    const code = destinationQuery.trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(code)) return "";
-    if (findAirportByIata(code)) return "";
-    if (originIata && isSameCityAirports(code, originIata)) return "";
-    return code;
-  }, [destinationQuery, originIata]);
 
   const handleSelectOrigin = (iata: string) => {
     const code = iata.trim().toUpperCase();
@@ -204,8 +138,6 @@ export function FlightSearchExperience({
       setDestinationIata("");
     }
     setSearchError("");
-    setShowOriginDropdown(false);
-    setOriginQuery("");
   };
 
   const handleSelectDestination = (iata: string) => {
@@ -215,8 +147,6 @@ export function FlightSearchExperience({
       setOriginIata("");
     }
     setSearchError("");
-    setShowDestinationDropdown(false);
-    setDestinationQuery("");
   };
 
   const executeFlightSearch = async (
@@ -718,106 +648,17 @@ export function FlightSearchExperience({
 
         {/* Campos Principais */}
         <div className="pt-5 space-y-5">
-          <div className="grid grid-cols-1 lg:grid-cols-[1.1fr_auto_1.1fr_2fr_0.9fr] gap-2.5 items-center">
+          <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_auto_1.15fr_1.9fr_0.9fr] gap-2.5 items-center">
             {/* Origem */}
-            <div className="relative min-w-0">
-              <div
-                onClick={() => {
-                  setShowOriginDropdown(true);
-                  setShowDestinationDropdown(false);
-                }}
-                className="cursor-pointer rounded-2xl bg-[#F5F5F7]/90 border border-black/[0.06] hover:border-[#BD9472]/70 hover:bg-white px-4 py-3 transition-all duration-200"
-              >
-                <div className="text-[11px] font-medium text-zinc-400">
-                  De onde você vai sair?
-                </div>
-                <div className="flex items-center justify-between mt-1">
-                  <span
-                    className={`font-display text-sm sm:text-base font-bold truncate ${
-                      originIata ? "text-[#09090B]" : "text-zinc-400 font-medium"
-                    }`}
-                  >
-                    {selectedOriginAirport
-                      ? selectedOriginAirport.city
-                      : originIata
-                      ? `Aeroporto ${originIata}`
-                      : "Selecione a origem"}
-                  </span>
-                  {originIata && (
-                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-[#172C3B] text-[#E8E2D9]">
-                      {originIata}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {showOriginDropdown && (
-                <div className="absolute left-0 right-0 top-full mt-2 z-40 bg-white border border-zinc-200 rounded-2xl shadow-2xl p-3 max-h-80 overflow-y-auto animate-fade-up">
-                  <input
-                    type="text"
-                    value={originQuery}
-                    onChange={(e) => setOriginQuery(e.target.value)}
-                    placeholder="Digite cidade, estado, país ou código IATA..."
-                    autoFocus
-                    className="w-full px-3 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-[#09090B] mb-2 focus:outline-none focus:border-[#BD9472]"
-                  />
-                  <div className="text-[10px] text-zinc-400 px-1 mb-1.5 flex items-center justify-between">
-                    <span>{AIRPORTS.length} aeroportos disponíveis</span>
-                    {destinationIata && (
-                      <span className="text-amber-700 font-semibold">
-                        Mesma cidade do destino oculta
-                      </span>
-                    )}
-                  </div>
-                  <div className="space-y-1">
-                    {filteredOriginAirports.map((airport) => (
-                      <button
-                        key={airport.iata}
-                        type="button"
-                        onClick={() => handleSelectOrigin(airport.iata)}
-                        className="w-full text-left px-3 py-2 rounded-xl hover:bg-zinc-100 transition flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#09090B] truncate">
-                            {airport.city} — {airport.stateOrCountry}
-                          </div>
-                          <div className="text-[11px] text-zinc-500 truncate">{airport.name}</div>
-                        </div>
-                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#09090B] text-white shrink-0">
-                          {airport.iata}
-                        </span>
-                      </button>
-                    ))}
-                    {customOriginIataCandidate && (
-                      <button
-                        type="button"
-                        onClick={() => handleSelectOrigin(customOriginIataCandidate)}
-                        className="w-full text-left px-3 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#BD9472]/50 hover:bg-[#BD9472]/15 transition flex items-center justify-between gap-2"
-                      >
-                        <div>
-                          <div className="text-xs font-bold text-[#172C3B]">
-                            Usar código IATA &quot;{customOriginIataCandidate}&quot;
-                          </div>
-                          <div className="text-[11px] text-zinc-500">
-                            Pesquisar aeroporto personalizado por código de 3 letras
-                          </div>
-                        </div>
-                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#172C3B] text-white">
-                          {customOriginIataCandidate}
-                        </span>
-                      </button>
-                    )}
-                    {filteredOriginAirports.length === 0 && !customOriginIataCandidate && (
-                      <div className="px-3 py-3 rounded-xl bg-zinc-50 text-xs text-zinc-600 text-center">
-                        {originBlockedSameCity
-                          ? "A cidade digitada é a mesma do destino selecionado. Escolha uma origem em outra cidade."
-                          : "Nenhum aeroporto encontrado. Digite o nome da cidade ou o código IATA de 3 letras (ex.: GRU, JDO, LIS)."}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+            <AirportCombobox
+              label="De onde você vai sair?"
+              placeholder="Cidade, aeroporto ou código IATA..."
+              value={originIata}
+              onChange={(iata) => handleSelectOrigin(iata)}
+              excludeSameCityAs={destinationIata}
+              variant="hero"
+              sameCityBlockHint="A cidade digitada é a mesma do destino selecionado (mesmo em outro aeroporto). Escolha uma origem em outra cidade."
+            />
 
             {/* Inverter */}
             <div className="flex justify-center">
@@ -832,104 +673,15 @@ export function FlightSearchExperience({
             </div>
 
             {/* Destino */}
-            <div className="relative min-w-0">
-              <div
-                onClick={() => {
-                  setShowDestinationDropdown(true);
-                  setShowOriginDropdown(false);
-                }}
-                className="cursor-pointer rounded-2xl bg-[#F5F5F7]/90 border border-black/[0.06] hover:border-[#BD9472]/70 hover:bg-white px-4 py-3 transition-all duration-200"
-              >
-                <div className="text-[11px] font-medium text-zinc-400">
-                  Para onde você vai?
-                </div>
-                <div className="flex items-center justify-between mt-1">
-                  <span
-                    className={`font-display text-sm sm:text-base font-bold truncate ${
-                      destinationIata ? "text-[#09090B]" : "text-zinc-400 font-medium"
-                    }`}
-                  >
-                    {selectedDestinationAirport
-                      ? selectedDestinationAirport.city
-                      : destinationIata
-                      ? `Aeroporto ${destinationIata}`
-                      : "Selecione o destino"}
-                  </span>
-                  {destinationIata && (
-                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-[#172C3B] text-[#E8E2D9]">
-                      {destinationIata}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {showDestinationDropdown && (
-                <div className="absolute left-0 right-0 top-full mt-2 z-40 bg-white border border-zinc-200 rounded-2xl shadow-2xl p-3 max-h-80 overflow-y-auto animate-fade-up">
-                  <input
-                    type="text"
-                    value={destinationQuery}
-                    onChange={(e) => setDestinationQuery(e.target.value)}
-                    placeholder="Digite cidade, estado, país ou código IATA..."
-                    autoFocus
-                    className="w-full px-3 py-2 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-[#09090B] mb-2 focus:outline-none focus:border-[#BD9472]"
-                  />
-                  <div className="text-[10px] text-zinc-400 px-1 mb-1.5 flex items-center justify-between">
-                    <span>{AIRPORTS.length} aeroportos disponíveis</span>
-                    {originIata && (
-                      <span className="text-amber-700 font-semibold">
-                        Mesma cidade da origem oculta
-                      </span>
-                    )}
-                  </div>
-                  <div className="space-y-1">
-                    {filteredDestinationAirports.map((airport) => (
-                      <button
-                        key={airport.iata}
-                        type="button"
-                        onClick={() => handleSelectDestination(airport.iata)}
-                        className="w-full text-left px-3 py-2 rounded-xl hover:bg-zinc-100 transition flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#09090B] truncate">
-                            {airport.city} — {airport.stateOrCountry}
-                          </div>
-                          <div className="text-[11px] text-zinc-500 truncate">{airport.name}</div>
-                        </div>
-                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#09090B] text-white shrink-0">
-                          {airport.iata}
-                        </span>
-                      </button>
-                    ))}
-                    {customDestinationIataCandidate && (
-                      <button
-                        type="button"
-                        onClick={() => handleSelectDestination(customDestinationIataCandidate)}
-                        className="w-full text-left px-3 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#BD9472]/50 hover:bg-[#BD9472]/15 transition flex items-center justify-between gap-2"
-                      >
-                        <div>
-                          <div className="text-xs font-bold text-[#172C3B]">
-                            Usar código IATA &quot;{customDestinationIataCandidate}&quot;
-                          </div>
-                          <div className="text-[11px] text-zinc-500">
-                            Pesquisar aeroporto personalizado por código de 3 letras
-                          </div>
-                        </div>
-                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#172C3B] text-white">
-                          {customDestinationIataCandidate}
-                        </span>
-                      </button>
-                    )}
-                    {filteredDestinationAirports.length === 0 && !customDestinationIataCandidate && (
-                      <div className="px-3 py-3 rounded-xl bg-zinc-50 text-xs text-zinc-600 text-center">
-                        {destinationBlockedSameCity
-                          ? "A cidade digitada é a mesma da origem selecionada (mesmo em outro aeroporto). Escolha outra cidade."
-                          : "Nenhum aeroporto encontrado. Digite o nome da cidade ou o código IATA de 3 letras (ex.: REC, NVT, CDG)."}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+            <AirportCombobox
+              label="Para onde você vai?"
+              placeholder="Cidade, destino (Gramado, Disney) ou IATA..."
+              value={destinationIata}
+              onChange={(iata) => handleSelectDestination(iata)}
+              excludeSameCityAs={originIata}
+              variant="hero"
+              sameCityBlockHint="A cidade digitada é a mesma da origem selecionada (mesmo em outro aeroporto). Escolha um destino em outra cidade."
+            />
 
             {/* Datas */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
@@ -1094,7 +846,7 @@ export function FlightSearchExperience({
             <div className="flex items-center gap-2 text-xs text-zinc-500">
               <span className="w-2 h-2 rounded-full bg-[#BD9472]" />
               <span>
-                {selectedDestinationAirport ? (
+                {selectedDestinationAirport?.popularEventHub ? (
                   <>
                     Eventos e arenas em{" "}
                     <strong className="text-[#09090B]">
@@ -1102,8 +854,16 @@ export function FlightSearchExperience({
                     </strong>
                     : {selectedDestinationAirport.popularEventHub}
                   </>
+                ) : selectedDestinationAirport ? (
+                  <>
+                    Destino selecionado:{" "}
+                    <strong className="text-[#09090B]">
+                      {selectedDestinationAirport.city} ({selectedDestinationAirport.iata})
+                    </strong>{" "}
+                    — comparando passagens em tempo real.
+                  </>
                 ) : (
-                  "Escolha origem e destino para comparar passagens em tempo real."
+                  "Digite cidade, aeroporto, destino (ex.: Gramado, Disney) ou código IATA para pesquisar."
                 )}
               </span>
             </div>
