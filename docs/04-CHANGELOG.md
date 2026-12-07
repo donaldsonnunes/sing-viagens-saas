@@ -4,6 +4,15 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.4.2] — 2026-12-07
+### Melhorado (UX de Logout ao Lado do Nome do Usuário & Limpeza do Cabeçalho em `/conta`)
+- **Botão `Sair` Integrado ao Lado do Nome do Usuário (`src/components/Navbar.tsx`, `src/app/conta/page.tsx`)**:
+  - Na barra superior (`Navbar`), o botão **`Sair`** agora fica agrupado diretamente ao lado do nome do usuário (desktop e mobile), permitindo encerrar a sessão de qualquer tela sem precisar abrir `/conta`.
+  - No card de perfil em `/conta`, o botão **`Sair`** também foi posicionado ao lado do nome do usuário.
+  - Removidos do painel do título em `/conta` os botões duplicados (`Cotação via Atendente`, `CRM de Demandas`, `Painel Admin` e `Sair`), mantendo o cabeçalho limpo e os atalhos concentrados na lateral esquerda.
+
+---
+
 ## [4.4.1] — 2026-12-07
 ### Corrigido (Segurança Crítica P0 na Autenticação — Remoção de Login Social Simulado e Hardening de Sessão)
 - **Remoção do Botão Hardcoded de Admin e Modal Social Simulado (`src/app/conta/page.tsx`)**:
