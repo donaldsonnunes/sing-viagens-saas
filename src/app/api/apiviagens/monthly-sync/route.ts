@@ -1,16 +1,26 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/authSession";
 import {
   crawlAndPopulateMonthlyCalendar,
+  deleteMonthlyCalendarFromSupabase,
   getMonthlyCalendarFromSupabase,
+  listIndexedMonthlyCalendarsFromSupabase,
 } from "@/lib/monthlyCrawlerService";
 
 /**
- * GET /api/apiviagens/monthly-sync?origin=GRU&destination=REC&yearMonth=2026-11
- * Consulta o calendário mensal já indexado no Supabase (0 créditos)
+ * GET /api/apiviagens/monthly-sync?list=all (Admin)
+ * ou GET /api/apiviagens/monthly-sync?origin=GRU&destination=REC&yearMonth=2026-11
  */
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+    if (searchParams.get("list") === "all") {
+      const { errorResponse } = requireAdmin(request);
+      if (errorResponse) return errorResponse;
+      const indexedMonths = await listIndexedMonthlyCalendarsFromSupabase();
+      return NextResponse.json({ indexedMonths });
+    }
+
     const origin = searchParams.get("origin") || "GRU";
     const destination = searchParams.get("destination") || "REC";
     const yearMonth = searchParams.get("yearMonth") || "2026-11";
@@ -41,10 +51,11 @@ export async function GET(request: Request) {
 /**
  * POST /api/apiviagens/monthly-sync
  * Pré-aquece os 30/31 dias do mês de uma rota no Supabase (`monthly_fare_calendar`).
- * Por padrão usa matriz de custo fixo (0 créditos); com `useApiAnchors: true` usa
- * 1 chamada multitrecho com 6 âncoras (25 créditos = R$ 0,25 para o mês inteiro).
  */
 export async function POST(request: Request) {
+  const { errorResponse } = requireAdmin(request);
+  if (errorResponse) return errorResponse;
+
   try {
     const body = await request.json();
     const origin = body.origin || "GRU";
@@ -62,11 +73,57 @@ export async function POST(request: Request) {
         ? Number(body.baseReferencePriceBRL)
         : undefined,
     });
+    const indexedMonths = await listIndexedMonthlyCalendarsFromSupabase();
 
-    return NextResponse.json(result);
+    return NextResponse.json({ ...result, indexedMonths });
   } catch (err: any) {
     return NextResponse.json(
       { error: err?.message || "Erro ao sincronizar calendário mensal." },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * DELETE /api/apiviagens/monthly-sync
+ * Remove um mês pré-aquecido específico do Supabase (`monthly_fare_calendar`) e da memória.
+ */
+export async function DELETE(request: Request) {
+  const { errorResponse } = requireAdmin(request);
+  if (errorResponse) return errorResponse;
+
+  try {
+    const body = await request.json();
+    const origin = String(body.origin || "");
+    const destination = String(body.destination || "");
+    const yearMonth = String(body.yearMonth || "");
+    const cabinClass = String(body.cabinClass || "ECONOMY");
+
+    if (!origin || !destination || !yearMonth) {
+      return NextResponse.json(
+        { error: "Informe origin, destination e yearMonth para excluir." },
+        { status: 400 }
+      );
+    }
+
+    const del = await deleteMonthlyCalendarFromSupabase({
+      origin,
+      destination,
+      yearMonth,
+      cabinClass,
+    });
+    if (!del.ok) {
+      return NextResponse.json(
+        { error: del.error || "Falha ao excluir mês pré-aquecido." },
+        { status: 500 }
+      );
+    }
+
+    const indexedMonths = await listIndexedMonthlyCalendarsFromSupabase();
+    return NextResponse.json({ success: true, indexedMonths });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || "Erro ao excluir calendário mensal." },
       { status: 500 }
     );
   }

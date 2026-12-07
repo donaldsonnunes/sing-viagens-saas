@@ -70,7 +70,8 @@ export function PortalShowsAndAlertSection() {
   return (
     <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-16">
       {/* 1. Vitrine Dinâmica de Próximos Shows & Festivais (Gerenciada no Admin) */}
-      <div className="space-y-8">
+      {shows.length > 0 && (
+        <div className="space-y-8">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-2">
             <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-widest text-[#BD9472]">
@@ -147,7 +148,8 @@ export function PortalShowsAndAlertSection() {
             </div>
           ))}
         </div>
-      </div>
+        </div>
+      )}
 
       {/* 2. Captação de Alerta de Preço para o Meu Show (Salva nos Leads do Admin) */}
       <div className="rounded-3xl bg-gradient-to-br from-[#09090B] via-[#172C3B] to-[#09090B] text-white p-8 sm:p-10 border border-[#BD9472]/35 shadow-xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">

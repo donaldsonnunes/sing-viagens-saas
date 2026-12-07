@@ -1131,7 +1131,13 @@ export async function POST(request: Request) {
         createdAt: body.createdAt || new Date().toISOString(),
       };
 
-      await upsertFrequentPassengerToSupabase(pax);
+      const saveRes = await upsertFrequentPassengerToSupabase(pax);
+      if (!saveRes.ok) {
+        return NextResponse.json(
+          { error: saveRes.error || "Não foi possível salvar o passageiro." },
+          { status: 500 }
+        );
+      }
       const frequentPassengers =
         await fetchFrequentPassengersFromSupabase(userEmail);
 
@@ -1150,7 +1156,16 @@ export async function POST(request: Request) {
         session.role === "ADMIN" && body.userEmail
           ? String(body.userEmail).trim().toLowerCase()
           : session.email.toLowerCase();
-      await deleteFrequentPassengerFromSupabase(String(body.passengerId));
+      const delRes = await deleteFrequentPassengerFromSupabase(
+        String(body.passengerId),
+        session.role === "ADMIN" ? undefined : session.email
+      );
+      if (!delRes.ok) {
+        return NextResponse.json(
+          { error: delRes.error || "Não foi possível excluir o passageiro." },
+          { status: 500 }
+        );
+      }
       const frequentPassengers =
         await fetchFrequentPassengersFromSupabase(userEmail);
       return NextResponse.json({

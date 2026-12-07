@@ -440,3 +440,110 @@ export function extractNearby7DaysAndMonthHighlights(
 
   return { nearby7Days, cheapestMonthDays };
 }
+
+export interface IndexedMonthSummary {
+  origin: string;
+  destination: string;
+  yearMonth: string;
+  cabinClass: string;
+  daysCount: number;
+  verifiedCount: number;
+  lowestSingBrl: number;
+}
+
+export async function listIndexedMonthlyCalendarsFromSupabase(): Promise<
+  IndexedMonthSummary[]
+> {
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/monthly_fare_calendar?select=origin,destination,year_month,cabin_class,lowest_sing_brl,source_type&limit=1000`,
+      {
+        headers: buildSupabaseServerHeaders(),
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) return [];
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return [];
+
+    const grouped = new Map<string, IndexedMonthSummary>();
+    for (const r of rows) {
+      const origin = String(r.origin || "").toUpperCase();
+      const destination = String(r.destination || "").toUpperCase();
+      const yearMonth = String(r.year_month || "");
+      const cabinClass = String(r.cabin_class || "ECONOMY").toUpperCase();
+      const key = `${origin}|${destination}|${yearMonth}|${cabinClass}`;
+      const price = Number(r.lowest_sing_brl || 0);
+      const isVerified = r.source_type === "API_ANCHOR_VERIFIED";
+
+      const cur = grouped.get(key);
+      if (!cur) {
+        grouped.set(key, {
+          origin,
+          destination,
+          yearMonth,
+          cabinClass,
+          daysCount: 1,
+          verifiedCount: isVerified ? 1 : 0,
+          lowestSingBrl: price,
+        });
+      } else {
+        cur.daysCount += 1;
+        if (isVerified) cur.verifiedCount += 1;
+        if (price > 0 && (cur.lowestSingBrl === 0 || price < cur.lowestSingBrl)) {
+          cur.lowestSingBrl = price;
+        }
+      }
+    }
+
+    return Array.from(grouped.values()).sort((a, b) =>
+      `${a.yearMonth}|${a.origin}|${a.destination}`.localeCompare(
+        `${b.yearMonth}|${b.origin}|${b.destination}`
+      )
+    );
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteMonthlyCalendarFromSupabase(params: {
+  origin: string;
+  destination: string;
+  yearMonth: string;
+  cabinClass?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const origin = params.origin.trim().toUpperCase();
+  const destination = params.destination.trim().toUpperCase();
+  const yearMonth = params.yearMonth.trim();
+  const cabinClass = (params.cabinClass || "ECONOMY").toUpperCase();
+
+  const cacheKey = `${origin}|${destination}|${yearMonth}|${cabinClass}`;
+  monthlySyncedAt.delete(cacheKey);
+  monthlyDaysCache.delete(cacheKey);
+
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/monthly_fare_calendar?origin=eq.${encodeURIComponent(
+      origin
+    )}&destination=eq.${encodeURIComponent(
+      destination
+    )}&year_month=eq.${encodeURIComponent(yearMonth)}&cabin_class=eq.${encodeURIComponent(
+      cabinClass
+    )}`;
+    const res = await fetch(url, {
+      method: "DELETE",
+      headers: buildSupabaseServerHeaders({ Prefer: "return=minimal" }),
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: `Falha ao excluir calendário no Supabase (HTTP ${res.status}).`,
+      };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao excluir calendário.",
+    };
+  }
+}

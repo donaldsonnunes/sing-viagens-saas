@@ -166,11 +166,11 @@ export async function fetchFeaturedShowsServer(): Promise<ShowWithSlug[]> {
       }
     );
     if (!res.ok) {
-      return DEFAULT_FEATURED_SHOWS.map(enrichShow);
+      return [];
     }
     const rows = await res.json();
     if (!Array.isArray(rows) || rows.length === 0) {
-      return DEFAULT_FEATURED_SHOWS.map(enrichShow);
+      return [];
     }
     return rows
       .filter((s: any) => s.active !== false)

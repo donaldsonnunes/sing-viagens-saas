@@ -20,6 +20,8 @@ import {
   BellRing,
   MessageCircle,
   Plus,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import { AdminV3ModulesPanel } from "@/components/AdminV3ModulesPanel";
 
@@ -53,19 +55,24 @@ export default function AdminPricingPage() {
   const [loadingApiBalance, setLoadingApiBalance] = useState(false);
   const [syncOrigin, setSyncOrigin] = useState("GRU");
   const [syncDest, setSyncDest] = useState("REC");
-  const [syncMonth, setSyncMonth] = useState("2026-11");
+  const [syncMonth, setSyncMonth] = useState("2026-12");
   const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
   const [syncingMonth, setSyncingMonth] = useState(false);
+  const [indexedMonths, setIndexedMonths] = useState<any[]>([]);
 
-  // Novo Show no Admin
+  // Novo / Editar Show no Admin
+  const [editingShowId, setEditingShowId] = useState<string | null>(null);
   const [newShowTitle, setNewShowTitle] = useState("");
   const [newShowArtist, setNewShowArtist] = useState("");
   const [newShowVenue, setNewShowVenue] = useState("");
   const [newShowCity, setNewShowCity] = useState("São Paulo");
   const [newShowIata, setNewShowIata] = useState("GRU");
-  const [newShowDateLabel, setNewShowDateLabel] = useState("Outubro/2026");
-  const [newShowDepDate, setNewShowDepDate] = useState("2026-10-16");
-  const [newShowRetDate, setNewShowRetDate] = useState("2026-10-19");
+  const [newShowDateLabel, setNewShowDateLabel] = useState("Março/2027");
+  const [newShowDepDate, setNewShowDepDate] = useState("2027-03-19");
+  const [newShowRetDate, setNewShowRetDate] = useState("2027-03-22");
+  const [newShowCategory, setNewShowCategory] = useState("Show em Destaque");
+  const [showStatusMsg, setShowStatusMsg] = useState("");
+  const [showErrorMsg, setShowErrorMsg] = useState("");
 
   // Filtro de Período da Dashboard Admin (Padrão: últimos 30 dias até hoje)
   const [startDate, setStartDate] = useState("2026-10-15");
@@ -102,6 +109,9 @@ export default function AdminPricingPage() {
         }),
       });
       const data = await res.json();
+      if (Array.isArray(data.indexedMonths)) {
+        setIndexedMonths(data.indexedMonths);
+      }
       if (data.daysIndexed) {
         setSyncStatusMsg(
           `Mês ${data.yearMonth} (${data.origin}→${data.destination}) indexado: ${data.daysIndexed} dias gravados no Supabase (${data.creditsConsumed} créd. gastos).`
@@ -113,14 +123,53 @@ export default function AdminPricingPage() {
     }
   };
 
+  const handleDeleteIndexedMonth = async (item: {
+    origin: string;
+    destination: string;
+    yearMonth: string;
+    cabinClass?: string;
+  }) => {
+    setSyncStatusMsg(null);
+    const res = await fetch("/api/apiviagens/monthly-sync", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(item),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      if (Array.isArray(data.indexedMonths)) {
+        setIndexedMonths(data.indexedMonths);
+      } else {
+        setIndexedMonths((prev) =>
+          prev.filter(
+            (m) =>
+              !(
+                m.origin === item.origin &&
+                m.destination === item.destination &&
+                m.yearMonth === item.yearMonth
+              )
+          )
+        );
+      }
+      setSyncStatusMsg(
+        `Calendário ${item.origin}→${item.destination} (${item.yearMonth}) excluído do Supabase.`
+      );
+    } else {
+      setSyncStatusMsg(data.error || "Não foi possível excluir o mês pré-aquecido.");
+    }
+  };
+
   const loadAdminData = () => {
     setLoading(true);
     Promise.all([
       fetch("/api/admin/pricing").then((r) => r.json()),
       fetch("/api/portal").then((r) => r.json()),
       fetch("/api/apiviagens/account").then((r) => r.json()).catch(() => null),
+      fetch("/api/apiviagens/monthly-sync?list=all", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
     ])
-      .then(([data, portalData, apiAcc]) => {
+      .then(([data, portalData, apiAcc, monthsData]) => {
         if (data.pricingConfig) {
           setConfig(data.pricingConfig);
         }
@@ -139,18 +188,52 @@ export default function AdminPricingPage() {
         if (apiAcc) {
           setApiViagensStatus(apiAcc);
         }
+        if (Array.isArray(monthsData?.indexedMonths)) {
+          setIndexedMonths(monthsData.indexedMonths);
+        }
       })
       .finally(() => setLoading(false));
   };
 
+  const resetShowForm = () => {
+    setEditingShowId(null);
+    setNewShowTitle("");
+    setNewShowArtist("");
+    setNewShowVenue("");
+    setNewShowCity("São Paulo");
+    setNewShowIata("GRU");
+    setNewShowDateLabel("Março/2027");
+    setNewShowDepDate("2027-03-19");
+    setNewShowRetDate("2027-03-22");
+    setNewShowCategory("Show em Destaque");
+  };
+
+  const handleEditFeaturedShow = (sh: any) => {
+    setEditingShowId(sh.id);
+    setNewShowTitle(sh.title || "");
+    setNewShowArtist(sh.artistOrTour || "");
+    setNewShowVenue(sh.venueName || "");
+    setNewShowCity(sh.city || "");
+    setNewShowIata(sh.destinationIata || "GRU");
+    setNewShowDateLabel(sh.eventDateLabel || "");
+    setNewShowDepDate(sh.suggestedDepartureDate || "2027-03-19");
+    setNewShowRetDate(sh.suggestedReturnDate || "2027-03-22");
+    setNewShowCategory(sh.categoryBadge || "Show em Destaque");
+    setShowErrorMsg("");
+    setShowStatusMsg("");
+  };
+
   const handleAddFeaturedShow = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newShowTitle) return;
-    await fetch("/api/portal", {
+    if (!newShowTitle.trim()) return;
+    setShowErrorMsg("");
+    setShowStatusMsg("");
+    const res = await fetch("/api/portal", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        action: "CREATE_FEATURED_SHOW",
+        action: editingShowId ? "UPDATE_FEATURED_SHOW" : "CREATE_FEATURED_SHOW",
+        showId: editingShowId || undefined,
         title: newShowTitle,
         artistOrTour: newShowArtist || "Turnê Oficial",
         venueName: newShowVenue || "Arena Principal",
@@ -159,17 +242,47 @@ export default function AdminPricingPage() {
         eventDateLabel: newShowDateLabel,
         suggestedDepartureDate: newShowDepDate,
         suggestedReturnDate: newShowRetDate,
-        categoryBadge: "Show em Destaque",
+        categoryBadge: newShowCategory || "Show em Destaque",
       }),
     });
-    setNewShowTitle("");
-    setNewShowArtist("");
-    setNewShowVenue("");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      setShowErrorMsg(data.error || "Não foi possível salvar o show.");
+      return;
+    }
+    setShowStatusMsg(
+      editingShowId
+        ? "Show atualizado na vitrine!"
+        : "Novo show publicado na vitrine!"
+    );
+    resetShowForm();
+    loadAdminData();
+  };
+
+  const handleDeleteFeaturedShow = async (showId: string) => {
+    setShowErrorMsg("");
+    setShowStatusMsg("");
+    const res = await fetch("/api/portal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "DELETE_FEATURED_SHOW",
+        showId,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      setShowErrorMsg(data.error || "Não foi possível excluir o show.");
+      return;
+    }
+    if (editingShowId === showId) resetShowForm();
+    setShowStatusMsg("Show excluído da vitrine.");
     loadAdminData();
   };
 
   const handleToggleShowActive = async (showId: string, active: boolean) => {
-    await fetch("/api/portal", {
+    setShowErrorMsg("");
+    const res = await fetch("/api/portal", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -178,6 +291,10 @@ export default function AdminPricingPage() {
         active,
       }),
     });
+    if (!res.ok) {
+      setShowErrorMsg("Não foi possível alterar a visibilidade do show.");
+      return;
+    }
     loadAdminData();
   };
 
@@ -872,6 +989,38 @@ export default function AdminPricingPage() {
               {syncStatusMsg}
             </div>
           )}
+
+          {indexedMonths.length > 0 && (
+            <div className="pt-2 border-t border-white/10 space-y-2">
+              <div className="text-[11px] font-semibold text-zinc-400">
+                Meses pré-aquecidos no Supabase ({indexedMonths.length}):
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {indexedMonths.map((m) => (
+                  <div
+                    key={`${m.origin}-${m.destination}-${m.yearMonth}-${m.cabinClass}`}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-xs font-mono text-[#E8E2D9]"
+                  >
+                    <span className="font-bold text-[#BD9472]">
+                      {m.origin}→{m.destination}
+                    </span>
+                    <span>{m.yearMonth}</span>
+                    <span className="text-zinc-400">
+                      ({m.daysCount}d • min R$ {Number(m.lowestSingBrl || 0).toLocaleString("pt-BR")})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteIndexedMonth(m)}
+                      title="Excluir mês pré-aquecido"
+                      className="p-1 rounded-md bg-red-500/20 hover:bg-red-500/40 text-red-300 transition"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* =====================================================================
@@ -1222,9 +1371,28 @@ export default function AdminPricingPage() {
               onSubmit={handleAddFeaturedShow}
               className="p-4 rounded-2xl bg-[#FAFAFA] border border-zinc-200 space-y-3"
             >
-              <div className="text-xs font-bold text-[#172C3B] flex items-center gap-1.5">
-                <Plus className="w-3.5 h-3.5 text-[#BD9472]" />
-                <span>Adicionar Novo Show ou Festival à Vitrine</span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-[#172C3B] flex items-center gap-1.5">
+                  {editingShowId ? (
+                    <Pencil className="w-3.5 h-3.5 text-[#BD9472]" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5 text-[#BD9472]" />
+                  )}
+                  <span>
+                    {editingShowId
+                      ? "Editando Show da Vitrine"
+                      : "Adicionar Novo Show ou Festival à Vitrine"}
+                  </span>
+                </div>
+                {editingShowId && (
+                  <button
+                    type="button"
+                    onClick={resetShowForm}
+                    className="text-[11px] font-bold text-zinc-500 hover:text-[#172C3B] underline"
+                  >
+                    Cancelar edição
+                  </button>
+                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
@@ -1273,45 +1441,118 @@ export default function AdminPricingPage() {
                   placeholder="Rótulo Data (Ex: Março/2027)"
                   className="rounded-xl bg-white border border-zinc-300 px-3 py-2 text-xs"
                 />
-                <button
-                  type="submit"
-                  className="rounded-xl bg-[#172C3B] text-[#E8E2D9] font-bold text-xs py-2 px-4 hover:bg-[#09090B] transition"
-                >
-                  Publicar Show na Vitrine
-                </button>
+                <input
+                  type="text"
+                  value={newShowCategory}
+                  onChange={(e) => setNewShowCategory(e.target.value)}
+                  placeholder="Selo / Categoria (Ex: Mega Festival)"
+                  className="rounded-xl bg-white border border-zinc-300 px-3 py-2 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-zinc-500 mb-0.5">
+                      Ida sugerida
+                    </label>
+                    <input
+                      type="date"
+                      value={newShowDepDate}
+                      onChange={(e) => setNewShowDepDate(e.target.value)}
+                      className="w-full rounded-xl bg-white border border-zinc-300 px-2.5 py-1.5 font-mono text-[11px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-zinc-500 mb-0.5">
+                      Volta sugerida
+                    </label>
+                    <input
+                      type="date"
+                      value={newShowRetDate}
+                      onChange={(e) => setNewShowRetDate(e.target.value)}
+                      className="w-full rounded-xl bg-white border border-zinc-300 px-2.5 py-1.5 font-mono text-[11px]"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-end">
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-[#172C3B] text-[#E8E2D9] font-bold text-xs py-2.5 px-4 hover:bg-[#BD9472] hover:text-[#0E1B24] transition"
+                  >
+                    {editingShowId
+                      ? "Salvar Alterações do Show"
+                      : "Publicar Show na Vitrine"}
+                  </button>
+                </div>
               </div>
+              {showErrorMsg && (
+                <div className="rounded-lg bg-red-50 border border-red-200 text-red-700 px-3 py-2 text-xs font-semibold">
+                  {showErrorMsg}
+                </div>
+              )}
+              {showStatusMsg && (
+                <div className="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2 text-xs font-semibold">
+                  {showStatusMsg}
+                </div>
+              )}
             </form>
 
             <div className="space-y-2.5 max-h-80 overflow-y-auto">
-              {showsList.map((sh) => (
-                <div
-                  key={sh.id}
-                  className="p-3.5 rounded-xl border border-zinc-200 flex items-center justify-between gap-3 text-xs"
-                >
-                  <div>
-                    <div className="font-bold text-[#09090B]">
-                      {sh.title}{" "}
-                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-zinc-100">
-                        {sh.destinationIata}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-zinc-500">
-                      {sh.venueName} ({sh.city}) • {sh.eventDateLabel}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleShowActive(sh.id, !sh.active)}
-                    className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${
-                      sh.active
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-zinc-200 text-zinc-600"
+              {showsList.length === 0 ? (
+                <div className="p-6 rounded-xl bg-zinc-50 border border-dashed border-zinc-300 text-center text-xs text-zinc-500">
+                  Nenhum show cadastrado na vitrine. Use o formulário acima para publicar eventos reais na Home.
+                </div>
+              ) : (
+                showsList.map((sh) => (
+                  <div
+                    key={sh.id}
+                    className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
+                      editingShowId === sh.id
+                        ? "border-[#BD9472] bg-[#FAF8F5]"
+                        : "border-zinc-200"
                     }`}
                   >
-                    {sh.active ? "Ativo na Home" : "Oculto"}
-                  </button>
-                </div>
-              ))}
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-[#09090B]">
+                        {sh.title}{" "}
+                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-zinc-100">
+                          {sh.destinationIata}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-zinc-500">
+                        {sh.venueName} ({sh.city}) • {sh.eventDateLabel}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleShowActive(sh.id, !sh.active)}
+                        className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${
+                          sh.active
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-zinc-200 text-zinc-600"
+                        }`}
+                      >
+                        {sh.active ? "Ativo na Home" : "Oculto"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEditFeaturedShow(sh)}
+                        title="Editar show"
+                        className="p-1.5 rounded-lg border border-zinc-200 bg-white hover:border-[#BD9472] text-[#172C3B] transition"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteFeaturedShow(sh.id)}
+                        title="Excluir show"
+                        className="p-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
 

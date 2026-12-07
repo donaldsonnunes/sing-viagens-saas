@@ -689,15 +689,22 @@ export async function fetchFrequentPassengersFromSupabase(
 ): Promise<FrequentPassengerItem[]> {
   try {
     const queryUrl = userEmail
-      ? `${SUPABASE_URL}/rest/v1/frequent_passengers?select=*&order=created_at.desc`
+      ? `${SUPABASE_URL}/rest/v1/frequent_passengers?user_email=eq.${encodeURIComponent(
+          userEmail.trim().toLowerCase()
+        )}&select=*&order=created_at.desc`
       : `${SUPABASE_URL}/rest/v1/frequent_passengers?select=*&order=created_at.desc`;
     const res = await fetch(queryUrl, {
       headers: supabaseHeaders(),
       cache: "no-store",
     });
-    if (!res.ok) return DEFAULT_FREQUENT_PASSENGERS;
+    if (!res.ok) {
+      console.error(
+        `[Supabase] fetchFrequentPassengersFromSupabase HTTP ${res.status} (verifique SUPABASE_SERVICE_ROLE_KEY no servidor)`
+      );
+      return [];
+    }
     const rows = await res.json();
-    if (!Array.isArray(rows)) return DEFAULT_FREQUENT_PASSENGERS;
+    if (!Array.isArray(rows)) return [];
     const mapped: FrequentPassengerItem[] = rows.map((r: any) => ({
       id: r.id,
       userEmail: r.user_email,
@@ -719,53 +726,88 @@ export async function fetchFrequentPassengersFromSupabase(
     return mapped;
   } catch (err) {
     console.error("Failed to fetch frequent passengers from Supabase:", err);
-    return userEmail
-      ? DEFAULT_FREQUENT_PASSENGERS.filter(
-          (p) => p.userEmail.toLowerCase() === userEmail.toLowerCase()
-        )
-      : DEFAULT_FREQUENT_PASSENGERS;
+    return [];
   }
 }
 
 export async function upsertFrequentPassengerToSupabase(
   pax: FrequentPassengerItem
-): Promise<void> {
+): Promise<{ ok: boolean; error?: string }> {
   try {
-    await fetch(`${SUPABASE_URL}/rest/v1/frequent_passengers?on_conflict=id`, {
-      method: "POST",
-      headers: supabaseHeaders({
-        Prefer: "resolution=merge-duplicates,return=minimal",
-      }),
-      body: JSON.stringify({
-        id: pax.id,
-        user_email: pax.userEmail.trim().toLowerCase(),
-        first_name: pax.firstName.trim(),
-        last_name: pax.lastName.trim(),
-        birth_date: pax.birthDate.trim(),
-        cpf: pax.cpf.trim(),
-        email: (pax.email || "").trim(),
-        phone: (pax.phone || "").trim(),
-        passport: (pax.passport || "").trim(),
-        passport_expiry: (pax.passportExpiry || "").trim(),
-        created_at: pax.createdAt || new Date().toISOString(),
-      }),
-    });
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/frequent_passengers?on_conflict=id`,
+      {
+        method: "POST",
+        headers: supabaseHeaders({
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        }),
+        body: JSON.stringify({
+          id: pax.id,
+          user_email: pax.userEmail.trim().toLowerCase(),
+          first_name: pax.firstName.trim(),
+          last_name: pax.lastName.trim(),
+          birth_date: pax.birthDate.trim(),
+          cpf: pax.cpf.trim(),
+          email: (pax.email || "").trim(),
+          phone: (pax.phone || "").trim(),
+          passport: (pax.passport || "").trim(),
+          passport_expiry: (pax.passportExpiry || "").trim(),
+          created_at: pax.createdAt || new Date().toISOString(),
+        }),
+      }
+    );
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      console.error(
+        `[Supabase] upsertFrequentPassengerToSupabase HTTP ${res.status}: ${errTxt}`
+      );
+      return {
+        ok: false,
+        error: `Falha ao salvar no banco (HTTP ${res.status}). Verifique a chave SUPABASE_SERVICE_ROLE_KEY no servidor.`,
+      };
+    }
+    return { ok: true };
   } catch (err) {
     console.error("Failed to upsert frequent passenger to Supabase:", err);
+    return {
+      ok: false,
+      error: "Erro de conexão ao salvar passageiro no banco de dados.",
+    };
   }
 }
 
-export async function deleteFrequentPassengerFromSupabase(id: string): Promise<void> {
+export async function deleteFrequentPassengerFromSupabase(
+  id: string,
+  restrictToEmail?: string
+): Promise<{ ok: boolean; error?: string }> {
   try {
-    await fetch(
-      `${SUPABASE_URL}/rest/v1/frequent_passengers?id=eq.${encodeURIComponent(id)}`,
+    const emailFilter = restrictToEmail
+      ? `&user_email=eq.${encodeURIComponent(restrictToEmail.trim().toLowerCase())}`
+      : "";
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/frequent_passengers?id=eq.${encodeURIComponent(id)}${emailFilter}`,
       {
         method: "DELETE",
         headers: supabaseHeaders({ Prefer: "return=minimal" }),
       }
     );
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      console.error(
+        `[Supabase] deleteFrequentPassengerFromSupabase HTTP ${res.status}: ${errTxt}`
+      );
+      return {
+        ok: false,
+        error: `Não foi possível excluir o passageiro (HTTP ${res.status}). Verifique a chave SUPABASE_SERVICE_ROLE_KEY no servidor.`,
+      };
+    }
+    return { ok: true };
   } catch (err) {
     console.error("Failed to delete frequent passenger from Supabase:", err);
+    return {
+      ok: false,
+      error: "Erro de conexão ao excluir passageiro no banco de dados.",
+    };
   }
 }
 

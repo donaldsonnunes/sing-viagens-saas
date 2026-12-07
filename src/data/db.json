@@ -127,8 +127,50 @@
       "cabinClass": "ECONOMY",
       "lowestSingPrice": 578,
       "lowestAirlineDirectPrice": 602,
-      "createdAt": "2026-12-06T22:18:54.640Z"
+      "createdAt": "2026-12-06T22:18:54.64+00:00"
     }
   ],
-  "orders": []
+  "orders": [
+    {
+      "id": "ord-1796596706266",
+      "pnr": "SNG199",
+      "userId": "usr-1796595423983",
+      "userEmail": "prates.754@gmail.com",
+      "customerName": "Renata Alcantara Prates",
+      "customerPhone": "(31) 98422-8310",
+      "payerCpf": "039.435.876-73",
+      "flightCode": "G31817",
+      "airline": "GOL Linhas Aéreas",
+      "origin": "FLN",
+      "destination": "CNF",
+      "departureDate": "2027-02-17",
+      "returnDate": "2027-02-22",
+      "passengersSummary": "1 Adulto",
+      "passengersDetails": [
+        {
+          "typeLabel": "Adulto 1 (Titular)",
+          "frequentPassengerId": "PAX-TITULAR-usr-1796595423983",
+          "firstName": "Renata",
+          "lastName": "Alcantara Prates",
+          "birthDate": "1977-11-12",
+          "cpf": "039.435.876-73",
+          "email": "prates.754@gmail.com",
+          "phone": "(31) 98422-8310",
+          "passport": "",
+          "passportExpiry": "",
+          "saveAsFrequentPassenger": true,
+          "fullName": "Renata Alcantara Prates",
+          "documentCpfOrPassport": "039.435.876-73"
+        }
+      ],
+      "singTotalPrice": 578,
+      "airlineDirectReferencePrice": 602,
+      "savingsAmount": 24,
+      "milesCostTotal": 552,
+      "singProfitAmount": 26,
+      "paymentMethod": "PIX",
+      "status": "CONFIRMADO",
+      "createdAt": "2026-12-06T22:38:26.267Z"
+    }
+  ]
 }

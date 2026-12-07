@@ -293,20 +293,42 @@ export default function ContaPage() {
   };
 
   const handleDeletePassenger = async (passengerId: string) => {
-    const targetEmail = user?.email || "donaldson.nunes@gmail.com";
-    const res = await fetch("/api/account", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "DELETE_FREQUENT_PASSENGER",
-        userEmail: targetEmail,
-        passengerId,
-      }),
-    });
-    const data = await res.json();
-    if (data.frequentPassengers) {
-      setFrequentPassengers(data.frequentPassengers);
+    setPaxErrorMsg("");
+    setPaxSuccessMsg("");
+    try {
+      const targetEmail = user?.email || "";
+      const res = await fetch("/api/account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "DELETE_FREQUENT_PASSENGER",
+          userEmail: targetEmail,
+          passengerId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        setPaxErrorMsg(
+          "Sua sessão expirou. Clique em 'Sair' no topo e faça login novamente para excluir passageiros."
+        );
+        return;
+      }
+      if (!res.ok || data.error) {
+        setPaxErrorMsg(
+          data.error || "Não foi possível excluir o passageiro. Tente novamente."
+        );
+        return;
+      }
+      if (Array.isArray(data.frequentPassengers)) {
+        setFrequentPassengers(data.frequentPassengers);
+      } else {
+        setFrequentPassengers((prev) => prev.filter((p) => p.id !== passengerId));
+      }
       if (editingPaxId === passengerId) resetPaxForm();
+      setPaxSuccessMsg("Passageiro removido com sucesso!");
+      setTimeout(() => setPaxSuccessMsg(""), 3000);
+    } catch {
+      setPaxErrorMsg("Erro de conexão ao excluir passageiro.");
     }
   };
 

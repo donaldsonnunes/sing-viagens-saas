@@ -98,7 +98,7 @@ export async function GET(request: Request) {
     const alertRows = alertsRes && alertsRes.ok ? await alertsRes.json() : [];
 
     const shows: FeaturedShowItem[] =
-      Array.isArray(showRows) && showRows.length > 0
+      showsRes.ok && Array.isArray(showRows)
         ? showRows.map((s: any) => ({
             id: s.id,
             title: s.title,
@@ -113,7 +113,7 @@ export async function GET(request: Request) {
             active: s.active !== false,
             createdAt: s.created_at,
           }))
-        : DEFAULT_SHOWS;
+        : [];
 
     const alerts: PriceAlertLeadItem[] = Array.isArray(alertRows)
       ? alertRows.map((a: any) => ({
@@ -146,7 +146,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ shows, alerts, groupQuotes });
   } catch (err) {
     console.error("Failed to fetch portal shows/alerts:", err);
-    return NextResponse.json({ shows: DEFAULT_SHOWS, alerts: [], groupQuotes: [] });
+    return NextResponse.json({ shows: [], alerts: [], groupQuotes: [] });
   }
 }
 
@@ -238,20 +238,86 @@ export async function POST(request: Request) {
         created_at: new Date().toISOString(),
       };
 
-      await fetch(`${SUPABASE_URL}/rest/v1/featured_shows`, {
+      const createRes = await fetch(`${SUPABASE_URL}/rest/v1/featured_shows`, {
         method: "POST",
         headers: supabaseHeaders({ Prefer: "return=minimal" }),
         body: JSON.stringify(newShow),
       });
+      if (!createRes.ok) {
+        return NextResponse.json(
+          { error: `Falha ao salvar show no banco (HTTP ${createRes.status}).` },
+          { status: 500 }
+        );
+      }
 
       return NextResponse.json({ success: true, show: newShow });
+    }
+
+    // 3B. Editar Show em Destaque pelo Admin (Restrito a ADMIN)
+    if (body.action === "UPDATE_FEATURED_SHOW" && body.showId) {
+      const { errorResponse } = requireAdmin(request);
+      if (errorResponse) return errorResponse;
+      const patchPayload = {
+        title: String(body.title || "Show / Festival").trim(),
+        artist_or_tour: String(body.artistOrTour || "Turnê Oficial").trim(),
+        venue_name: String(body.venueName || "Arena Principal").trim(),
+        city: String(body.city || "São Paulo").trim(),
+        destination_iata: String(body.destinationIata || "GRU")
+          .trim()
+          .toUpperCase()
+          .slice(0, 3),
+        event_date_label: String(body.eventDateLabel || "Próxima Temporada").trim(),
+        suggested_departure_date: String(
+          body.suggestedDepartureDate || "2026-12-10"
+        ).trim(),
+        suggested_return_date: String(
+          body.suggestedReturnDate || "2026-12-14"
+        ).trim(),
+        category_badge: String(body.categoryBadge || "Show em Destaque").trim(),
+      };
+
+      const updRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/featured_shows?id=eq.${encodeURIComponent(body.showId)}`,
+        {
+          method: "PATCH",
+          headers: supabaseHeaders({ Prefer: "return=minimal" }),
+          body: JSON.stringify(patchPayload),
+        }
+      );
+      if (!updRes.ok) {
+        return NextResponse.json(
+          { error: `Falha ao atualizar show (HTTP ${updRes.status}).` },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json({ success: true });
+    }
+
+    // 3C. Excluir Show em Destaque pelo Admin (Restrito a ADMIN)
+    if (body.action === "DELETE_FEATURED_SHOW" && body.showId) {
+      const { errorResponse } = requireAdmin(request);
+      if (errorResponse) return errorResponse;
+      const delRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/featured_shows?id=eq.${encodeURIComponent(body.showId)}`,
+        {
+          method: "DELETE",
+          headers: supabaseHeaders({ Prefer: "return=minimal" }),
+        }
+      );
+      if (!delRes.ok) {
+        return NextResponse.json(
+          { error: `Falha ao excluir show (HTTP ${delRes.status}).` },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json({ success: true });
     }
 
     // 4. Ativar/Desativar Show em Destaque pelo Admin (Restrito a ADMIN)
     if (body.action === "TOGGLE_SHOW_ACTIVE" && body.showId) {
       const { errorResponse } = requireAdmin(request);
       if (errorResponse) return errorResponse;
-      await fetch(
+      const togRes = await fetch(
         `${SUPABASE_URL}/rest/v1/featured_shows?id=eq.${encodeURIComponent(body.showId)}`,
         {
           method: "PATCH",
@@ -259,6 +325,12 @@ export async function POST(request: Request) {
           body: JSON.stringify({ active: Boolean(body.active) }),
         }
       );
+      if (!togRes.ok) {
+        return NextResponse.json(
+          { error: `Falha ao alterar status do show (HTTP ${togRes.status}).` },
+          { status: 500 }
+        );
+      }
       return NextResponse.json({ success: true });
     }
 

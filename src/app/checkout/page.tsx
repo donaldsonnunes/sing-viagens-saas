@@ -1237,7 +1237,7 @@ export default function CheckoutPage() {
                       ? `${selectedData.offer.originAirport.city} (${selectedData.offer.originAirport.iata}) → ${selectedData.offer.destinationAirport.city} (${selectedData.offer.destinationAirport.iata})`
                       : "São Paulo (GRU) → Rio de Janeiro (GIG)"}
                   </div>
-                  <div className="text-xs text-[#E8E2D9]/80">
+                  <div className="text-xs font-bold text-orange-400">
                     {selectedData?.offer
                       ? `${selectedData.offer.operatingAirlineName} • Voo ${selectedData.offer.flightNumber} • ${selectedData.offer.departureTime} - ${selectedData.offer.arrivalTime}`
                       : "LATAM Airlines (LA3418)"}
@@ -1275,7 +1275,7 @@ export default function CheckoutPage() {
                       <div className="text-base font-extrabold text-white">
                         {retFrom.city} ({retFrom.iata}) → {retTo.city} ({retTo.iata})
                       </div>
-                      <div className="text-xs text-[#E8E2D9]/80">
+                      <div className="text-xs font-bold text-orange-400">
                         {selectedData.returnOffer.operatingAirlineName} • Voo{" "}
                         {retFlightCode} • {selectedData.returnOffer.departureTime} -{" "}
                         {selectedData.returnOffer.arrivalTime}
@@ -1389,6 +1389,35 @@ export default function CheckoutPage() {
                       ).toLocaleString("pt-BR")}
                     </span>
                   </div>
+                  {(() => {
+                    const ciaTotal = Number(
+                      selectedData?.offer?.airlineDirectComparison?.[0]
+                        ?.directWebsitePriceTotal || 0
+                    );
+                    const finalSing = Math.max(
+                      50,
+                      (selectedData?.offer?.pricingBreakdown?.singFinalSalePriceTotal ||
+                        1842.5) - (appliedCoupon?.discountAmount || 0)
+                    );
+                    const eco = Math.max(0, Math.round(ciaTotal - finalSing));
+                    const pct = ciaTotal > 0 ? Math.round((eco / ciaTotal) * 100) : 0;
+                    if (eco <= 0) return null;
+                    return (
+                      <div className="mt-2 p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-emerald-300 uppercase">
+                          Sua Economia na Sing:
+                        </span>
+                        <span className="font-mono text-sm font-extrabold text-emerald-300">
+                          R$ {eco.toLocaleString("pt-BR")}
+                          {pct > 0 && (
+                            <span className="ml-1.5 text-[11px] px-1.5 py-0.5 rounded bg-emerald-400/20 text-emerald-200">
+                              -{pct}%
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>

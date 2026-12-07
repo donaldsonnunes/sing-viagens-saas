@@ -1872,6 +1872,32 @@ export function FlightSearchExperience({
               const finalPurchaseTotal =
                 baseTotal + extraCheckedTotal + specialBagTotal;
 
+              const outboundAirlineRef =
+                selectedOutboundOffer.airlineDirectComparison?.[0]
+                  ?.directWebsitePriceTotal ||
+                selectedOutboundOffer.pricingBreakdown.airlineDirectCashPriceTotal ||
+                outboundLegTotal;
+              const returnAirlineRef =
+                tripType === "ROUND_TRIP" && selectedReturnOffer && isSplitPerLeg
+                  ? selectedReturnOffer.airlineDirectComparison?.[0]
+                      ?.directWebsitePriceTotal ||
+                    selectedReturnOffer.pricingBreakdown.airlineDirectCashPriceTotal ||
+                    returnLegTotal
+                  : 0;
+              const airlineDirectTotal =
+                outboundAirlineRef +
+                returnAirlineRef +
+                extraCheckedTotal +
+                specialBagTotal;
+              const totalSavingsVsAirline = Math.max(
+                0,
+                airlineDirectTotal - finalPurchaseTotal
+              );
+              const savingsPercent =
+                airlineDirectTotal > 0
+                  ? Math.round((totalSavingsVsAirline / airlineDirectTotal) * 100)
+                  : 0;
+
               const totalPaxSidebar = Math.max(1, adults + childrenAges.length);
               const paidPaxSidebar = Math.max(
                 1,
@@ -1911,11 +1937,11 @@ export function FlightSearchExperience({
 
                   {/* Trecho 1: Ida */}
                   <div className="p-3 rounded-xl bg-white/10 border border-white/15 space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-mono font-bold text-[#BD9472] uppercase">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-mono font-bold text-[#BD9472] uppercase whitespace-nowrap">
                         1. Voo de Ida • {departureDate}
                       </span>
-                      <span className="font-mono font-bold text-emerald-300">
+                      <span className="font-mono font-bold text-emerald-300 whitespace-nowrap">
                         {formatBRL(outboundLegTotal)}
                       </span>
                     </div>
@@ -1925,7 +1951,7 @@ export function FlightSearchExperience({
                       {selectedOutboundOffer.destinationAirport.city} (
                       {selectedOutboundOffer.destinationAirport.iata})
                     </div>
-                    <div className="text-[11px] text-[#E8E2D9]/80">
+                    <div className="text-xs font-bold text-orange-400">
                       {selectedOutboundOffer.operatingAirlineName} • Voo{" "}
                       {selectedOutboundOffer.flightNumber} •{" "}
                       {selectedOutboundOffer.departureTime} -{" "}
@@ -1953,8 +1979,8 @@ export function FlightSearchExperience({
                     >
                       {selectedReturnOffer && retOriginAirport && retDestAirport ? (
                         <>
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-mono font-bold text-[#BD9472] uppercase flex items-center gap-1.5">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-mono font-bold text-[#BD9472] uppercase flex items-center gap-1.5 whitespace-nowrap">
                               <span>2. Voo de Volta • {returnDate}</span>
                               {selectedOutboundOffer &&
                                 selectedOutboundOffer.operatingAirlineCode !==
@@ -1964,9 +1990,9 @@ export function FlightSearchExperience({
                                   </span>
                                 )}
                             </span>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 shrink-0">
                               {returnLegTotal > 0 && (
-                                <span className="font-mono font-bold text-emerald-300">
+                                <span className="font-mono font-bold text-emerald-300 whitespace-nowrap">
                                   {formatBRL(returnLegTotal)}
                                 </span>
                               )}
@@ -1983,7 +2009,7 @@ export function FlightSearchExperience({
                             {retOriginAirport.city} ({retOriginAirport.iata}) →{" "}
                             {retDestAirport.city} ({retDestAirport.iata})
                           </div>
-                          <div className="text-[11px] text-[#E8E2D9]/80">
+                          <div className="text-xs font-bold text-orange-400">
                             {selectedReturnOffer.operatingAirlineName} • Voo{" "}
                             {retFlightNo} • {selectedReturnOffer.departureTime} -{" "}
                             {selectedReturnOffer.arrivalTime}
@@ -2145,6 +2171,31 @@ export function FlightSearchExperience({
                         {formatBRL(finalPurchaseTotal)}
                       </span>
                     </div>
+
+                    {/* Comparativo com Cia Aérea + Destaque de Economia */}
+                    {totalSavingsVsAirline > 0 && (
+                      <div className="mt-2.5 p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/45 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-[#E8E2D9]/85">
+                          <span>Preço direto na Cia Aérea:</span>
+                          <span className="font-mono font-semibold line-through text-red-300">
+                            {formatBRL(airlineDirectTotal)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-emerald-400/25">
+                          <span className="text-xs font-extrabold text-emerald-300 uppercase tracking-wide">
+                            Sua Economia na Sing:
+                          </span>
+                          <span className="font-mono text-base font-extrabold text-emerald-300 whitespace-nowrap">
+                            {formatBRL(totalSavingsVsAirline)}
+                            {savingsPercent > 0 && (
+                              <span className="ml-1.5 text-[11px] px-1.5 py-0.5 rounded bg-emerald-400/20 text-emerald-200">
+                                -{savingsPercent}%
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {isAllLegsClosed ? (
