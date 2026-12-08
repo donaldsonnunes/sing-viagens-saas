@@ -7,113 +7,135 @@ import {
   Phone,
   MapPin,
   Lock,
+  Award,
+  MessageCircle,
+  Plane,
 } from "lucide-react";
+
+const WHATSAPP_URL =
+  "https://wa.me/5511998007464?text=Ol%C3%A1%20Sing%20Turismo!%20Gostaria%20de%20falar%20com%20um%20especialista.";
 
 export function Footer() {
   return (
-    <footer className="bg-[#09090B] text-zinc-400 border-t border-white/10">
+    <footer className="bg-[#0B0F19] text-slate-400 border-t border-white/10">
       {/* Banner CTA Superior */}
-      <div className="border-b border-white/10 bg-white/[0.01]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-center justify-between gap-6">
+      <div className="border-b border-white/10 bg-gradient-to-r from-[#2563EB]/10 via-transparent to-purple-600/10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-4">
             <SingCompactSymbol className="w-11 h-11 shrink-0" />
             <div>
-              <h3 className="font-display text-lg font-bold text-white tracking-tight">
+              <h3 className="font-display text-lg font-extrabold text-white tracking-tight">
                 Sing Viagens e Turismo — O Elo entre Pessoas e Eventos
               </h3>
-              <p className="text-xs sm:text-sm text-zinc-400">
-                Passagens aéreas com economia comparada para você viver seus melhores shows e destinos.
+              <p className="text-xs sm:text-sm text-slate-400">
+                Passagens aéreas com comparativo real ao lado das companhias aéreas para shows, festivais e grandes destinos.
               </p>
             </div>
           </div>
           <div className="flex flex-wrap gap-3">
             <Link
               href="/pesquisa"
-              className="px-5 py-2.5 rounded-xl bg-[#BD9472] text-[#09090B] font-display font-bold text-xs sm:text-sm hover:bg-[#D4AF8E] transition shadow-[0_0_20px_rgba(189,148,114,0.3)]"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-display font-bold text-xs sm:text-sm transition shadow-[0_6px_24px_rgba(37,99,235,0.4)]"
             >
-              Pesquisar Passagens Agora
+              <Plane className="w-4 h-4" />
+              <span>Buscar e Comparar Passagens</span>
             </Link>
-            <Link
-              href="/contato"
-              className="px-5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-zinc-200 font-display font-semibold text-xs sm:text-sm hover:bg-white/10 transition"
+            <a
+              href={WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-display font-bold text-xs sm:text-sm hover:bg-emerald-500/25 transition"
             >
-              Falar no WhatsApp
-            </Link>
+              <MessageCircle className="w-4 h-4" />
+              <span>Suporte WhatsApp</span>
+            </a>
           </div>
         </div>
       </div>
 
-      {/* Colunas Limpas (Sem informações técnicas de Design Tokens, Portfólio ou Depoimentos) */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-14 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
-        {/* Coluna 1: Identidade */}
+      {/* Colunas Principais */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
+        {/* Coluna 1: Identidade + Contato */}
         <div className="space-y-4">
-          <div className="w-44 rounded-2xl overflow-hidden border border-white/10 bg-black p-2.5">
-            <img
-              src="/logo.png"
-              alt="Logo Sing Viagens e Turismo"
-              className="w-full h-auto object-contain"
-            />
+          <div className="flex items-center gap-2.5">
+            <SingCompactSymbol className="w-9 h-9" />
+            <div>
+              <div className="font-display text-base font-extrabold text-white leading-none">
+                Sing<span className="text-[#60A5FA]">Turismo</span>
+              </div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 mt-0.5">
+                Agência Oficial de Viagens
+              </div>
+            </div>
           </div>
-          <p className="text-xs text-zinc-400 leading-relaxed">
-            Especialistas em conectar você aos maiores shows, festivais e destinos do Brasil e do mundo através de passagens aéreas com preços comparados em tempo real.
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Especialistas em conectar você aos maiores shows, festivais e destinos do Brasil e do mundo com passagens aéreas comparadas lado a lado com as companhias aéreas.
           </p>
-          <div className="pt-1 space-y-1.5 text-xs text-zinc-400">
-            <div className="flex items-center gap-2">
-              <Phone className="w-3.5 h-3.5 text-[#BD9472]" />
-              <span>+55 (11) 99800-7464 (WhatsApp)</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Mail className="w-3.5 h-3.5 text-[#BD9472]" />
+          <div className="pt-1 space-y-2 text-xs text-slate-300">
+            <a
+              href={WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-2 hover:text-emerald-400 transition"
+            >
+              <Phone className="w-3.5 h-3.5 text-[#10B981]" />
+              <span className="tabular-nums">(11) 99800-7464 (WhatsApp)</span>
+            </a>
+            <a
+              href="mailto:contato@singviagens.com.br"
+              className="flex items-center gap-2 hover:text-blue-400 transition"
+            >
+              <Mail className="w-3.5 h-3.5 text-[#60A5FA]" />
               <span>contato@singviagens.com.br</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <MapPin className="w-3.5 h-3.5 text-[#BD9472]" />
+            </a>
+            <div className="flex items-center gap-2 text-slate-400">
+              <MapPin className="w-3.5 h-3.5 text-slate-500" />
               <span>São Paulo, SP • Emissão Nacional e Internacional</span>
             </div>
           </div>
         </div>
 
-        {/* Coluna 2: Passagens Aéreas */}
+        {/* Coluna 2: Passagens & Modalidades */}
         <div>
           <h4 className="font-display text-xs font-bold uppercase tracking-wider text-white mb-4">
-            Passagens Aéreas
+            Passagens & Eventos
           </h4>
           <ul className="space-y-2.5 text-xs">
             <li>
-              <Link href="/pesquisa" className="hover:text-[#BD9472] transition">
-                Buscador e Comparador de Voos
+              <Link href="/pesquisa" className="hover:text-white transition">
+                Buscar e Comparar Voos
               </Link>
             </li>
             <li>
               <Link
                 href="/servicos/viagens-para-shows-e-eventos"
-                className="hover:text-[#BD9472] transition"
+                className="hover:text-white transition"
               >
-                Passagens para Shows e Festivais
+                Shows & Festivais
               </Link>
             </li>
             <li>
               <Link
                 href="/servicos/passagens-aereas-inteligentes"
-                className="hover:text-[#BD9472] transition"
+                className="hover:text-white transition"
               >
-                Voos Nacionais e Internacionais
+                Menor Tarifa Auditada
               </Link>
             </li>
             <li>
               <Link
                 href="/servicos/hospedagens-e-pacotes-vip"
-                className="hover:text-[#BD9472] transition"
+                className="hover:text-white transition"
               >
-                Passagens em Classe Executiva
+                Classe Executiva (até 40% off)
               </Link>
             </li>
             <li>
               <Link
                 href="/servicos/viagens-corporativas-e-grupos"
-                className="hover:text-[#BD9472] transition"
+                className="hover:text-white transition"
               >
-                Passagens para Grupos e Equipes
+                Grupos & Bandas
               </Link>
             </li>
           </ul>
@@ -122,74 +144,104 @@ export function Footer() {
         {/* Coluna 3: Atendimento & Institucional */}
         <div>
           <h4 className="font-display text-xs font-bold uppercase tracking-wider text-white mb-4">
-            Atendimento & Suporte
+            Atendimento & Institucional
           </h4>
           <ul className="space-y-2.5 text-xs">
             <li>
-              <Link href="/sobre" className="hover:text-[#BD9472] transition">
-                Sobre a Sing Turismo
+              <Link href="/radar" className="hover:text-white transition">
+                Radar de Melhores Datas
               </Link>
             </li>
             <li>
-              <Link href="/contato" className="hover:text-[#BD9472] transition">
-                Falar com Consultor / Cotação
+              <Link href="/sobre" className="hover:text-white transition">
+                Sobre a Sing Viagens
               </Link>
             </li>
             <li>
-              <Link href="/checkout" className="hover:text-[#BD9472] transition">
-                Checkout & Emissão Online
+              <Link href="/contato" className="hover:text-white transition">
+                Falar com Especialista
               </Link>
             </li>
             <li>
-              <Link href="/faq" className="hover:text-[#BD9472] transition">
+              <Link href="/faq" className="hover:text-white transition">
                 Perguntas Frequentes (FAQ)
               </Link>
             </li>
             <li>
-              <Link href="/blog" className="hover:text-[#BD9472] transition">
-                Dicas de Viagem e Shows (Blog)
+              <Link href="/blog" className="hover:text-white transition">
+                Guias de Viagem & Shows
               </Link>
             </li>
           </ul>
         </div>
 
-        {/* Coluna 4: Área do Cliente & Legal */}
-        <div>
-          <h4 className="font-display text-xs font-bold uppercase tracking-wider text-white mb-4">
-            Minha Conta & Legal
-          </h4>
-          <ul className="space-y-2.5 text-xs">
-            <li>
-              <Link href="/conta" className="hover:text-[#BD9472] transition">
-                Login e Histórico de Buscas
-              </Link>
-            </li>
-            <li>
-              <Link href="/privacidade" className="hover:text-[#BD9472] transition">
-                Política de Privacidade (LGPD)
-              </Link>
-            </li>
-            <li>
-              <Link href="/termos" className="hover:text-[#BD9472] transition">
-                Termos de Uso e Regras de Cancelamento
-              </Link>
-            </li>
-          </ul>
+        {/* Coluna 4: Área do Cliente & Selos */}
+        <div className="space-y-5">
+          <div>
+            <h4 className="font-display text-xs font-bold uppercase tracking-wider text-white mb-4">
+              Área do Cliente & Legal
+            </h4>
+            <ul className="space-y-2.5 text-xs">
+              <li>
+                <Link href="/conta" className="hover:text-white transition">
+                  Minha Conta & Histórico de Voos
+                </Link>
+              </li>
+              <li>
+                <Link href="/checkout" className="hover:text-white transition">
+                  Checkout & Emissão Segura
+                </Link>
+              </li>
+              <li>
+                <Link href="/privacidade" className="hover:text-white transition">
+                  Política de Privacidade (LGPD)
+                </Link>
+              </li>
+              <li>
+                <Link href="/termos" className="hover:text-white transition">
+                  Termos de Uso e Cancelamento
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Selos Cadastur + Segurança */}
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-2.5 flex items-center gap-2">
+              <Award className="w-4 h-4 text-[#10B981] shrink-0" />
+              <div>
+                <div className="text-[10px] font-bold text-white leading-tight">
+                  CADASTUR
+                </div>
+                <div className="text-[9px] text-slate-400">Agência Regular</div>
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-2.5 flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[#60A5FA] shrink-0" />
+              <div>
+                <div className="text-[10px] font-bold text-white leading-tight">
+                  SSL 256-bit
+                </div>
+                <div className="text-[9px] text-slate-400">Emissão Oficial</div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
       {/* Rodapé Legal */}
-      <div className="border-t border-white/10 py-6 px-4 text-xs text-zinc-500">
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div className="border-t border-white/10 py-6 px-4 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#BD9472]" />
+            <ShieldCheck className="w-4 h-4 text-[#10B981]" />
             <span>
               © {new Date().getFullYear()} Sing Viagens e Turismo. Todos os direitos reservados.
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <Lock className="w-3.5 h-3.5 text-[#BD9472]" />
-            <span>Ambiente Seguro • Emissão Oficial com Código Localizador</span>
+          <div className="flex flex-wrap items-center gap-4 text-[11px]">
+            <span>Cadastur Ministério do Turismo</span>
+            <span className="hidden sm:inline text-slate-700">•</span>
+            <span>Localizador Oficial da Companhia Aérea</span>
           </div>
         </div>
       </div>

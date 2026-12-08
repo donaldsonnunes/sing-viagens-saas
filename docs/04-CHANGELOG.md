@@ -4,6 +4,24 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.5.0] — 2026-12-08
+### Melhorado (Redesign Modern Travel-Tech & Live Entertainment da Homepage e Design System)
+- **Novo Design System (`src/app/globals.css`, `src/app/layout.tsx`)**:
+  - Paleta modernizada combinando clareza de OTA com energia de eventos ao vivo: canvas `#F8FAFC`, cards `#FFFFFF`, contraste Deep Midnight Navy `#0B0F19`, cor primária Azul Royal `#2563EB` / Índigo `#4F46E5`, badges de economia em Verde Esmeralda `#10B981` e gradiente Roxo → Magenta exclusivo em tags de shows/festivais.
+  - Tipografia **Plus Jakarta Sans** para títulos e **Inter** com `tabular-nums` para valores monetários.
+- **Navbar Minimalista Sticky & Rodapé Completo (`src/components/Navbar.tsx`, `src/components/Footer.tsx`)**:
+  - Navegação enxuta para visitantes/clientes (`Buscar Voos`, `Shows & Festivais`, `Classe Executiva`, `Dúvidas`), botão rápido de suporte **WhatsApp** e CTA destaque **Minha Conta / Entrar** (preservando o botão `Sair` ao lado do nome e o escopo estrito de Workspace Admin RBAC).
+  - Footer estruturado em `#0B0F19` com selos **Cadastur** e **SSL 256-bit**, contatos `(11) 99800-7464` / `contato@singviagens.com.br` e links da área do cliente.
+- **Hero de Alta Conversão + Buscador na Primeira Dobra (`src/app/page.tsx`, `src/components/FlightSearchExperience.tsx`, `src/components/AirportCombobox.tsx`)**:
+  - Headline de impacto, card flutuante Glassmorphism de **Comparativo Real** (`Sing Turismo R$ 1.250 — Economia de R$ 250` vs `Direto na Cia Aérea R$ 1.500 — Mesmo voo LA3418`), buscador completo integrado já acima da dobra com ícones, CTA **Buscar e Comparar Passagens** (sem menções técnicas como "API Real") e barra social proof das companhias comparadas.
+- **Agenda de Shows Dark `#0B0F19` + Alerta WhatsApp Simplificado (`src/components/PortalShowsAndAlertSection.tsx`, `public/shows/*.jpg`)**:
+  - 4 cards verticais com fotografias editoriais atmosféricas de shows (`GIG`, `GRU`, `LIS`, `MIA`), overlay escuro, tags roxo-magenta e botão direto **Simular Voo para este Show**.
+  - Banner horizontal de monitoramento de tarifas simplificado com apenas **3 campos inline** (`Qual Show ou Artista?`, `Cidade de Saída` com `AirportCombobox` e `Seu WhatsApp`) + **Ativar Alerta Gratuito**.
+- **Bento Grid Assimétrico, Modalidades Compactas e FAQ Accordion (`src/app/page.tsx`, `src/components/FaqAccordion.tsx`)**:
+  - Bento Grid de 4 diferenciais (*Comparativo Lado a Lado*, *Logística de Evento*, *Código Localizador Oficial*, *Suporte Humano via WhatsApp*), 4 cards horizontais de modalidades de emissão e Accordion limpo com as 5 dúvidas principais.
+
+---
+
 ## [4.4.3] — 2026-12-07
 ### Corrigido (Detecção Dinâmica de Provedores OAuth Ativos no Supabase)
 - **Endpoint `/api/account?mode=oauth_providers` + Ocultação Inteligente (`src/app/api/account/route.ts`, `src/app/conta/page.tsx`)**:

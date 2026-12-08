@@ -5,7 +5,6 @@ import Link from "next/link";
 import { isSameCityAirports } from "@/data/airports";
 import { AirportCombobox } from "@/components/AirportCombobox";
 import {
-  Sparkles,
   Calendar,
   MapPin,
   Plane,
@@ -13,27 +12,144 @@ import {
   CheckCircle2,
   ArrowRight,
   Music,
+  PlaneTakeoff,
+  MessageCircle,
+  Sparkles,
 } from "lucide-react";
 
+interface FeaturedShowCard {
+  id: string;
+  title: string;
+  artistOrTour: string;
+  venueName: string;
+  city: string;
+  destinationIata: string;
+  eventDateLabel: string;
+  suggestedDepartureDate: string;
+  suggestedReturnDate: string;
+  categoryBadge: string;
+  active?: boolean;
+}
+
+const DEFAULT_FEATURED_SHOWS: FeaturedShowCard[] = [
+  {
+    id: "show-1",
+    title: "Rock in Rio — Edição Especial",
+    artistOrTour: "Palco Mundo & Sunset",
+    venueName: "Cidade do Rock (Barra)",
+    city: "Rio de Janeiro",
+    destinationIata: "GIG",
+    eventDateLabel: "Setembro • Fim de Semana Principal",
+    suggestedDepartureDate: "2026-09-18",
+    suggestedReturnDate: "2026-09-21",
+    categoryBadge: "Mega Festival",
+    active: true,
+  },
+  {
+    id: "show-2",
+    title: "The Town & Grandes Turnês SP",
+    artistOrTour: "Allianz Parque & Interlagos",
+    venueName: "Interlagos / Allianz Parque",
+    city: "São Paulo",
+    destinationIata: "GRU",
+    eventDateLabel: "Temporada de Shows 2026/2027",
+    suggestedDepartureDate: "2026-11-20",
+    suggestedReturnDate: "2026-11-23",
+    categoryBadge: "Shows Internacionais",
+    active: true,
+  },
+  {
+    id: "show-3",
+    title: "Rock in Rio Lisboa & Europa",
+    artistOrTour: "Parque Tejo — Lisboa",
+    venueName: "Parque Tejo",
+    city: "Lisboa",
+    destinationIata: "LIS",
+    eventDateLabel: "Verão Europeu",
+    suggestedDepartureDate: "2027-06-18",
+    suggestedReturnDate: "2027-06-25",
+    categoryBadge: "Festival Internacional",
+    active: true,
+  },
+  {
+    id: "show-4",
+    title: "Grandes Arenas Miami",
+    artistOrTour: "Hard Rock Stadium & Kaseya Center",
+    venueName: "Miami Arena District",
+    city: "Miami",
+    destinationIata: "MIA",
+    eventDateLabel: "Temporada Internacional EUA",
+    suggestedDepartureDate: "2027-03-12",
+    suggestedReturnDate: "2027-03-18",
+    categoryBadge: "Turnê Mundial",
+    active: true,
+  },
+];
+
+function resolveShowImage(iata: string, idx: number): string {
+  const code = String(iata || "").toUpperCase();
+  if (code === "GIG" || code === "SDU" || code === "RIO") {
+    return "/shows/rock-in-rio-gig.jpg";
+  }
+  if (code === "GRU" || code === "CGH" || code === "VCP" || code === "SAO") {
+    return "/shows/the-town-gru.jpg";
+  }
+  if (code === "LIS" || code === "OPO") {
+    return "/shows/rock-in-rio-lis.jpg";
+  }
+  if (code === "MIA" || code === "MCO" || code === "JFK") {
+    return "/shows/arenas-miami-mia.jpg";
+  }
+  const fallbacks = [
+    "/shows/rock-in-rio-gig.jpg",
+    "/shows/the-town-gru.jpg",
+    "/shows/rock-in-rio-lis.jpg",
+    "/shows/arenas-miami-mia.jpg",
+  ];
+  return fallbacks[idx % fallbacks.length];
+}
+
+function slugifyTitle(title: string): string {
+  return String(title || "show")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function formatWhatsAppInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 11);
+  if (digits.length > 6) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(
+      2,
+      digits.length === 11 ? 7 : 6
+    )}-${digits.slice(digits.length === 11 ? 7 : 6)}`;
+  }
+  if (digits.length > 2) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  }
+  return digits;
+}
+
 export function PortalShowsAndAlertSection() {
-  const [shows, setShows] = useState<any[]>([]);
-  const [customerName, setCustomerName] = useState("");
-  const [customerWhatsapp, setCustomerWhatsapp] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
+  const [shows, setShows] = useState<FeaturedShowCard[]>(DEFAULT_FEATURED_SHOWS);
   const [showOrEventName, setShowOrEventName] = useState("");
   const [originIata, setOriginIata] = useState("GRU");
-  const [destinationIata, setDestinationIata] = useState("GIG");
-  const [targetMonthOrDate, setTargetMonthOrDate] = useState("Setembro/2026");
-  const [targetDepartureDate, setTargetDepartureDate] = useState("");
+  const [customerWhatsapp, setCustomerWhatsapp] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [alertSaved, setAlertSaved] = useState(false);
+  const [alertError, setAlertError] = useState("");
 
   useEffect(() => {
     fetch("/api/portal")
       .then((r) => r.json())
       .then((data) => {
-        if (Array.isArray(data.shows)) {
-          setShows(data.shows.filter((s: any) => s.active !== false));
+        if (Array.isArray(data.shows) && data.shows.length > 0) {
+          const activeShows = data.shows.filter((s: any) => s.active !== false);
+          if (activeShows.length > 0) {
+            setShows(activeShows.slice(0, 4));
+          }
         }
       })
       .catch(() => {});
@@ -41,9 +157,19 @@ export function PortalShowsAndAlertSection() {
 
   const handleCreateAlert = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSameCityAirports(originIata, destinationIata)) {
+    setAlertError("");
+    const cleanShow = showOrEventName.trim();
+    const cleanPhone = customerWhatsapp.trim();
+    const cleanOrigin = (originIata || "GRU").trim().toUpperCase();
+
+    if (!cleanShow || !cleanPhone) {
+      setAlertError("Informe o show/artista e o seu WhatsApp para ativar o alerta.");
       return;
     }
+
+    // Define destino coerente diferente da origem para manter consistência na base de alertas
+    const inferredDest = isSameCityAirports(cleanOrigin, "GIG") ? "GRU" : "GIG";
+
     setSubmitting(true);
     setAlertSaved(false);
     try {
@@ -52,266 +178,267 @@ export function PortalShowsAndAlertSection() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "CREATE_PRICE_ALERT",
-          customerName,
-          customerWhatsapp,
-          customerEmail,
-          showOrEventName,
-          originIata,
-          destinationIata,
-          targetMonthOrDate,
-          targetDepartureDate,
+          customerName: "Fã Sing Turismo",
+          customerWhatsapp: cleanPhone,
+          customerEmail: "",
+          showOrEventName: cleanShow,
+          originIata: cleanOrigin,
+          destinationIata: inferredDest,
+          targetMonthOrDate: "Próxima temporada",
+          targetDepartureDate: "",
         }),
       });
       if (res.ok) {
         setAlertSaved(true);
         setShowOrEventName("");
+      } else {
+        const err = await res.json().catch(() => null);
+        setAlertError(err?.error || "Não foi possível salvar seu alerta agora.");
       }
+    } catch {
+      setAlertError("Erro de conexão ao registrar o alerta.");
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-16">
-      {/* 1. Vitrine Dinâmica de Próximos Shows & Festivais (Gerenciada no Admin) */}
-      {shows.length > 0 && (
-        <div className="space-y-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-widest text-[#BD9472]">
-              <Music className="w-3.5 h-3.5" />
-              <span>Agenda de Shows & Destinos Conectados</span>
-            </span>
-            <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#09090B]">
-              Próximos Shows, Festivais e Turnês em Alta
-            </h2>
-          </div>
-          <p className="text-sm text-zinc-500 max-w-md">
-            Escolha o seu evento abaixo para já simular passagens aéreas chegando com antecedência na cidade do show.
-          </p>
-        </div>
+    <>
+      {/* 3. SEÇÃO "AGENDA DE SHOWS & DESTINOS CONECTADOS" — FUNDO DARK #0B0F19 */}
+      <section
+        id="shows-agenda"
+        className="relative bg-[#0B0F19] text-white py-20 sm:py-24 overflow-hidden border-y border-white/10"
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 right-0 w-[560px] h-[560px] rounded-full opacity-20 blur-[130px]"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(168,85,247,0.55) 0%, rgba(236,72,153,0.3) 45%, transparent 75%)",
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 left-0 w-[520px] h-[520px] rounded-full opacity-20 blur-[130px]"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(37,99,235,0.55) 0%, rgba(79,70,229,0.25) 50%, transparent 75%)",
+          }}
+        />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-          {shows.map((show) => (
-            <div
-              key={show.id}
-              className="rounded-3xl bg-white border border-zinc-200/90 hover:border-[#BD9472] p-6 shadow-xs hover:shadow-xl transition-all duration-300 flex flex-col justify-between gap-5 group"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="px-2.5 py-1 rounded-full bg-[#172C3B] text-[#BD9472] text-[10px] font-bold uppercase tracking-wider">
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
+            <div className="space-y-3 max-w-2xl">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gradient-to-r from-purple-600/25 to-fuchsia-600/25 border border-fuchsia-400/35 text-[11px] font-bold uppercase tracking-widest text-fuchsia-200">
+                <Music className="w-3.5 h-3.5 text-fuchsia-300" />
+                <span>Agenda de Shows & Destinos Conectados</span>
+              </span>
+              <h2 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight text-white leading-[1.1]">
+                Os maiores palcos do mundo com voo pronto para embarcar
+              </h2>
+            </div>
+            <p className="text-sm text-slate-400 max-w-md leading-relaxed">
+              Simule passagens com datas pensadas para chegar descansado antes da abertura dos portões e economizar frente às companhias aéreas.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {shows.map((show, idx) => (
+              <div
+                key={show.id}
+                className="group relative rounded-3xl overflow-hidden bg-[#111827] border border-white/10 hover:border-[#3B82F6]/60 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] transition-all duration-300 hover:-translate-y-1.5 flex flex-col justify-between min-h-[430px]"
+              >
+                {/* Imagem atmosférica de show com overlay escuro */}
+                <div className="absolute inset-0">
+                  <img
+                    src={resolveShowImage(show.destinationIata, idx)}
+                    alt={`${show.title} — ${show.city}`}
+                    className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F19] via-[#0B0F19]/80 to-[#0B0F19]/30" />
+                </div>
+
+                {/* Topo do Card: Tag Roxo-Magenta + Badge Aeroporto */}
+                <div className="relative z-10 p-5 flex items-center justify-between gap-2">
+                  <span className="px-2.5 py-1 rounded-full bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md">
                     {show.categoryBadge}
                   </span>
-                  <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-zinc-100 text-[#09090B]">
-                    {show.destinationIata}
+                  <span className="font-mono text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#0B0F19]/85 border border-white/15 text-blue-200 backdrop-blur-md">
+                    Destino: {show.destinationIata}
                   </span>
                 </div>
 
-                <h3 className="font-display text-lg font-extrabold text-[#09090B] group-hover:text-[#172C3B] transition">
-                  {show.title}
-                </h3>
-                <p className="text-xs font-semibold text-[#BD9472]">
-                  {show.artistOrTour}
-                </p>
-
-                <div className="pt-2 space-y-1.5 text-xs text-zinc-500 border-t border-zinc-100">
-                  <div className="flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-[#BD9472] shrink-0" />
-                    <span>
-                      {show.venueName} — <strong className="text-[#09090B]">{show.city}</strong>
-                    </span>
+                {/* Conteúdo Inferior do Card */}
+                <div className="relative z-10 p-5 pt-20 space-y-4">
+                  <div className="space-y-1.5">
+                    <h3 className="font-display text-xl font-extrabold text-white leading-snug group-hover:text-blue-200 transition">
+                      {show.title}
+                    </h3>
+                    <p className="text-xs font-semibold text-fuchsia-300">
+                      {show.artistOrTour}
+                    </p>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-[#BD9472] shrink-0" />
-                    <span>{show.eventDateLabel}</span>
+
+                  <div className="space-y-1.5 text-xs text-slate-300 pt-2 border-t border-white/10">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
+                      <span className="truncate">{show.eventDateLabel}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <MapPin className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+                      <span className="truncate">
+                        {show.venueName} • <strong className="text-white">{show.city}</strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <Link
+                      href={`/pesquisa?destination=${show.destinationIata}&departureDate=${show.suggestedDepartureDate}&returnDate=${show.suggestedReturnDate}`}
+                      className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-display font-bold text-xs shadow-[0_8px_24px_rgba(37,99,235,0.45)] transition-all"
+                    >
+                      <Plane className="w-3.5 h-3.5" />
+                      <span>Simular Voo para este Show</span>
+                    </Link>
+                    <Link
+                      href={`/shows/${slugifyTitle(show.title)}`}
+                      className="w-full inline-flex items-center justify-center gap-1 py-1.5 text-[11px] font-semibold text-slate-300 hover:text-white transition"
+                    >
+                      <span>Ver guia do evento</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </Link>
                   </div>
                 </div>
               </div>
-
-              <div className="space-y-2">
-                <Link
-                  href={`/pesquisa?destination=${show.destinationIata}&departureDate=${show.suggestedDepartureDate}&returnDate=${show.suggestedReturnDate}`}
-                  className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#09090B] text-white font-semibold text-xs group-hover:bg-[#BD9472] group-hover:text-[#09090B] transition"
-                >
-                  <Plane className="w-3.5 h-3.5" />
-                  <span>Buscar Voo para este Show</span>
-                </Link>
-                <Link
-                  href={`/shows/${String(show.title || "show")
-                    .normalize("NFD")
-                    .replace(/[\u0300-\u036f]/g, "")
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, "-")
-                    .replace(/^-+|-+$/g, "")}`}
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-100 text-[#172C3B] font-semibold text-[11px] hover:bg-zinc-200 transition"
-                >
-                  <span>Guia do Show, Hotéis & Grupos</span>
-                  <ArrowRight className="w-3 h-3" />
-                </Link>
-              </div>
-            </div>
-          ))}
-        </div>
-        </div>
-      )}
-
-      {/* 2. Captação de Alerta de Preço para o Meu Show (Salva nos Leads do Admin) */}
-      <div className="rounded-3xl bg-gradient-to-br from-[#09090B] via-[#172C3B] to-[#09090B] text-white p-8 sm:p-10 border border-[#BD9472]/35 shadow-xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        <div className="lg:col-span-5 space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#BD9472]/20 border border-[#BD9472]/40 text-[#BD9472] text-xs font-bold">
-            <BellRing className="w-3.5 h-3.5" />
-            <span>Monitoramento Inteligente de Tarifas</span>
+            ))}
           </div>
-          <h3 className="font-display text-2xl sm:text-3xl font-extrabold text-white leading-tight">
-            Já comprou o ingresso? Ative o Alerta de Passagem para o Seu Show
-          </h3>
-          <p className="text-xs sm:text-sm text-[#E8E2D9]/80 leading-relaxed">
-            Informe para qual show ou festival você vai e de qual cidade pretende sair. Nossa equipe monitora a queda do milheiro nas companhias aéreas e avisa você no WhatsApp no momento ideal de emitir.
-          </p>
         </div>
+      </section>
 
-        <div className="lg:col-span-7">
-          {alertSaved ? (
-            <div className="rounded-2xl bg-white/10 border border-emerald-400/40 p-6 text-center space-y-3">
-              <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
-              <h4 className="text-lg font-extrabold text-white">
-                Alerta de Passagem Registrado com Sucesso!
-              </h4>
-              <p className="text-xs text-[#E8E2D9]/85 max-w-md mx-auto">
-                Recebemos o seu pedido de monitoramento. Assim que identificarmos a melhor janela tarifária para o seu show, avisaremos no seu WhatsApp ({customerWhatsapp}).
-              </p>
-              <button
-                type="button"
-                onClick={() => setAlertSaved(false)}
-                className="px-4 py-2 rounded-xl bg-[#BD9472] text-[#09090B] font-bold text-xs"
-              >
-                Cadastrar Outro Alerta
-              </button>
+      {/* 4. MONITORAMENTO INTELIGENTE DE TARIFAS — ALERTA WHATSAPP SIMPLIFICADO (3 CAMPOS INLINE) */}
+      <section className="py-16 sm:py-20 bg-[#F8FAFC]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="relative rounded-3xl bg-white border border-slate-200/90 shadow-[0_20px_50px_-20px_rgba(15,23,42,0.1)] p-6 sm:p-8 lg:p-10 overflow-hidden">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-24 -top-24 w-72 h-72 rounded-full opacity-15 blur-3xl bg-gradient-to-br from-[#2563EB] to-[#10B981]"
+            />
+
+            <div className="relative space-y-6">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold uppercase tracking-wider">
+                    <BellRing className="w-3.5 h-3.5 text-[#10B981]" />
+                    <span>Monitoramento Inteligente de Tarifas</span>
+                  </div>
+                  <h3 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] tracking-tight">
+                    Avisa no WhatsApp quando a passagem do seu show cair de preço
+                  </h3>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-500 max-w-md">
+                  Sem cadastro longo. Informe o evento, sua cidade de saída e seu WhatsApp — monitoramos a tarifa diariamente e avisamos na melhor janela.
+                </p>
+              </div>
+
+              {alertSaved ? (
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <CheckCircle2 className="w-8 h-8 text-[#10B981] shrink-0" />
+                    <div>
+                      <div className="font-display text-sm sm:text-base font-extrabold text-[#0F172A]">
+                        Alerta Gratuito Ativado!
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        Assim que a tarifa baixar para o seu evento, nossa equipe avisará no WhatsApp{" "}
+                        <strong className="tabular-nums">{customerWhatsapp}</strong>.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAlertSaved(false)}
+                    className="px-4 py-2 rounded-xl bg-[#0B0F19] text-white text-xs font-bold hover:bg-[#1E293B] transition shrink-0"
+                  >
+                    Criar Outro Alerta
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleCreateAlert}
+                  className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.25fr_1.15fr_1fr_auto] gap-3 items-end"
+                >
+                  {/* Campo 1: Qual Show ou Artista? */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
+                      Qual Show ou Artista?
+                    </label>
+                    <div className="flex items-center gap-2 rounded-xl bg-[#F8FAFC] border border-slate-200 focus-within:border-[#2563EB] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2563EB]/15 px-3.5 py-2.5 transition">
+                      <Sparkles className="w-4 h-4 text-purple-500 shrink-0" />
+                      <input
+                        type="text"
+                        required
+                        value={showOrEventName}
+                        onChange={(e) => setShowOrEventName(e.target.value)}
+                        placeholder="Ex: Rock in Rio, Coldplay, The Town..."
+                        className="w-full bg-transparent text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Campo 2: Cidade de Saída */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
+                      Cidade de Saída
+                    </label>
+                    <AirportCombobox
+                      label="Cidade de Saída"
+                      placeholder="Ex: São Paulo, BH, Florianópolis..."
+                      value={originIata}
+                      onChange={(iata) => setOriginIata(iata)}
+                      variant="compact"
+                      icon={<PlaneTakeoff className="w-4 h-4" />}
+                    />
+                  </div>
+
+                  {/* Campo 3: Seu WhatsApp */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
+                      Seu WhatsApp
+                    </label>
+                    <div className="flex items-center gap-2 rounded-xl bg-[#F8FAFC] border border-slate-200 focus-within:border-[#2563EB] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2563EB]/15 px-3.5 py-2.5 transition">
+                      <MessageCircle className="w-4 h-4 text-[#10B981] shrink-0" />
+                      <input
+                        type="text"
+                        required
+                        value={customerWhatsapp}
+                        onChange={(e) =>
+                          setCustomerWhatsapp(formatWhatsAppInput(e.target.value))
+                        }
+                        placeholder="(11) 99800-7464"
+                        className="w-full bg-transparent text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Botão CTA */}
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="h-[46px] px-6 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white font-display font-bold text-xs sm:text-sm shadow-[0_8px_24px_rgba(16,185,129,0.35)] transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-60"
+                  >
+                    <BellRing className="w-4 h-4" />
+                    <span>{submitting ? "Ativando..." : "Ativar Alerta Gratuito"}</span>
+                  </button>
+                </form>
+              )}
+
+              {alertError && (
+                <div className="text-xs font-semibold text-red-600">{alertError}</div>
+              )}
             </div>
-          ) : (
-            <form
-              onSubmit={handleCreateAlert}
-              className="rounded-2xl bg-white/5 border border-white/10 p-5 sm:p-6 space-y-4"
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#E8E2D9] mb-1">
-                    Seu Nome
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="Ex: Rodrigo Almeida"
-                    className="w-full rounded-xl bg-white/10 border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#BD9472]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#E8E2D9] mb-1">
-                    Seu WhatsApp (Para Receber o Alerta)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={customerWhatsapp}
-                    onChange={(e) => setCustomerWhatsapp(e.target.value)}
-                    placeholder="(11) 99999-9999"
-                    className="w-full rounded-xl bg-white/10 border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#BD9472]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#E8E2D9] mb-1">
-                    Qual Show, Artista ou Festival você vai?
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={showOrEventName}
-                    onChange={(e) => setShowOrEventName(e.target.value)}
-                    placeholder="Ex: Rock in Rio, Coldplay, The Town..."
-                    className="w-full rounded-xl bg-white/10 border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#BD9472]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#E8E2D9] mb-1">
-                    Data ou Mês do Show
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={targetMonthOrDate}
-                    onChange={(e) => setTargetMonthOrDate(e.target.value)}
-                    placeholder="Ex: 18 de Setembro de 2026"
-                    className="w-full rounded-xl bg-white/10 border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#BD9472]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-[#E8E2D9] mb-1">
-                  Data Prevista de Ida do Voo{" "}
-                  <span className="font-normal text-zinc-400">
-                    (opcional — usada para varredura diária automática até o embarque)
-                  </span>
-                </label>
-                <input
-                  type="date"
-                  value={targetDepartureDate}
-                  onChange={(e) => setTargetDepartureDate(e.target.value)}
-                  className="w-full rounded-xl bg-white/10 border border-white/15 px-3.5 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-[#BD9472]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <AirportCombobox
-                  label="Cidade de Saída"
-                  placeholder="Digite sua cidade, aeroporto ou IATA..."
-                  value={originIata}
-                  onChange={(iata) => {
-                    setOriginIata(iata);
-                    if (destinationIata && isSameCityAirports(iata, destinationIata)) {
-                      setDestinationIata("");
-                    }
-                  }}
-                  excludeSameCityAs={destinationIata}
-                  variant="dark"
-                />
-                <AirportCombobox
-                  label="Cidade do Show (Destino)"
-                  placeholder="Digite cidade do show, aeroporto ou IATA..."
-                  value={destinationIata}
-                  onChange={(iata) => {
-                    setDestinationIata(iata);
-                    if (originIata && isSameCityAirports(originIata, iata)) {
-                      setOriginIata("");
-                    }
-                  }}
-                  excludeSameCityAs={originIata}
-                  variant="dark"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-3.5 rounded-xl bg-[#BD9472] text-[#09090B] font-display font-extrabold text-xs sm:text-sm hover:bg-[#D4AF8E] transition flex items-center justify-center gap-2 shadow-lg"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>
-                  {submitting
-                    ? "Ativando Alerta..."
-                    : "Ativar Alerta Gratuito de Passagem no Meu WhatsApp"}
-                </span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
-          )}
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </>
   );
 }

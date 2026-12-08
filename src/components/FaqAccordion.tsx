@@ -2,46 +2,57 @@
 
 import React, { useState } from "react";
 import { FAQ_ITEMS } from "@/data/siteContent";
-import { ChevronDown, HelpCircle } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 
-export function FaqAccordion() {
+export function FaqAccordion({ maxItems }: { maxItems?: number }) {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const items =
+    typeof maxItems === "number" && maxItems > 0
+      ? FAQ_ITEMS.slice(0, maxItems)
+      : FAQ_ITEMS;
 
   return (
     <div className="space-y-3 max-w-3xl mx-auto">
-      {FAQ_ITEMS.map((item, idx) => {
+      {items.map((item, idx) => {
         const isOpen = openIndex === idx;
         return (
           <div
             key={idx}
             className={`rounded-2xl border transition-all duration-200 overflow-hidden ${
               isOpen
-                ? "bg-white border-[#BD9472]/60 shadow-[0_8px_24px_rgba(9,9,11,0.05)]"
-                : "bg-white/70 border-zinc-200/80 hover:border-zinc-300"
+                ? "bg-white border-[#2563EB]/40 shadow-[0_12px_30px_-14px_rgba(37,99,235,0.22)]"
+                : "bg-white border-slate-200/90 hover:border-slate-300"
             }`}
           >
             <button
               type="button"
               onClick={() => setOpenIndex(isOpen ? null : idx)}
-              className="w-full text-left px-6 py-4 flex items-center justify-between gap-4"
+              aria-expanded={isOpen}
+              className="w-full text-left px-5 sm:px-6 py-4 flex items-center justify-between gap-4"
             >
-              <div className="flex items-center gap-3">
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-zinc-100 text-[#172C3B] shrink-0">
-                  {item.category.split(" ")[0]}
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-slate-100 text-[#2563EB] shrink-0">
+                  {String(idx + 1).padStart(2, "0")}
                 </span>
-                <span className="font-display text-sm sm:text-base font-bold text-[#09090B]">
+                <span className="font-display text-sm sm:text-base font-bold text-[#0F172A]">
                   {item.question}
                 </span>
               </div>
-              <ChevronDown
-                className={`w-4 h-4 text-[#BD9472] shrink-0 transition-transform duration-200 ${
-                  isOpen ? "rotate-180" : ""
+              <span
+                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                  isOpen ? "bg-[#2563EB] text-white" : "bg-slate-100 text-slate-500"
                 }`}
-              />
+              >
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    isOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </span>
             </button>
 
             {isOpen && (
-              <div className="px-6 pb-5 pt-1 text-xs sm:text-sm text-zinc-600 leading-relaxed border-t border-zinc-100 animate-fade-up">
+              <div className="px-5 sm:px-6 pb-5 pt-2 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 animate-fade-up">
                 {item.answer}
               </div>
             )}
