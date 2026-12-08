@@ -52,6 +52,7 @@ import {
   calculateCardInstallmentOption,
   getDefaultCardFeePercent,
 } from "@/lib/cardInstallments";
+import { parseAirlineConfirmationText } from "@/lib/ticketConfirmationParser";
 
 interface CrmAuditEntry {
   at: string;
@@ -238,6 +239,9 @@ export default function AdminCrmPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showTelegramPreview, setShowTelegramPreview] = useState(false);
+  const [showTicketExtractor, setShowTicketExtractor] = useState(false);
+  const [rawTicketPasteText, setRawTicketPasteText] = useState("");
+  const [ticketParseFeedback, setTicketParseFeedback] = useState("");
   const [ticketModalData, setTicketModalData] = useState<TicketCardRenderInput | null>(null);
   const [lastWhatsappDispatch, setLastWhatsappDispatch] = useState<{
     whatsappSent: boolean;
@@ -356,7 +360,57 @@ export default function AdminCrmPage() {
     setFeedbackMsg("");
     setErrorMsg("");
     setShowTelegramPreview(false);
+    setShowTicketExtractor(false);
+    setRawTicketPasteText("");
+    setTicketParseFeedback("");
     setLastWhatsappDispatch(null);
+  };
+
+  const handleExtractTicketFromText = (sourceText?: string) => {
+    const raw = (sourceText ?? rawTicketPasteText).trim();
+    if (!raw) {
+      setTicketParseFeedback(
+        "Cole o texto do e-mail, PDF ou mensagem de confirmação da companhia aérea primeiro."
+      );
+      return;
+    }
+    const parsed = parseAirlineConfirmationText(raw);
+    if (parsed.detectedFields.length === 0) {
+      setTicketParseFeedback(
+        "Não foram detectados PNR ou horários padrão no texto colado. Confira se o localizador/horários estão presentes."
+      );
+      return;
+    }
+    if (parsed.pnr) setFormPnr(parsed.pnr);
+    if (parsed.outboundDepartureTime) setFormOutDepTime(parsed.outboundDepartureTime);
+    if (parsed.outboundArrivalTime) setFormOutArrTime(parsed.outboundArrivalTime);
+    if (parsed.returnDepartureTime) setFormRetDepTime(parsed.returnDepartureTime);
+    if (parsed.returnArrivalTime) setFormRetArrTime(parsed.returnArrivalTime);
+    if (parsed.baggageSummary) setFormBaggageSummary(parsed.baggageSummary);
+    if (parsed.outboundStopsLabel) setFormOutStopsLabel(parsed.outboundStopsLabel);
+    if (parsed.returnStopsLabel) setFormRetStopsLabel(parsed.returnStopsLabel);
+
+    setTicketParseFeedback(
+      `✓ Extraído automaticamente (${parsed.detectedFields.length}): ${parsed.detectedFields.join(
+        " • "
+      )}. Confira os campos abaixo e clique em Salvar.`
+    );
+  };
+
+  const handlePasteAndExtractClipboard = async () => {
+    try {
+      const clip = await navigator.clipboard?.readText();
+      if (clip) {
+        setRawTicketPasteText(clip);
+        handleExtractTicketFromText(clip);
+      } else {
+        setTicketParseFeedback("A área de transferência está vazia.");
+      }
+    } catch {
+      setTicketParseFeedback(
+        "Permita acesso à área de transferência ou cole o texto manualmente (Ctrl+V) abaixo."
+      );
+    }
   };
 
   const handleNativeShareToApps = async () => {
@@ -1916,10 +1970,87 @@ export default function AdminCrmPage() {
 
               {/* 3. Preenchimento Operacional (Vendedor das Milhas, Emissão, Localizador & PIX) */}
               <div className="rounded-2xl bg-white border-2 border-[#172C3B]/20 p-5 space-y-4">
-                <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B] flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[#BD9472]" />
-                  <span>3. Dados da Emissão, Fornecedor de Milhas & Pagamento PIX</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B] flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-[#BD9472]" />
+                    <span>3. Dados da Emissão, Fornecedor de Milhas & Pagamento PIX</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowTicketExtractor((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-[#2563EB] text-[11px] font-extrabold transition"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>
+                      {showTicketExtractor
+                        ? "Ocultar Extrator Automático"
+                        : "Colar Confirmação da Cia (Auto-Preencher)"}
+                    </span>
+                  </button>
                 </div>
+
+                {showTicketExtractor && (
+                  <div className="rounded-xl bg-[#F8FAFC] border border-blue-200/90 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-extrabold text-[#0B0F19]">
+                          Extrator Automático de Localizador &amp; Horários (LATAM, GOL, Azul, TAP, AA...)
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Cole o e-mail de confirmação, texto do PDF ou mensagem do fornecedor para preencher PNR, horários, conexões e bagagem em 1 clique.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handlePasteAndExtractClipboard}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-[#2563EB] text-[11px] font-bold text-[#0B0F19] transition"
+                      >
+                        <ClipboardCopy className="w-3.5 h-3.5 text-[#2563EB]" />
+                        <span>Colar e Extrair</span>
+                      </button>
+                    </div>
+                    <textarea
+                      rows={4}
+                      value={rawTicketPasteText}
+                      onChange={(e) => setRawTicketPasteText(e.target.value)}
+                      placeholder="Ex.: Código da reserva: K9X4MP | Ida: Voo LA3418 GRU -> GIG 10:40 - 12:05 (Voo Direto) | Volta: Voo LA3419 18:30 - 19:55 | 1 mala despachada 23kg"
+                      className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs font-mono text-slate-800 focus:border-[#2563EB] focus:outline-none"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleExtractTicketFromText()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold transition"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Extrair e Preencher Campos</span>
+                      </button>
+                      {rawTicketPasteText && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRawTicketPasteText("");
+                            setTicketParseFeedback("");
+                          }}
+                          className="text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+                        >
+                          Limpar texto
+                        </button>
+                      )}
+                    </div>
+                    {ticketParseFeedback && (
+                      <div
+                        className={`rounded-lg px-3 py-2 text-[11px] font-bold ${
+                          ticketParseFeedback.startsWith("✓")
+                            ? "bg-emerald-50 border border-emerald-200 text-emerald-800"
+                            : "bg-amber-50 border border-amber-200 text-amber-800"
+                        }`}
+                      >
+                        {ticketParseFeedback}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>

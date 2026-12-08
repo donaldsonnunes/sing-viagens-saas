@@ -41,6 +41,8 @@ export default function CheckoutPage() {
     "CHECKOUT_FLIGHT"
   );
   const [selectedData, setSelectedData] = useState<any>(null);
+  const [directQuoteId, setDirectQuoteId] = useState<string>("");
+  const [directQuoteError, setDirectQuoteError] = useState<string>("");
   const [loggedUser, setLoggedUser] = useState<any>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [customerName, setCustomerName] = useState("");
@@ -429,6 +431,73 @@ export default function CheckoutPage() {
     };
 
     syncCheckoutAuth();
+
+    // Suporte a Link de Checkout Direto vindo de Cotação Assistida (?quote=COT-...)
+    const urlParams = new URLSearchParams(window.location.search);
+    const quoteParam = (urlParams.get("quote") || "").trim();
+    if (quoteParam) {
+      setDirectQuoteId(quoteParam);
+      setDirectQuoteError("");
+      fetch(`/api/checkout-quote/${encodeURIComponent(quoteParam)}`, {
+        cache: "no-store",
+      })
+        .then(async (res) => {
+          const data = await res.json().catch(() => null);
+          if (!res.ok || !data?.ok || !data?.checkoutPayload) {
+            setDirectQuoteError(
+              data?.error ||
+                "Não foi possível carregar esta proposta. Verifique com nossa equipe no WhatsApp."
+            );
+            return;
+          }
+          localStorage.setItem(
+            "sing_selected_checkout",
+            JSON.stringify(data.checkoutPayload)
+          );
+          setSelectedData(data.checkoutPayload);
+          if (data.customerPrefill?.name) {
+            setCustomerName((prev) => prev || data.customerPrefill.name);
+          }
+          if (data.customerPrefill?.email) {
+            setCustomerEmail((prev) => prev || data.customerPrefill.email);
+          }
+          if (data.customerPrefill?.phone) {
+            setCustomerPhone((prev) => prev || data.customerPrefill.phone);
+          }
+          if (data.customerPrefill?.cpf) {
+            setPayerCpf((prev) => prev || data.customerPrefill.cpf);
+          }
+          if (
+            Array.isArray(data.passengersPrefill) &&
+            data.passengersPrefill.length > 0
+          ) {
+            setPassengersDetails(
+              data.passengersPrefill.map((p: any, idx: number) => ({
+                typeLabel:
+                  p.typeLabel || (idx === 0 ? "Adulto 1 (Titular)" : `Passageiro ${idx + 1}`),
+                frequentPassengerId: "",
+                firstName: p.firstName || "",
+                lastName: p.lastName || "",
+                birthDate: p.birthDate || "",
+                cpf: p.cpf || "",
+                email: p.email || data.customerPrefill?.email || "",
+                phone: p.phone || data.customerPrefill?.phone || "",
+                passport: p.passport || "",
+                passportExpiry: p.passportExpiry || "",
+                saveAsFrequentPassenger: true,
+                fullName: p.fullName || `${p.firstName || ""} ${p.lastName || ""}`.trim(),
+                documentCpfOrPassport: p.cpf || p.passport || "",
+              }))
+            );
+          } else {
+            syncCheckoutAuth();
+          }
+        })
+        .catch(() => {
+          setDirectQuoteError("Erro de conexão ao carregar a proposta personalizada.");
+        });
+    }
+
     window.addEventListener("sing-auth-change", syncCheckoutAuth);
     return () => window.removeEventListener("sing-auth-change", syncCheckoutAuth);
   }, []);
@@ -785,6 +854,26 @@ export default function CheckoutPage() {
       </section>
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        {directQuoteError && (
+          <div className="mb-6 rounded-2xl bg-red-50 border border-red-200 p-4 text-xs sm:text-sm font-semibold text-red-700">
+            {directQuoteError}
+          </div>
+        )}
+        {directQuoteId && !directQuoteError && selectedData?.assistedQuoteId && (
+          <div className="mb-6 rounded-2xl bg-gradient-to-r from-[#0B0F19] to-[#172C3B] text-white border border-emerald-400/30 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+            <div className="space-y-0.5">
+              <div className="text-[10px] font-mono uppercase tracking-widest text-emerald-400 font-bold">
+                Proposta Personalizada Sing Turismo • Protocolo {directQuoteId}
+              </div>
+              <div className="text-xs sm:text-sm font-bold text-white">
+                Seu itinerário e tarifa exclusiva já foram carregados. Confira os dados dos passageiros e finalize abaixo.
+              </div>
+            </div>
+            <span className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold">
+              Checkout Direto
+            </span>
+          </div>
+        )}
         {mode === "CHECKOUT_FLIGHT" ? (
           authChecked && !loggedUser ? (
             <div className="max-w-xl mx-auto rounded-2xl bg-white border border-gray-200 p-8 shadow-sm text-center space-y-4">
@@ -798,7 +887,11 @@ export default function CheckoutPage() {
                 Sua pesquisa e os voos selecionados já estão salvos. Para cadastrar ou selecionar seus passageiros e emitir o bilhete com segurança, acesse sua conta Sing.
               </p>
               <Link
-                href="/conta?redirect=/checkout&mode=register"
+                href={`/conta?redirect=${encodeURIComponent(
+                  directQuoteId
+                    ? `/checkout?quote=${encodeURIComponent(directQuoteId)}`
+                    : "/checkout"
+                )}&mode=register`}
                 className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#172C3B] text-[#E8E2D9] font-extrabold text-xs sm:text-sm hover:bg-[#BD9472] hover:text-[#0E1B24] transition shadow-md"
               >
                 <span>Entrar ou Criar Conta Agora</span>

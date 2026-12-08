@@ -34,6 +34,7 @@ import { LcmMilesImporterCard } from "@/components/LcmMilesImporterCard";
 import { AdminTeamAccessCard } from "@/components/AdminTeamAccessCard";
 import { AdminFinanceAndSuppliersCard } from "@/components/AdminFinanceAndSuppliersCard";
 import { LeadIntelligenceCharts } from "@/components/LeadIntelligenceCharts";
+import { buildAssistedQuotePrefillUrl } from "@/lib/assistedQuotes";
 import {
   ADMIN_MODULE_META,
   ADMIN_PROFILE_META,
@@ -2093,7 +2094,24 @@ export default function AdminPricingPage() {
                       <span className="font-mono text-[11px] text-zinc-500">
                         WhatsApp: {al.customerWhatsapp}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={buildAssistedQuotePrefillUrl({
+                            origin: al.originIata,
+                            destination: al.destinationIata,
+                            departureDate: al.targetDepartureDate || "",
+                            returnDate: al.targetReturnDate || "",
+                            customerName: al.customerName || "",
+                            customerPhone: al.customerWhatsapp || "",
+                            customerEmail: al.customerEmail || "",
+                            notes: `Alerta WhatsApp: ${al.showOrEventName || ""} (${al.targetMonthOrDate || ""})`,
+                            sourceLabel: "Alerta de Tarifa",
+                          })}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#2563EB] text-white font-bold text-[11px] hover:bg-[#1D4ED8] transition"
+                        >
+                          <ArrowRight className="w-3.5 h-3.5" />
+                          <span>Cotar este Alerta</span>
+                        </Link>
                         <a
                           href={`https://wa.me/55${cleanPhone}?text=${waText}`}
                           target="_blank"

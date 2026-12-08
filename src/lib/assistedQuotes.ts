@@ -222,6 +222,7 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
   airlineDirectReferencePrice?: number;
   savingsAmount?: number;
   cabinClass?: string;
+  checkoutDirectUrl?: string;
 }): {
   targetPhone: string;
   formattedMessage: string;
@@ -302,7 +303,14 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
     ``,
     `⏳ _Tarifas aéreas em milhas são dinâmicas e sujeitas à disponibilidade de assentos no momento da emissão._`,
     ``,
-    `Se aprovar esta opção, basta responder *"QUERO EMITIR"* com os dados dos passageiros (Nome completo, CPF e Data de nascimento) que já iniciamos a emissão imediata!`,
+    ...(quote.checkoutDirectUrl
+      ? [
+          `🔗 *Link Direto para Fechar & Pagar Online:*`,
+          quote.checkoutDirectUrl,
+          ``,
+        ]
+      : []),
+    `Se preferir aprovar por aqui, basta responder *"QUERO EMITIR"* com os dados dos passageiros (Nome completo, CPF e Data de nascimento) que já iniciamos a emissão imediata!`,
     ``,
     `Atendimento: *${
       quote.originatedByAdminName ||
@@ -417,4 +425,45 @@ export function computeAssistedQuoteStats(
       (a, b) => b.converted - a.converted || b.total - a.total
     ),
   };
+}
+
+/**
+ * Monta a URL de pré-preenchimento 1-clique para abrir o Balcão de Cotações
+ * (/admin/cotacoes) diretamente a partir de um Lead ou Alerta de Tarifa.
+ */
+export function buildAssistedQuotePrefillUrl(input: {
+  origin?: string;
+  destination?: string;
+  departureDate?: string;
+  returnDate?: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  adults?: number;
+  cabinClass?: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS";
+  notes?: string;
+  sourceLabel?: string;
+}): string {
+  const qs = new URLSearchParams();
+  if (input.origin) qs.set("origin", input.origin.trim().toUpperCase().slice(0, 3));
+  if (input.destination) qs.set("destination", input.destination.trim().toUpperCase().slice(0, 3));
+  if (input.departureDate) qs.set("departureDate", input.departureDate.trim());
+  if (input.returnDate) qs.set("returnDate", input.returnDate.trim());
+  if (input.customerName) qs.set("customerName", input.customerName.trim());
+  if (input.customerPhone) qs.set("customerPhone", input.customerPhone.trim());
+  if (input.customerEmail) qs.set("customerEmail", input.customerEmail.trim());
+  if (input.adults && input.adults > 1) qs.set("adults", String(Math.min(9, input.adults)));
+  if (input.cabinClass) qs.set("cabinClass", input.cabinClass);
+  if (input.notes) qs.set("notes", input.notes.trim().slice(0, 220));
+  if (input.sourceLabel) qs.set("source", input.sourceLabel.trim().slice(0, 80));
+  const query = qs.toString();
+  return `/admin/cotacoes${query ? `?${query}` : ""}`;
+}
+
+export function buildDirectCheckoutUrl(
+  quoteId: string,
+  baseUrl = "https://www.singviagens.com.br"
+): string {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  return `${cleanBase}/checkout?quote=${encodeURIComponent(quoteId)}`;
 }

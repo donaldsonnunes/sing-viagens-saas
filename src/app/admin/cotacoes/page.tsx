@@ -8,6 +8,7 @@ import {
   ALL_ASSISTED_QUOTE_STATUSES,
   ASSISTED_QUOTE_STATUS_META,
   buildAssistedQuoteClientWhatsApp,
+  buildDirectCheckoutUrl,
   buildPassengersSummaryFromCounts,
   CONTACT_CHANNEL_OPTIONS,
   type AssistedQuoteItem,
@@ -31,6 +32,7 @@ import {
   FileText,
   Image as ImageIcon,
   KanbanSquare,
+  Link2,
   MessageCircle,
   Pencil,
   Plane,
@@ -151,6 +153,7 @@ export default function AdminAssistedQuotesPage() {
 
   // Feedback / Ações / Modais
   const [saving, setSaving] = useState(false);
+  const [prefillBanner, setPrefillBanner] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -202,6 +205,51 @@ export default function AdminAssistedQuotesPage() {
 
   useEffect(() => {
     loadData();
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const pOrigin = (params.get("origin") || "").trim().toUpperCase().slice(0, 3);
+      const pDest = (params.get("destination") || "").trim().toUpperCase().slice(0, 3);
+      const pDep = (params.get("departureDate") || "").trim();
+      const pRet = (params.get("returnDate") || "").trim();
+      const pName = (params.get("customerName") || "").trim();
+      const pPhone = (params.get("customerPhone") || "").trim();
+      const pEmail = (params.get("customerEmail") || "").trim();
+      const pAdults = Number(params.get("adults") || 0);
+      const pCabin = (params.get("cabinClass") || "").trim().toUpperCase();
+      const pNotes = (params.get("notes") || "").trim();
+      const pSource = (params.get("source") || "").trim();
+
+      const hasPrefill = Boolean(pOrigin || pDest || pName || pPhone || pEmail || pNotes);
+      if (hasPrefill) {
+        setActiveTab("NEW");
+        if (pOrigin) setOrigin(pOrigin);
+        if (pDest && (!pOrigin || !isSameCityAirports(pOrigin, pDest))) {
+          setDestination(pDest);
+        }
+        if (pDep) setDepartureDate(pDep);
+        if (pRet) {
+          setReturnDate(pRet);
+          setTripType("ROUND_TRIP");
+        } else if (pDep && !pRet) {
+          setTripType("ONE_WAY");
+        }
+        if (pName) setCustomerName(pName);
+        if (pPhone) setCustomerPhone(pPhone);
+        if (pEmail) setCustomerEmail(pEmail);
+        if (Number.isFinite(pAdults) && pAdults >= 1 && pAdults <= 9) {
+          setAdults(pAdults);
+        }
+        if (pCabin === "BUSINESS" || pCabin === "PREMIUM_ECONOMY" || pCabin === "ECONOMY") {
+          setCabinClass(pCabin);
+        }
+        if (pNotes) setClientRequestNotes(pNotes);
+        setPrefillBanner(
+          `Dados pré-preenchidos automaticamente (${pSource || "Lead / Alerta"})${
+            pOrigin && pDest ? ` — rota ${pOrigin} → ${pDest}` : ""
+          }. Basta clicar em Buscar Voos para gerar a proposta!`
+        );
+      }
+    }
   }, []);
 
   const parsedChildrenAges = useMemo(() => {
@@ -948,6 +996,22 @@ export default function AdminAssistedQuotesPage() {
                 </button>
               )}
             </div>
+
+            {prefillBanner && (
+              <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#2563EB] shrink-0" />
+                  <span>{prefillBanner}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPrefillBanner("")}
+                  className="text-blue-600 hover:text-blue-900"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             {feedbackMsg && (
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
@@ -1945,7 +2009,16 @@ export default function AdminAssistedQuotesPage() {
                   <div className="space-y-3">
                     {filteredQuotes.map((q) => {
                       const meta = ASSISTED_QUOTE_STATUS_META[q.status];
-                      const waQuick = buildAssistedQuoteClientWhatsApp(q);
+                      const directCheckoutUrl = buildDirectCheckoutUrl(
+                        q.id,
+                        typeof window !== "undefined"
+                          ? window.location.origin
+                          : "https://www.singviagens.com.br"
+                      );
+                      const waQuick = buildAssistedQuoteClientWhatsApp({
+                        ...q,
+                        checkoutDirectUrl: directCheckoutUrl,
+                      });
                       return (
                         <div
                           key={q.id}
@@ -2121,6 +2194,29 @@ export default function AdminAssistedQuotesPage() {
                                 <Send className="w-3.5 h-3.5" />
                                 <span>Enviar Proposta no WhatsApp</span>
                               </button>
+                              {!q.convertedOrderId && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    copyText(`checkout-${q.id}`, directCheckoutUrl);
+                                    setFeedbackMsg(
+                                      `Link de Checkout Direto da cotação ${q.id} copiado! Envie ao cliente para fechar e pagar online.`
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold transition shadow-xs"
+                                >
+                                  {copiedKey === `checkout-${q.id}` ? (
+                                    <Check className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Link2 className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>
+                                    {copiedKey === `checkout-${q.id}`
+                                      ? "Link Copiado!"
+                                      : "Link Checkout Direto"}
+                                  </span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {

@@ -4,6 +4,19 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.8.0] — 2026-12-08
+### Adicionado (Aceleradores Operacionais: Ponte 1-Clique Lead/Alerta → Cotação → Link de Checkout Direto + Extrator Automático de Bilhete/Localizador)
+- **Ponte 1-Clique Lead / Alerta → Balcão de Cotações (`src/lib/assistedQuotes.ts`, `src/components/CrmLeadIntelligenceTab.tsx`, `src/app/admin/page.tsx`, `src/app/admin/cotacoes/page.tsx`)**:
+  - Botões **"Cotar no Balcão"** (em `/admin/crm` → `Leads & Intenções`) e **"Cotar este Alerta"** (em `/admin` → `Alertas & Leads`) que abrem `/admin/cotacoes` já pré-preenchido com origem, destino, datas, cabine, passageiros, cliente e observações.
+- **Link de Checkout Direto para Cotações Assistidas (`src/app/api/checkout-quote/[id]/route.ts`, `src/app/checkout/page.tsx`, `src/app/api/admin/assisted-quotes/route.ts`, `src/app/admin/cotacoes/page.tsx`)**:
+  - Novo endpoint público seguro `/api/checkout-quote/[id]` (sem expor custo de milhas, margem ou notas internas) que hidrata `/checkout?quote=COT-...` diretamente no celular/computador do cliente (persistindo mesmo após login Google/e-mail).
+  - Botão **"Link Checkout Direto"** em cada cotação do `/admin/cotacoes` e inclusão automática do link nas mensagens de proposta enviadas pelo WhatsApp.
+- **Extrator Automático de Localizador & Bilhete da Cia Aérea (`src/lib/ticketConfirmationParser.ts`, `src/app/admin/crm/page.tsx`)**:
+  - Novo painel **"Colar Confirmação da Cia (Auto-Preencher)"** no drawer do `/admin/crm`: ao colar o texto do e-mail/PDF/WhatsApp de LATAM, GOL/Smiles, Azul, TAP, AA, Iberia ou Air France (ou clicar em **"Colar e Extrair"**), preenche automaticamente PNR, horários de ida e volta, conexões/voo direto e franquia de bagagem em 1 clique.
+  - Cobertura ampliada para **33 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [4.7.1] — 2026-12-08
 ### Adicionado (Gauges Semicirculares, Funil de Conversão, Donut e Série Diária 14d no `/admin` e `/admin/crm`)
 - **Componente Visual de Inteligência (`src/components/LeadIntelligenceCharts.tsx`)**:

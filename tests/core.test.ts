@@ -10,6 +10,11 @@ import {
   parseUserAgentContext,
   suggestOriginIataFromGeo,
 } from "@/lib/leadIntelligence";
+import { parseAirlineConfirmationText } from "@/lib/ticketConfirmationParser";
+import {
+  buildAssistedQuotePrefillUrl,
+  buildDirectCheckoutUrl,
+} from "@/lib/assistedQuotes";
 import {
   buildSupabaseOAuthAuthorizeUrl,
   hashPassword,
@@ -1671,4 +1676,52 @@ test("Inteligência de Leads First-Party (v4.7): GeoIP Vercel, sugestão IATA, d
   });
   assert.equal(vip.tier, "VIP");
   assert.ok(vip.score >= 85);
+});
+
+test("Operação Rápida (v4.8): Extrator de Localizador/Bilhete e Ponte 1-Clique Lead → Cotação → Checkout Direto", () => {
+  const sampleEmail = `
+    LATAM Airlines — Confirmação da sua viagem
+    Código da reserva: K9X4MP
+    Ida: Voo LA3418 São Paulo (GRU) -> Rio de Janeiro (GIG)
+    Saída 10:40 • Chegada 12:05 • Voo Direto
+    Volta: Voo LA3419 Rio de Janeiro (GIG) -> São Paulo (GRU)
+    Saída 18:30 • Chegada 19:55 • 1 conexão BSB
+    Franquia: 1 mala despachada 23kg + mala de mão 10kg
+  `;
+  const parsed = parseAirlineConfirmationText(sampleEmail);
+  assert.equal(parsed.pnr, "K9X4MP");
+  assert.equal(parsed.airline, "LATAM Airlines");
+  assert.equal(parsed.outboundFlightCode, "LA3418");
+  assert.equal(parsed.returnFlightCode, "LA3419");
+  assert.equal(parsed.outboundDepartureTime, "10:40");
+  assert.equal(parsed.outboundArrivalTime, "12:05");
+  assert.equal(parsed.returnDepartureTime, "18:30");
+  assert.equal(parsed.returnArrivalTime, "19:55");
+  assert.equal(parsed.outboundStopsLabel, "Voo Direto");
+  assert.equal(parsed.returnStopsLabel, "1 conexão (BSB)");
+  assert.ok(parsed.baggageSummary.includes("1 mala despachada 23kg"));
+  assert.equal(parsed.originIata, "GRU");
+  assert.equal(parsed.destinationIata, "GIG");
+
+  const prefillUrl = buildAssistedQuotePrefillUrl({
+    origin: "gru",
+    destination: "mia",
+    departureDate: "2027-03-12",
+    returnDate: "2027-03-18",
+    customerName: "Ana Paula",
+    customerPhone: "(11) 99800-7464",
+    adults: 2,
+    cabinClass: "BUSINESS",
+    sourceLabel: "CRM Leads",
+  });
+  assert.ok(prefillUrl.startsWith("/admin/cotacoes?"));
+  assert.ok(prefillUrl.includes("origin=GRU"));
+  assert.ok(prefillUrl.includes("destination=MIA"));
+  assert.ok(prefillUrl.includes("cabinClass=BUSINESS"));
+
+  const checkoutUrl = buildDirectCheckoutUrl("COT-2026-0099");
+  assert.equal(
+    checkoutUrl,
+    "https://www.singviagens.com.br/checkout?quote=COT-2026-0099"
+  );
 });

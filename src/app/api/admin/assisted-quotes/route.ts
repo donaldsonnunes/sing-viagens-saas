@@ -13,6 +13,7 @@ import {
 } from "@/lib/db";
 import {
   buildAssistedQuoteClientWhatsApp,
+  buildDirectCheckoutUrl,
   buildPassengersSummaryFromCounts,
   computeAssistedQuoteStats,
   normalizeAssistedQuoteStatus,
@@ -422,10 +423,15 @@ export async function POST(request: Request) {
       }
 
       const finalQuote = updated.quote || { ...existing, ...patch };
+      const siteUrl =
+        process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br";
       return NextResponse.json({
         ok: true,
         quote: finalQuote,
-        whatsappProposal: buildAssistedQuoteClientWhatsApp(finalQuote),
+        whatsappProposal: buildAssistedQuoteClientWhatsApp({
+          ...finalQuote,
+          checkoutDirectUrl: buildDirectCheckoutUrl(finalQuote.id, siteUrl),
+        }),
       });
     }
 
@@ -439,7 +445,12 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Cotação não encontrada." }, { status: 404 });
       }
 
-      const proposal = buildAssistedQuoteClientWhatsApp(existing);
+      const siteUrl =
+        process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br";
+      const proposal = buildAssistedQuoteClientWhatsApp({
+        ...existing,
+        checkoutDirectUrl: buildDirectCheckoutUrl(existing.id, siteUrl),
+      });
       const webhookSent = await dispatchWhatsAppWebhookIfConfigured({
         type: "ASSISTED_QUOTE_PROPOSAL",
         phone: proposal.targetPhone,

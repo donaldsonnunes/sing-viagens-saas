@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { buildAssistedQuotePrefillUrl } from "@/lib/assistedQuotes";
 import {
   BellRing,
   ChevronDown,
@@ -443,6 +445,47 @@ export function CrmLeadIntelligenceTab() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {(() => {
+                      const [orig, dest] = String(lead.lastRouteSearched || "")
+                        .split("-")
+                        .map((s) => s.trim().toUpperCase());
+                      const searchEventWithDates = lead.recentEvents.find(
+                        (e) =>
+                          (e.eventType === "FLIGHT_SEARCH" ||
+                            e.eventType === "PRICE_ALERT_CREATED") &&
+                          (e.metadata?.departureDate || e.metadata?.origin)
+                      );
+                      const prefillHref = buildAssistedQuotePrefillUrl({
+                        origin:
+                          orig ||
+                          searchEventWithDates?.metadata?.origin ||
+                          lead.suggestedOriginIata ||
+                          "",
+                        destination:
+                          dest || searchEventWithDates?.metadata?.destination || "",
+                        departureDate:
+                          searchEventWithDates?.metadata?.departureDate || "",
+                        returnDate: searchEventWithDates?.metadata?.returnDate || "",
+                        customerName: lead.customerName || "",
+                        customerPhone: lead.customerWhatsapp || "",
+                        customerEmail: lead.userEmail || "",
+                        adults: Math.max(1, lead.maxPassengersSearched || 1),
+                        cabinClass: lead.searchedBusinessClass ? "BUSINESS" : "ECONOMY",
+                        notes: lead.lastEventInterest
+                          ? `Lead ${lead.leadTier} (${lead.leadScore} pts) • Interesse: ${lead.lastEventInterest}`
+                          : `Lead ${lead.leadTier} (${lead.leadScore} pts)`,
+                        sourceLabel: "CRM Leads & Intenções",
+                      });
+                      return (
+                        <Link
+                          href={prefillHref}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold transition"
+                        >
+                          <Plane className="w-3.5 h-3.5" />
+                          <span>Cotar no Balcão</span>
+                        </Link>
+                      );
+                    })()}
                     {waLink && (
                       <a
                         href={waLink}
