@@ -4,6 +4,14 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.9.2] — 2026-12-08
+### Corrigido (UX Mobile de Seleção de Voos Ida → Volta → Finalizar em `FlightSearchExperience.tsx`)
+- **Stepper visual (`1. Ida → 2. Volta → 3. Finalizar`) + Card Minimizado da Ida no Topo**: ao selecionar a Ida no celular, a lista muda exclusivamente para os voos de Volta com rolagem automática suave para o topo e exibe um card compacto com a Ida já escolhida e botão **Trocar Ida**.
+- **Recolhimento Automático da Lista & Resumo no Topo no Mobile**: ao selecionar a Volta (ou voo Só Ida), a lista de cards se recolhe automaticamente no celular (com botão opcional para reabrir e trocar), trazendo o **Resumo da Compra + Bagagens + Botão "Ir para Dados dos Passageiros"** direto para o topo da tela com auto-scroll.
+- **Barra Inferior Fixa Mobile (`sticky bottom bar`)**: mantém o status da seleção (`Ida ✓` / `Ida ✓ + Volta ✓`), valor total atualizado e botão **Finalizar** sempre visíveis na ponta do polegar em telas móveis, com botão **Selecionar Ida / Volta** em largura total (`w-full`) no mobile.
+
+---
+
 ## [4.9.1] — 2026-12-08
 ### Corrigido (Deep-Link Direto para Aba `Leads & Intenções` no CRM)
 - Atualizado o botão **"Ver Timeline & Leads no CRM"** ([LeadIntelligenceCharts.tsx](file:///c:/Projetos/SingViagens/src/components/LeadIntelligenceCharts.tsx)) para apontar para `/admin/crm?tab=leads`, fazendo o CRM ([admin/crm/page.tsx](file:///c:/Projetos/SingViagens/src/app/admin/crm/page.tsx)) abrir automaticamente na aba **Leads & Intenções** (em vez da aba padrão Kanban de demandas).
