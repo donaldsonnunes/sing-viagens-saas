@@ -441,6 +441,52 @@ export function writeDb(data: DatabaseSchema): void {
 }
 
 /**
+ * Leitura ultrarrápida apenas da regra de precificação (1 linha, cache 30s em memória),
+ * evitando baixar pedidos e usuários inteiros do Supabase a cada busca de voos.
+ */
+let _pricingCache: { value: PricingRuleConfig; expiresAt: number } | null = null;
+
+export async function fetchPricingConfigFromSupabase(): Promise<PricingRuleConfig> {
+  if (_pricingCache && _pricingCache.expiresAt > Date.now()) {
+    return _pricingCache.value;
+  }
+  const fallback = readDb().pricingConfig;
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/pricing_rules?id=eq.default&select=*`,
+      {
+        headers: supabaseHeaders(),
+        cache: "no-store",
+      }
+    );
+    const rows = res.ok ? await res.json() : [];
+    const pRow = Array.isArray(rows) ? rows[0] : null;
+    const config: PricingRuleConfig = pRow
+      ? {
+          profitShareOnSavingsPercent: Number(
+            pRow.profit_share_on_savings_percent ?? 50
+          ),
+          mileCostPerThousand: {
+            ...DEFAULT_DB.pricingConfig.mileCostPerThousand,
+            ...(pRow.mile_cost_per_thousand || {}),
+          },
+          fallbackMarkupPercent: Number(pRow.fallback_markup_percent ?? 10),
+          fixedEmissionFeePerPassenger: Number(
+            pRow.fixed_emission_fee_per_passenger ?? 0
+          ),
+          childDiscountPercent: Number(pRow.child_discount_percent ?? 25),
+          infantDiscountPercent: Number(pRow.infant_discount_percent ?? 85),
+          updatedAt: pRow.updated_at || new Date().toISOString(),
+        }
+      : fallback;
+    _pricingCache = { value: config, expiresAt: Date.now() + 30_000 };
+    return config;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
  * Funções Assíncronas Integradas ao Supabase PostgreSQL (sa-east-1)
  */
 export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {

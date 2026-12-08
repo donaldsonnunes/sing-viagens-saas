@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import {
-  fetchDatabaseFromSupabase,
+  fetchPricingConfigFromSupabase,
   insertSearchHistoryToSupabase,
   logExternalApiTestToSupabase,
-  writeDb,
 } from "@/lib/db";
 import { FlightSearchParams } from "@/lib/flightEngine";
 import {
@@ -23,6 +22,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const session = getSessionFromRequest(request);
     const wantsPaidLiveSearch = Boolean(body.allowLiveCreditSpend);
+    const wantsStream = Boolean(body.stream);
 
     // Regra de proteção de créditos: buscas em APIs/sites cobrados exigem usuário autenticado
     if (wantsPaidLiveSearch && !session) {
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = await fetchDatabaseFromSupabase();
+    const pricingConfig = await fetchPricingConfigFromSupabase();
 
     const searchParams: FlightSearchParams = {
       origin: String(body.origin || "GRU").trim().toUpperCase(),
@@ -82,51 +82,41 @@ export async function POST(request: Request) {
         ? body.providerMode
         : "HYBRID";
 
-    const {
-      offers,
-      returnOffers,
-      telemetry,
-      preSearchCalendar,
-      priceHistory,
-      gatewaySummary,
-      monthlyCalendarSummary,
-      routeIntelligence,
-    } = await searchFlightsUnifiedGateway({
-        searchParams,
-        pricingConfig: db.pricingConfig,
-        providerMode,
-        strategy,
-        customProviders,
-        forceRefresh: Boolean(body.forceRefresh),
-        allowLiveCreditSpend: Boolean(wantsPaidLiveSearch && session),
-      });
-
-    if (offers.length > 0 && body.saveToHistory !== false && session) {
+    const persistHistoryAndLog = async (result: {
+      offers: any[];
+      returnOffers: any[];
+      telemetry: any;
+    }) => {
+      if (result.offers.length === 0 || body.saveToHistory === false || !session) {
+        return;
+      }
       const lowestOutboundSing = Math.min(
-        ...offers.map((o) => o.pricingBreakdown.singFinalSalePriceTotal)
+        ...result.offers.map((o) => o.pricingBreakdown.singFinalSalePriceTotal)
       );
       const lowestReturnSing =
-        searchParams.tripType === "ROUND_TRIP" && returnOffers.length > 0
+        searchParams.tripType === "ROUND_TRIP" && result.returnOffers.length > 0
           ? Math.min(
-              ...returnOffers.map((o) => o.pricingBreakdown.singFinalSalePriceTotal)
+              ...result.returnOffers.map(
+                (o) => o.pricingBreakdown.singFinalSalePriceTotal
+              )
             )
           : 0;
       const lowestSingPrice = lowestOutboundSing + lowestReturnSing;
 
       const lowestOutboundAirlineDirect = Math.min(
-        ...offers.map(
+        ...result.offers.map(
           (o) =>
-            o.airlineDirectComparison.find((c) => c.isSameOperatedFlight)
+            o.airlineDirectComparison.find((c: any) => c.isSameOperatedFlight)
               ?.directWebsitePriceTotal ||
             o.pricingBreakdown.singFinalSalePriceTotal
         )
       );
       const lowestReturnAirlineDirect =
-        searchParams.tripType === "ROUND_TRIP" && returnOffers.length > 0
+        searchParams.tripType === "ROUND_TRIP" && result.returnOffers.length > 0
           ? Math.min(
-              ...returnOffers.map(
+              ...result.returnOffers.map(
                 (o) =>
-                  o.airlineDirectComparison.find((c) => c.isSameOperatedFlight)
+                  o.airlineDirectComparison.find((c: any) => c.isSameOperatedFlight)
                     ?.directWebsitePriceTotal ||
                   o.pricingBreakdown.singFinalSalePriceTotal
               )
@@ -152,54 +142,118 @@ export async function POST(request: Request) {
         createdAt: new Date().toISOString(),
       };
 
-      db.searchHistory.unshift(newHistoryItem);
-      db.searchHistory = db.searchHistory.slice(0, 30);
-
       await Promise.all([
         insertSearchHistoryToSupabase(newHistoryItem),
         logExternalApiTestToSupabase({
-          providerName: telemetry.cacheHit
+          providerName: result.telemetry.cacheHit
             ? "APIVIAGENS_CACHE_HIT_0_CREDITS"
             : "APIVIAGENS_SMART_ROUTER",
           endpoint: "/api/flights/search",
           requestPayload: {
             ...searchParams,
-            strategy: telemetry.strategyApplied,
-            queriedProviders: telemetry.queriedProviders,
+            strategy: result.telemetry.strategyApplied,
+            queriedProviders: result.telemetry.queriedProviders,
           },
           responsePayload: {
-            offersCount: offers.length,
+            offersCount: result.offers.length,
             lowestSingPrice,
             lowestAirlineDirectPrice,
-            cacheHit: telemetry.cacheHit,
-            creditsConsumed: telemetry.creditsConsumedThisCall,
-            creditsSaved: telemetry.creditsSavedThisCall,
+            cacheHit: result.telemetry.cacheHit,
+            creditsConsumed: result.telemetry.creditsConsumedThisCall,
+            creditsSaved: result.telemetry.creditsSavedThisCall,
           },
           httpStatus: 200,
           latencyMs: Date.now() - startMs,
           notes: `Busca ${searchParams.origin}->${searchParams.destination} | Cache:${
-            telemetry.cacheHit ? "HIT" : "MISS"
-          } | Créd. usados:${telemetry.creditsConsumedThisCall} / Poupados:${
-            telemetry.creditsSavedThisCall
+            result.telemetry.cacheHit ? "HIT" : "MISS"
+          } | Créd. usados:${result.telemetry.creditsConsumedThisCall} / Poupados:${
+            result.telemetry.creditsSavedThisCall
           }`,
         }),
-      ]);
+      ]).catch(() => {});
+    };
 
-      writeDb(db);
+    // MODO STREAMING PROGRESSIVO (NDJSON): envia os voos assim que cada fonte responde, sem esperar o calendário do mês!
+    if (wantsStream) {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          const pushEvent = (payload: Record<string, unknown>) => {
+            try {
+              controller.enqueue(encoder.encode(`${JSON.stringify(payload)}\n`));
+            } catch {
+              // cliente desconectou
+            }
+          };
+
+          try {
+            const result = await searchFlightsUnifiedGateway({
+              searchParams,
+              pricingConfig,
+              providerMode,
+              strategy,
+              customProviders,
+              forceRefresh: Boolean(body.forceRefresh),
+              allowLiveCreditSpend: Boolean(wantsPaidLiveSearch && session),
+              onProgress: (ev) => {
+                pushEvent(ev as unknown as Record<string, unknown>);
+              },
+            });
+
+            // Persiste histórico/log sem atrasar a exibição dos voos já entregues
+            await persistHistoryAndLog(result);
+            pushEvent({ type: "DONE", latencyMs: Date.now() - startMs });
+          } catch (err) {
+            console.error("Error in streaming /api/flights/search:", err);
+            pushEvent({
+              type: "ERROR",
+              error: "Erro ao processar pesquisa de voos.",
+            });
+          } finally {
+            try {
+              controller.close();
+            } catch {
+              // already closed
+            }
+          }
+        },
+      });
+
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/x-ndjson; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          "X-Accel-Buffering": "no",
+        },
+      });
     }
 
-    return NextResponse.json({
-      offers,
-      returnOffers,
-      priceScope: "PER_LEG",
-      pricingConfig: db.pricingConfig,
+    // MODO JSON CLÁSSICO (retrocompatibilidade total com Partner API e integrações)
+    const result = await searchFlightsUnifiedGateway({
       searchParams,
-      telemetry,
-      preSearchCalendar,
-      priceHistory,
-      gatewaySummary,
-      monthlyCalendarSummary,
-      routeIntelligence,
+      pricingConfig,
+      providerMode,
+      strategy,
+      customProviders,
+      forceRefresh: Boolean(body.forceRefresh),
+      allowLiveCreditSpend: Boolean(wantsPaidLiveSearch && session),
+    });
+
+    await persistHistoryAndLog(result);
+
+    return NextResponse.json({
+      offers: result.offers,
+      returnOffers: result.returnOffers,
+      priceScope: "PER_LEG",
+      pricingConfig,
+      searchParams,
+      telemetry: result.telemetry,
+      preSearchCalendar: result.preSearchCalendar,
+      priceHistory: result.priceHistory,
+      gatewaySummary: result.gatewaySummary,
+      monthlyCalendarSummary: result.monthlyCalendarSummary,
+      routeIntelligence: result.routeIntelligence,
     });
   } catch (err) {
     console.error("Error in /api/flights/search:", err);

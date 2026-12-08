@@ -84,8 +84,12 @@ export function FlightSearchExperience({
     useState<FlightOfferResult | null>(null);
   const [showOffersWhileClosedMobile, setShowOffersWhileClosedMobile] =
     useState(false);
+  const [progressiveStatus, setProgressiveStatus] = useState<
+    "" | "ENRICHING_OFFERS" | "LOADING_CALENDAR"
+  >("");
   const resultsTopRef = useRef<HTMLDivElement | null>(null);
   const summaryPanelRef = useRef<HTMLElement | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
   const [extraCheckedBags, setExtraCheckedBags] = useState(0);
   const [specialBags, setSpecialBags] = useState(0);
   const [searchStrategy, setSearchStrategy] = useState<
@@ -219,7 +223,19 @@ export function FlightSearchExperience({
       return;
     }
 
+    // Cancela qualquer stream de busca anterior ainda em andamento
+    if (searchAbortRef.current) {
+      try {
+        searchAbortRef.current.abort();
+      } catch {
+        // ignore abort
+      }
+    }
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
     setLoading(true);
+    setProgressiveStatus("");
     setSelectedOutboundOffer(null);
     setSelectedReturnOffer(null);
     setShowOffersWhileClosedMobile(false);
@@ -233,6 +249,7 @@ export function FlightSearchExperience({
       const res = await fetch("/api/flights/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           origin: originIata,
           destination: destinationIata,
@@ -246,55 +263,119 @@ export function FlightSearchExperience({
           strategy: overrideStrategy || searchStrategy,
           allowLiveCreditSpend: willCallPaidApi,
           saveToHistory: saveHistory,
+          stream: true,
           userId: parsedUser?.id,
           userEmail: parsedUser?.email,
         }),
       });
-      const data = await res.json();
-      if (res.status === 401 && data?.requiresAuth) {
-        if (typeof window !== "undefined") {
-          localStorage.removeItem("sing_user");
-          window.dispatchEvent(new Event("sing-auth-change"));
+
+      const contentType = res.headers.get("content-type") || "";
+      if (!res.ok || !contentType.includes("application/x-ndjson") || !res.body) {
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401 && data?.requiresAuth) {
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("sing_user");
+            window.dispatchEvent(new Event("sing-auth-change"));
+          }
+          setIsLoggedIn(false);
+          setIsAdmin(false);
+          setAuthRequiredPrompt(true);
+          return;
         }
-        setIsLoggedIn(false);
-        setIsAdmin(false);
-        setAuthRequiredPrompt(true);
+        if (!res.ok) {
+          setSearchError(data?.error || "Não foi possível concluir a pesquisa.");
+          return;
+        }
+        if (data.offers) setOffers(data.offers);
+        setReturnOffers(Array.isArray(data.returnOffers) ? data.returnOffers : []);
+        if (data.telemetry) setTelemetry(data.telemetry);
+        if (data.priceHistory) setPriceHistory(data.priceHistory);
+        if (data.gatewaySummary) setGatewaySummary(data.gatewaySummary);
+        if (data.monthlyCalendarSummary)
+          setMonthlyCalendarSummary(data.monthlyCalendarSummary);
+        if (data.routeIntelligence !== undefined)
+          setRouteIntelligence(data.routeIntelligence);
+        if (Array.isArray(data.preSearchCalendar))
+          setPreSearchCalendar(data.preSearchCalendar);
         return;
       }
-      if (!res.ok) {
-        setSearchError(data?.error || "Não foi possível concluir a pesquisa.");
-        return;
+
+      // Consumo progressivo NDJSON: exibe voos assim que o 1º provedor responde!
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      const applyStreamEvent = (ev: any) => {
+        if (!ev || typeof ev !== "object") return;
+        if (ev.type === "PARTIAL_OFFERS") {
+          if (Array.isArray(ev.offers) && ev.offers.length > 0) {
+            setOffers(ev.offers);
+            setReturnOffers(Array.isArray(ev.returnOffers) ? ev.returnOffers : []);
+            setLoading(false);
+            setProgressiveStatus("ENRICHING_OFFERS");
+          }
+          if (ev.telemetry) setTelemetry(ev.telemetry);
+          if (ev.priceHistory) setPriceHistory(ev.priceHistory);
+        } else if (ev.type === "MERGED_OFFERS") {
+          if (Array.isArray(ev.offers)) setOffers(ev.offers);
+          setReturnOffers(Array.isArray(ev.returnOffers) ? ev.returnOffers : []);
+          if (ev.telemetry) setTelemetry(ev.telemetry);
+          if (ev.priceHistory) setPriceHistory(ev.priceHistory);
+          if (ev.gatewaySummary) setGatewaySummary(ev.gatewaySummary);
+          setLoading(false);
+          setProgressiveStatus("LOADING_CALENDAR");
+        } else if (ev.type === "CALENDAR") {
+          if (Array.isArray(ev.preSearchCalendar)) {
+            setPreSearchCalendar(ev.preSearchCalendar);
+          }
+          if (ev.monthlyCalendarSummary) {
+            setMonthlyCalendarSummary(ev.monthlyCalendarSummary);
+          }
+          if (ev.routeIntelligence !== undefined) {
+            setRouteIntelligence(ev.routeIntelligence);
+          }
+          setProgressiveStatus("");
+        } else if (ev.type === "ERROR") {
+          setSearchError(ev.error || "Não foi possível concluir a pesquisa.");
+          setProgressiveStatus("");
+        } else if (ev.type === "DONE") {
+          setLoading(false);
+          setProgressiveStatus("");
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          try {
+            applyStreamEvent(JSON.parse(trimmed));
+          } catch {
+            // ignora linha incompleta
+          }
+        }
       }
-      if (data.offers) {
-        setOffers(data.offers);
+      if (buffer.trim()) {
+        try {
+          applyStreamEvent(JSON.parse(buffer.trim()));
+        } catch {
+          // ignora resto
+        }
       }
-      if (Array.isArray(data.returnOffers)) {
-        setReturnOffers(data.returnOffers);
-      } else {
-        setReturnOffers([]);
+    } catch (e: any) {
+      if (e?.name !== "AbortError") {
+        console.error("Failed flight search:", e);
       }
-      if (data.telemetry) {
-        setTelemetry(data.telemetry);
-      }
-      if (data.priceHistory) {
-        setPriceHistory(data.priceHistory);
-      }
-      if (data.gatewaySummary) {
-        setGatewaySummary(data.gatewaySummary);
-      }
-      if (data.monthlyCalendarSummary) {
-        setMonthlyCalendarSummary(data.monthlyCalendarSummary);
-      }
-      if (data.routeIntelligence !== undefined) {
-        setRouteIntelligence(data.routeIntelligence);
-      }
-      if (Array.isArray(data.preSearchCalendar)) {
-        setPreSearchCalendar(data.preSearchCalendar);
-      }
-    } catch (e) {
-      console.error("Failed flight search:", e);
     } finally {
-      setLoading(false);
+      if (searchAbortRef.current === controller) {
+        setLoading(false);
+        setProgressiveStatus("");
+      }
     }
   };
 
@@ -1379,6 +1460,18 @@ export function FlightSearchExperience({
             selectedOutboundOffer ? "pb-24 lg:pb-0" : ""
           }`}
         >
+          {/* Indicador discreto de enriquecimento progressivo enquanto o usuário já vê os voos da data */}
+          {progressiveStatus && (
+            <div className="rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2.5 text-xs font-semibold text-blue-900 flex items-center gap-2.5 shadow-2xs">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#2563EB] animate-ping shrink-0" />
+              <span>
+                {progressiveStatus === "ENRICHING_OFFERS"
+                  ? "Primeiros voos da sua data já disponíveis! Comparando mais companhias e tarifas em milhas em segundo plano..."
+                  : "Tarifas da sua data atualizadas! Carregando melhores datas da semana e do mês..."}
+              </span>
+            </div>
+          )}
+
           {/* Alerta 1-Clique contextualizado com a rota e menor preço encontrados */}
           {originIata && destinationIata && departureDate && !selectedOutboundOffer && (
             <QuickSearchPriceAlertBanner

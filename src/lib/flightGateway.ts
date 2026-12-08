@@ -45,6 +45,30 @@ export interface UnifiedGatewaySummary {
   economilhaMode: "ECONOMILHA_LIVE" | "ECONOMILHA_SANDBOX" | "SKIPPED";
 }
 
+export type FlightSearchProgressEvent =
+  | {
+      type: "PARTIAL_OFFERS";
+      source: "APIVIAGENS" | "ECONOMILHA";
+      offers: FlightOfferResult[];
+      returnOffers: FlightOfferResult[];
+      telemetry?: ApiViagensOptimizationTelemetry;
+      priceHistory?: EconomilhaPriceHistory;
+    }
+  | {
+      type: "MERGED_OFFERS";
+      offers: FlightOfferResult[];
+      returnOffers: FlightOfferResult[];
+      telemetry: ApiViagensOptimizationTelemetry;
+      priceHistory: EconomilhaPriceHistory;
+      gatewaySummary: UnifiedGatewaySummary;
+    }
+  | {
+      type: "CALENDAR";
+      preSearchCalendar: PreSearchCalendarDay[];
+      monthlyCalendarSummary: MonthlyCalendarIntelligenceSummary;
+      routeIntelligence: RouteIntelligenceRecord | null;
+    };
+
 // Registro global de ofertas recentes para validação server-side no Checkout (Stage 1)
 const globalOfferRegistry = globalThis as unknown as {
   __singOfferRegistry?: Map<
@@ -102,6 +126,7 @@ export async function searchFlightsUnifiedGateway(params: {
   customProviders?: ApiViagensProvider[];
   forceRefresh?: boolean;
   allowLiveCreditSpend?: boolean;
+  onProgress?: (event: FlightSearchProgressEvent) => void;
 }): Promise<{
   offers: FlightOfferResult[];
   returnOffers: FlightOfferResult[];
@@ -122,6 +147,62 @@ export async function searchFlightsUnifiedGateway(params: {
   const shouldCallEconomilha =
     providerMode === "ECONOMILHA" || providerMode === "HYBRID";
 
+  const requiredSeats = getRequiredSeatsCount(
+    params.searchParams.adults,
+    params.searchParams.childrenAges
+  );
+
+  let partialEmitted = false;
+  const emitPartialIfFirst = (
+    source: "APIVIAGENS" | "ECONOMILHA",
+    rawOffers: FlightOfferResult[],
+    rawReturnOffers: FlightOfferResult[],
+    extra?: {
+      telemetry?: ApiViagensOptimizationTelemetry;
+      priceHistory?: EconomilhaPriceHistory;
+    }
+  ) => {
+    if (!params.onProgress || partialEmitted) return;
+    const filteredOut = filterOffersBySeatAvailability(rawOffers, requiredSeats)
+      .map((o) => ({
+        ...o,
+        legDirection: o.legDirection || ("OUTBOUND" as const),
+        priceScope: "PER_LEG" as const,
+        sourceGateway: o.sourceGateway || source,
+      }))
+      .sort(
+        (a, b) =>
+          a.pricingBreakdown.singFinalSalePriceTotal -
+          b.pricingBreakdown.singFinalSalePriceTotal
+      );
+    const filteredRet = filterOffersBySeatAvailability(
+      rawReturnOffers,
+      requiredSeats
+    )
+      .map((o) => ({
+        ...o,
+        legDirection: o.legDirection || ("RETURN" as const),
+        priceScope: "PER_LEG" as const,
+        sourceGateway: o.sourceGateway || source,
+      }))
+      .sort(
+        (a, b) =>
+          a.pricingBreakdown.singFinalSalePriceTotal -
+          b.pricingBreakdown.singFinalSalePriceTotal
+      );
+    if (filteredOut.length === 0) return;
+    partialEmitted = true;
+    registerOffersForCheckoutVerification([...filteredOut, ...filteredRet]);
+    params.onProgress({
+      type: "PARTIAL_OFFERS",
+      source,
+      offers: filteredOut,
+      returnOffers: filteredRet,
+      ...(extra?.telemetry ? { telemetry: extra.telemetry } : {}),
+      ...(extra?.priceHistory ? { priceHistory: extra.priceHistory } : {}),
+    });
+  };
+
   const [apiViagensRes, economilhaRes, fallbackHistory] = await Promise.all([
     shouldCallApiViagens
       ? searchFlightsWithApiViagensOptimization({
@@ -131,6 +212,16 @@ export async function searchFlightsUnifiedGateway(params: {
           customProviders: params.customProviders,
           forceRefresh: params.forceRefresh,
           allowLiveCreditSpend: params.allowLiveCreditSpend,
+        }).then((res) => {
+          if (shouldCallEconomilha && res?.offers?.length) {
+            emitPartialIfFirst(
+              "APIVIAGENS",
+              res.offers,
+              res.returnOffers || [],
+              { telemetry: res.telemetry }
+            );
+          }
+          return res;
         })
       : Promise.resolve(null),
     shouldCallEconomilha
@@ -139,6 +230,16 @@ export async function searchFlightsUnifiedGateway(params: {
           pricingConfig: params.pricingConfig,
           allowLiveApi: params.allowLiveCreditSpend,
           forceRefresh: params.forceRefresh,
+        }).then((res) => {
+          if (shouldCallApiViagens && res?.offers?.length) {
+            emitPartialIfFirst(
+              "ECONOMILHA",
+              res.offers,
+              res.returnOffers || [],
+              { priceHistory: res.priceHistory }
+            );
+          }
+          return res;
         })
       : Promise.resolve(null),
     !shouldCallEconomilha
@@ -275,11 +376,6 @@ export async function searchFlightsUnifiedGateway(params: {
 
     return { merged, ecoRepriced };
   };
-
-  const requiredSeats = getRequiredSeatsCount(
-    params.searchParams.adults,
-    params.searchParams.childrenAges
-  );
 
   const outboundMergedRes = crossPriceAndMergeLeg(
     apiOutbound,
@@ -419,7 +515,32 @@ export async function searchFlightsUnifiedGateway(params: {
       totalSessionCacheHits: 0,
     };
 
-  // Indexação automática do mês inteiro (30/31 dias em 1 chamada multitrecho na 1ª busca do mês)
+  const sourcesUsed: UnifiedGatewaySummary["sourcesUsed"] = [];
+  if (apiOffers.length > 0) sourcesUsed.push("APIVIAGENS");
+  if (ecoOffers.length > 0) sourcesUsed.push("ECONOMILHA");
+
+  const gatewaySummary: UnifiedGatewaySummary = {
+    providerMode,
+    sourcesUsed,
+    apiViagensOffersCount: apiOffers.length + apiReturn.length,
+    economilhaOffersCount: ecoOffers.length + returnMergedRes.ecoRepriced.length,
+    mergedUniqueOffersCount: mergedOffers.length + mergedReturnOffers.length,
+    economilhaMode: economilhaRes?.mode || "SKIPPED",
+  };
+
+  // Envia imediatamente os voos consolidados da DATA SOLICITADA antes de indexar o mês inteiro!
+  if (params.onProgress) {
+    params.onProgress({
+      type: "MERGED_OFFERS",
+      offers: mergedOffers,
+      returnOffers: mergedReturnOffers,
+      telemetry: defaultTelemetry,
+      priceHistory,
+      gatewaySummary,
+    });
+  }
+
+  // Indexação automática do mês inteiro (roda após os voos da data já estarem visíveis na tela)
   const lowestMergedSingPrice =
     mergedOffers.length > 0
       ? mergedOffers[0].pricingBreakdown.singFinalSalePriceTotal
@@ -446,9 +567,14 @@ export async function searchFlightsUnifiedGateway(params: {
       : apiViagensRes?.preSearchCalendar ||
         buildCalendarFromPriceHistory(params.searchParams, priceHistory);
 
-  const sourcesUsed: UnifiedGatewaySummary["sourcesUsed"] = [];
-  if (apiOffers.length > 0) sourcesUsed.push("APIVIAGENS");
-  if (ecoOffers.length > 0) sourcesUsed.push("ECONOMILHA");
+  if (params.onProgress) {
+    params.onProgress({
+      type: "CALENDAR",
+      preSearchCalendar,
+      monthlyCalendarSummary: monthlyIndexed.summary,
+      routeIntelligence,
+    });
+  }
 
   return {
     offers: mergedOffers,
@@ -456,14 +582,7 @@ export async function searchFlightsUnifiedGateway(params: {
     telemetry: defaultTelemetry,
     preSearchCalendar,
     priceHistory,
-    gatewaySummary: {
-      providerMode,
-      sourcesUsed,
-      apiViagensOffersCount: apiOffers.length + apiReturn.length,
-      economilhaOffersCount: ecoOffers.length + returnMergedRes.ecoRepriced.length,
-      mergedUniqueOffersCount: mergedOffers.length + mergedReturnOffers.length,
-      economilhaMode: economilhaRes?.mode || "SKIPPED",
-    },
+    gatewaySummary,
     monthlyCalendarSummary: monthlyIndexed.summary,
     routeIntelligence,
   };

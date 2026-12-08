@@ -4,6 +4,19 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.10.0] — 2026-12-08
+### Otimizado (Busca Progressiva em Streaming NDJSON + Desacoplamento do Calendário Mensal)
+- **Leitura Ultrarrápida de Precificação (`src/lib/db.ts`)**:
+  - Criada `fetchPricingConfigFromSupabase()` (busca somente a linha `pricing_rules` com cache de 30s em memória), eliminando o download completo de pedidos, usuários e históricos do Supabase a cada pesquisa de voo.
+- **Exibição Progressiva dos Voos da Data Solicitada (`src/lib/flightGateway.ts`, `src/app/api/flights/search/route.ts`, `src/components/FlightSearchExperience.tsx`)**:
+  - Novo modo `stream: true` (`application/x-ndjson`) no endpoint `/api/flights/search` (mantendo JSON clássico 100% compatível para integrações externas):
+    1. **`PARTIAL_OFFERS`**: exibe imediatamente os voos da data solicitada assim que o **1º motor** responde (APIVIAGENS ou EconoMilha), sem aguardar o provedor mais lento.
+    2. **`MERGED_OFFERS`**: atualiza e cruza as tarifas assim que ambos os motores concluem — **antes** da indexação mensal.
+    3. **`CALENDAR`**: a faixa de 7 dias e o Top 3 datas mais baratas do mês (`ensureMonthlyCalendarIndexedForRoute`) chegam por último em segundo plano, sem travar a exibição dos voos.
+  - Cancelamento automático de streams antigos via `AbortController` quando o usuário troca a data ou faz nova busca.
+
+---
+
 ## [4.9.2] — 2026-12-08
 ### Corrigido (UX Mobile de Seleção de Voos Ida → Volta → Finalizar em `FlightSearchExperience.tsx`)
 - **Stepper visual (`1. Ida → 2. Volta → 3. Finalizar`) + Card Minimizado da Ida no Topo**: ao selecionar a Ida no celular, a lista muda exclusivamente para os voos de Volta com rolagem automática suave para o topo e exibe um card compacto com a Ida já escolhida e botão **Trocar Ida**.
