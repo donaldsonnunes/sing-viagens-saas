@@ -201,6 +201,7 @@ export interface PriceAlertLeadItem {
   destinationIata: string;
   targetMonthOrDate: string;
   targetDepartureDate?: string;
+  targetReturnDate?: string;
   lastCheckedAt?: string;
   lowestSeenPrice?: number | null;
   baselinePrice?: number | null;

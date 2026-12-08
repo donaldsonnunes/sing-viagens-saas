@@ -128,6 +128,7 @@ export async function GET(request: Request) {
           destinationIata: a.destination_iata,
           targetMonthOrDate: a.target_month_or_date,
           targetDepartureDate: a.target_departure_date || "",
+          targetReturnDate: a.target_return_date || "",
           lastCheckedAt: a.last_checked_at || undefined,
           lowestSeenPrice:
             a.lowest_seen_price !== null && a.lowest_seen_price !== undefined
@@ -172,6 +173,14 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
+      const targetDepartureDate = String(body.targetDepartureDate || "").trim();
+      const targetReturnDate = String(body.targetReturnDate || "").trim();
+      if (targetDepartureDate && targetReturnDate && targetReturnDate < targetDepartureDate) {
+        return NextResponse.json(
+          { error: "A data de volta não pode ser anterior à data de ida." },
+          { status: 400 }
+        );
+      }
       const newAlert = {
         id: `alert-${Date.now()}`,
         customer_name: body.customerName || "Fã Sing Viagens",
@@ -181,7 +190,8 @@ export async function POST(request: Request) {
         origin_iata: originIata,
         destination_iata: destinationIata,
         target_month_or_date: body.targetMonthOrDate || "2026/2027",
-        target_departure_date: String(body.targetDepartureDate || "").trim(),
+        target_departure_date: targetDepartureDate,
+        target_return_date: targetReturnDate,
         alert_triggered: false,
         last_check_source: "",
         status: "NOVO",

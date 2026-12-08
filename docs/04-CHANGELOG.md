@@ -4,6 +4,15 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.5.4] — 2026-12-08
+### Melhorado (Alerta de Tarifas WhatsApp com Origem, Destino, Data de Ida e Data de Volta)
+- **Formulário Completo e Enxuto (`src/components/PortalShowsAndAlertSection.tsx`)**:
+  - Agora o monitoramento de tarifas coleta **Show/Artista**, **Cidade de Origem** e **Cidade de Destino** (ambas com `AirportCombobox` global de 5.515 aeroportos e bloqueio automático de mesma cidade), **Data de Ida**, **Data de Volta** (opcional, validada `>=` data de ida) e **WhatsApp**.
+- **Persistência de Data de Volta (`supabase/migrations/20261208094000_v4_5_4_price_alerts_return_date.sql`, `src/app/api/portal/route.ts`, `src/lib/db.ts`)**:
+  - Adicionada coluna `target_return_date` em `public.price_alerts` (aplicada no Supabase) com validação server-side.
+
+---
+
 ## [4.5.3] — 2026-12-08
 ### Corrigido (Dropdown de Aeroportos sem Corte + Data do Voo Sob Responsabilidade do Viajante)
 - **Zero corte no `AirportCombobox` (`src/components/PortalShowsAndAlertSection.tsx`, `src/app/page.tsx`)**:
