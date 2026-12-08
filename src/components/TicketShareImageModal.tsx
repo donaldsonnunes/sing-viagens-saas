@@ -415,7 +415,7 @@ async function renderTicketCardToBlob(
   ctx.fillStyle = "#172C3B";
   ctx.font = "800 22px 'Segoe UI', Arial, sans-serif";
   ctx.fillText(
-    "Suporte humano direto pelo WhatsApp  •  www.singviagens.com.br",
+    "Atendimento direto pelo WhatsApp  •  www.singviagens.com.br",
     width / 2,
     footerY + 52
   );

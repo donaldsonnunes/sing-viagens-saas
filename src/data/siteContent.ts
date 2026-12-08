@@ -51,7 +51,7 @@ export const SERVICES: ServicePackage[] = [
       "Horários planejados com margem segura para você não perder nenhum minuto do show",
       "Comparativo transparente entre o valor Sing e a tarifa direta da companhia aérea",
       "Orientação completa sobre franquia de bagagem e documentos de embarque",
-      "Suporte humano ágil pelo WhatsApp em caso de alteração de malha aérea",
+      "Atendimento ágil pelo WhatsApp em caso de alteração de malha aérea",
     ],
     benefits: [
       {
@@ -128,9 +128,9 @@ export const SERVICES: ServicePackage[] = [
           "Você enxerga exatamente quanto está economizando em relação à compra tradicional no balcão da companhia.",
       },
       {
-        title: "Suporte Humano Dedicado",
+        title: "Atendimento Dedicado via WhatsApp",
         description:
-          "Se precisar de ajuda antes do embarque, você fala diretamente com nossos especialistas.",
+          "Se precisar de ajuda antes ou durante a viagem, nosso canal no WhatsApp acompanha a sua reserva.",
       },
     ],
     faqs: [

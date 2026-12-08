@@ -4,6 +4,12 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.5.5] — 2026-12-08
+### Ajustado (Copy de Atendimento WhatsApp — Remoção de "Suporte Humano")
+- Atualizados todos os rótulos e textos de atendimento no botão flutuante (`WhatsAppFloatingButton.tsx`), Homepage (`page.tsx`), Sobre (`sobre/page.tsx`), cartão PNG de bilhete (`TicketShareImageModal.tsx`) e serviços (`siteContent.ts`) de *"Suporte Humano"* para **"Atendimento Sing / Atendimento via WhatsApp"**, refletindo corretamente o fluxo híbrido (automação + equipe).
+
+---
+
 ## [4.5.4] — 2026-12-08
 ### Melhorado (Alerta de Tarifas WhatsApp com Origem, Destino, Data de Ida e Data de Volta)
 - **Formulário Completo e Enxuto (`src/components/PortalShowsAndAlertSection.tsx`)**:

@@ -134,7 +134,7 @@ export default function HomePage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
-                  <span>Suporte humano no WhatsApp</span>
+                  <span>Atendimento via WhatsApp</span>
                 </span>
               </div>
             </div>
@@ -257,10 +257,10 @@ export default function HomePage() {
               <span>Por que escolher a Sing Turismo</span>
             </span>
             <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0F172A]">
-              Tecnologia de comparativo real com cuidado humano em cada embarque
+              Tecnologia de comparativo real com suporte ágil em cada embarque
             </h2>
             <p className="text-sm sm:text-base text-slate-500 leading-relaxed">
-              Sem letras miúdas nem surpresas: você compara o preço real na mesma tela e viaja com bilhete oficial e suporte especialista.
+              Sem letras miúdas nem surpresas: você compara o preço real na mesma tela e viaja com bilhete oficial e suporte dedicado.
             </p>
           </div>
 
@@ -343,18 +343,18 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Card 4: Suporte Humano via WhatsApp */}
+            {/* Card 4: Atendimento via WhatsApp */}
             <div className="md:col-span-7 rounded-3xl bg-gradient-to-br from-[#2563EB] to-[#4F46E5] text-white p-7 sm:p-8 flex flex-col justify-between gap-6 shadow-[0_20px_45px_-20px_rgba(37,99,235,0.55)]">
               <div className="space-y-3">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-white text-[11px] font-bold uppercase tracking-wider">
                   <Headphones className="w-3.5 h-3.5" />
-                  <span>Suporte Humano via WhatsApp</span>
+                  <span>Atendimento via WhatsApp</span>
                 </div>
                 <h3 className="font-display text-2xl font-extrabold leading-snug">
-                  Especialistas reais antes, durante e depois do voo.
+                  Suporte rápido antes, durante e depois do voo.
                 </h3>
                 <p className="text-xs sm:text-sm text-blue-100 leading-relaxed max-w-xl">
-                  Sem robôs intermináveis. Se precisar remarcar, incluir bagagem ou tirar qualquer dúvida no embarque, você fala direto com a nossa equipe no WhatsApp.
+                  Se precisar remarcar, incluir bagagem ou tirar qualquer dúvida sobre o seu embarque, nosso canal no WhatsApp acompanha a sua viagem de ponta a ponta.
                 </p>
               </div>
 

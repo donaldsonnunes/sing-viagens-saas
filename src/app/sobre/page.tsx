@@ -65,7 +65,7 @@ export default function SobrePage() {
               Segurança do Início ao Embarque
             </h3>
             <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed">
-              Toda emissão gera o código localizador oficial da companhia aérea, acompanhado pelo nosso suporte humano via WhatsApp.
+              Toda emissão gera o código localizador oficial da companhia aérea, acompanhado pelo nosso atendimento via WhatsApp.
             </p>
           </div>
         </div>
