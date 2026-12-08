@@ -10,6 +10,7 @@ import {
 } from "@/lib/db";
 import { getSessionFromRequest, requireAdmin } from "@/lib/authSession";
 import { isSameCityAirports } from "@/data/airports";
+import { extractVercelGeoFromHeaders } from "@/lib/leadIntelligence";
 
 function supabaseHeaders(extra?: Record<string, string>): Record<string, string> {
   return buildSupabaseServerHeaders(extra);
@@ -181,6 +182,15 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
+      const geo = extractVercelGeoFromHeaders(request.headers);
+      const parsedTargetPrice =
+        body.targetMaxPrice !== undefined &&
+        body.targetMaxPrice !== null &&
+        Number.isFinite(Number(body.targetMaxPrice)) &&
+        Number(body.targetMaxPrice) > 0
+          ? Number(body.targetMaxPrice)
+          : null;
+
       const newAlert = {
         id: `alert-${Date.now()}`,
         customer_name: body.customerName || "Fã Sing Viagens",
@@ -192,6 +202,15 @@ export async function POST(request: Request) {
         target_month_or_date: body.targetMonthOrDate || "2026/2027",
         target_departure_date: targetDepartureDate,
         target_return_date: targetReturnDate,
+        visitor_id: String(body.visitorId || "").trim().slice(0, 80),
+        geo_city: geo.city || "",
+        geo_region: geo.region || "",
+        utm_source: String(body.utmSource || "").trim().slice(0, 120),
+        utm_medium: String(body.utmMedium || "").trim().slice(0, 120),
+        utm_campaign: String(body.utmCampaign || "").trim().slice(0, 160),
+        source_context: String(body.sourceContext || "homepage").trim().slice(0, 60),
+        target_max_price: parsedTargetPrice,
+        lgpd_whatsapp_optin: body.lgpdWhatsappOptin !== false,
         alert_triggered: false,
         last_check_source: "",
         status: "NOVO",

@@ -45,6 +45,7 @@ import {
   TicketShareImageModal,
   type TicketCardRenderInput,
 } from "@/components/TicketShareImageModal";
+import { CrmLeadIntelligenceTab } from "@/components/CrmLeadIntelligenceTab";
 import type { CheckinReminderCandidate } from "@/lib/checkinReminders";
 import {
   buildCardPaymentWhatsAppMessage,
@@ -181,7 +182,7 @@ export default function AdminCrmPage() {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState("");
-  const [viewMode, setViewMode] = useState<"KANBAN" | "LIST">("KANBAN");
+  const [viewMode, setViewMode] = useState<"KANBAN" | "LIST" | "LEADS">("KANBAN");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [defaults, setDefaults] = useState({
@@ -1063,6 +1064,18 @@ export default function AdminCrmPage() {
                     <ListFilter className="w-3.5 h-3.5" />
                     <span>Lista</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("LEADS")}
+                    className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 transition ${
+                      viewMode === "LEADS"
+                        ? "bg-[#2563EB] text-white"
+                        : "text-gray-600 hover:text-[#2563EB]"
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Leads &amp; Intenções</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -1080,7 +1093,9 @@ export default function AdminCrmPage() {
               </div>
             )}
 
-            {loading ? (
+            {viewMode === "LEADS" ? (
+              <CrmLeadIntelligenceTab />
+            ) : loading ? (
               <div className="rounded-2xl bg-white border border-gray-200 p-12 text-center text-sm text-gray-500">
                 Carregando demandas de viagens do Supabase...
               </div>

@@ -4,6 +4,23 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.7.0] — 2026-12-08
+### Adicionado (Inteligência de Leads First-Party, Vercel GeoIP, Alerta 1-Clique, Meta Pixel + GA4, LGPD e CRM Leads & Intenções)
+- **Schema First-Party com RLS Estrito (`supabase/migrations/20261208104000_v4_7_0_lead_intelligence.sql`)**:
+  - Criadas as tabelas `public.visitor_profiles` (com Lead Scoring determinístico `0..100` e tiers `FRIO`/`MORNO`/`QUENTE`/`VIP`, GeoIP, UTMs first/last-touch, dispositivo e Identity Stitching) e `public.lead_events` (timeline cronológica de intenções), além de enriquecidas as colunas de atribuição e opt-in LGPD em `public.price_alerts`.
+- **GeoIP Nativo Vercel & Rastreamento First-Party (`src/lib/leadIntelligence.ts`, `src/lib/clientTracking.ts`, `src/app/api/geo/route.ts`, `src/app/api/leads/track/route.ts`)**:
+  - Sugestão automática de aeroporto de origem por cidade/UF via headers nativos `x-vercel-ip-*` (sem pop-up de GPS).
+  - Captura automática de UTMs (`utm_source`, `utm_medium`, `utm_campaign`, `gclid`, `fbclid`, `referrer`) e vínculo automático entre buscas anônimas e cliente identificado (*Identity Stitching* no cadastro de alerta ou login).
+- **Alerta 1-Clique na Tela de Busca (`src/components/QuickSearchPriceAlertBanner.tsx`, `src/components/FlightSearchExperience.tsx`, `src/components/PortalShowsAndAlertSection.tsx`, `src/components/WhatsAppFloatingButton.tsx`)**:
+  - Banner contextual pré-preenchido com a rota, datas e menor tarifa encontrada na tela `/pesquisa` (e no prompt de login), convertendo visitantes com apenas 1 campo (WhatsApp + opt-in LGPD).
+- **Banner de Cookies LGPD + Carregamento Condicional Meta Pixel & GA4 (`src/components/LeadTelemetryAndPixels.tsx`, `src/components/CookiePrefsButton.tsx`, `src/app/privacidade/page.tsx`)**:
+  - Banner de consentimento granular (Essenciais / Analytics / Marketing) integrado ao layout raiz; `NEXT_PUBLIC_GA4_MEASUREMENT_ID` e `NEXT_PUBLIC_META_PIXEL_ID` só são injetados após consentimento explícito; Política de Privacidade atualizada com botão para reabrir preferências.
+- **Nova Aba `Leads & Intenções` no CRM (`src/app/api/admin/leads/route.ts`, `src/components/CrmLeadIntelligenceTab.tsx`, `src/app/admin/crm/page.tsx`)**:
+  - Painel no `/admin/crm` com KPIs (Visitantes, Identificados, VIP/Quentes, Classe Executiva, Grupos 3+ pax, Alertas), rankings de Top Cidades (GeoIP), Top Origens UTM e Rotas Mais Buscadas, timeline expansível de eventos por visitante e botão direto de abordagem no WhatsApp com mensagem contextualizada pela rota pesquisada.
+  - Cobertura ampliada para **32 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [4.6.0] — 2026-12-08
 ### Adicionado (Integração Nativa WhatsApp Business Cloud API Oficial da Meta + Monitoramento Diário Híbrido)
 - **Cliente Oficial Meta Cloud API (`src/lib/whatsappCloudApi.ts`, `src/app/api/webhooks/whatsapp-meta/route.ts`)**:

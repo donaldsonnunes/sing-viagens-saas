@@ -102,4 +102,6 @@ Configure as variáveis abaixo em **Project Settings → Environment Variables**
 | `RESEND_API_KEY` | *(Opcional)* Chave Resend para envio automático de e-mails de onboarding e notificações |
 | `CRON_SECRET` | *(Opcional)* Segredo `Bearer` para agendar `GET /api/admin/checkin-reminders?cron=1` (lembretes automáticos 48h/24h) |
 | `SING_PARTNER_API_KEY` | *(Opcional)* Chave estática adicional da Partner API v1 (além das chaves SHA-256 geradas no `/admin`) |
+| `NEXT_PUBLIC_GA4_MEASUREMENT_ID` | *(Opcional — Remarketing/Analytics LGPD)* ID do Google Analytics 4 (ex.: `G-XXXXXXXXXX`), carregado somente após consentimento de Analytics |
+| `NEXT_PUBLIC_META_PIXEL_ID` | *(Opcional — Remarketing/Meta Ads LGPD)* ID do Meta Pixel (ex.: `123456789012345`), carregado somente após consentimento de Marketing |
 

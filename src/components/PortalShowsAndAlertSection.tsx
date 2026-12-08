@@ -5,6 +5,12 @@ import Link from "next/link";
 import { isSameCityAirports } from "@/data/airports";
 import { AirportCombobox } from "@/components/AirportCombobox";
 import {
+  fetchVisitorGeoSuggestion,
+  getAttributionSnapshot,
+  getOrCreateVisitorId,
+  trackSingEvent,
+} from "@/lib/clientTracking";
+import {
   Calendar,
   MapPin,
   Plane,
@@ -105,6 +111,13 @@ export function PortalShowsAndAlertSection() {
         }
       })
       .catch(() => setShows([]));
+
+    // Pré-sugere a cidade de saída via GeoIP da Vercel se o campo estiver vazio
+    fetchVisitorGeoSuggestion().then((geo) => {
+      if (geo?.suggestedOriginIata) {
+        setOriginIata((prev) => prev || geo.suggestedOriginIata);
+      }
+    });
   }, []);
 
   const handleCreateAlert = async (e: React.FormEvent) => {
@@ -147,6 +160,8 @@ export function PortalShowsAndAlertSection() {
     setSubmitting(true);
     setAlertSaved(false);
     try {
+      const visitorId = getOrCreateVisitorId();
+      const attr = getAttributionSnapshot();
       const res = await fetch("/api/portal", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -161,11 +176,29 @@ export function PortalShowsAndAlertSection() {
           targetMonthOrDate: formattedDateLabel,
           targetDepartureDate: cleanDepDate,
           targetReturnDate: cleanRetDate,
+          visitorId,
+          utmSource: attr.lastUtmSource || attr.firstUtmSource,
+          utmMedium: attr.lastUtmMedium || attr.firstUtmMedium,
+          utmCampaign: attr.lastUtmCampaign || attr.firstUtmCampaign,
+          sourceContext: "homepage",
+          lgpdWhatsappOptin: true,
         }),
       });
       if (res.ok) {
         setAlertSaved(true);
         setShowOrEventName("");
+        trackSingEvent(
+          "PRICE_ALERT_CREATED",
+          {
+            origin: cleanOrigin,
+            destination: cleanDestination,
+            departureDate: cleanDepDate,
+            returnDate: cleanRetDate,
+            showOrEventName: cleanShow,
+            sourceContext: "homepage",
+          },
+          { customerWhatsapp: cleanPhone }
+        );
       } else {
         const err = await res.json().catch(() => null);
         setAlertError(err?.error || "Não foi possível salvar seu alerta agora.");
@@ -488,7 +521,7 @@ export function PortalShowsAndAlertSection() {
               )}
 
               <p className="text-[11px] text-slate-400">
-                As datas de ida e volta são preenchidas e confirmadas pelo próprio viajante, pois programações de eventos podem sofrer alterações.
+                As datas de ida e volta são preenchidas e confirmadas pelo próprio viajante, pois programações de eventos podem sofrer alterações. Ao ativar, você autoriza o envio automático de alertas desta rota pelo WhatsApp Oficial Sing Turismo (LGPD).
               </p>
 
               {alertError && (

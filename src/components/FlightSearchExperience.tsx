@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { findAirportByIata, isSameCityAirports } from "@/data/airports";
 import { AirportCombobox } from "@/components/AirportCombobox";
+import { QuickSearchPriceAlertBanner } from "@/components/QuickSearchPriceAlertBanner";
+import { fetchVisitorGeoSuggestion, trackSingEvent } from "@/lib/clientTracking";
 import { FlightOfferResult } from "@/lib/flightEngine";
 import {
   Plane,
@@ -98,6 +100,25 @@ export function FlightSearchExperience({
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [authRequiredPrompt, setAuthRequiredPrompt] = useState(false);
+  const [geoOriginHint, setGeoOriginHint] = useState<string>("");
+
+  useEffect(() => {
+    if (initialOrigin) return;
+    fetchVisitorGeoSuggestion().then((geo) => {
+      if (!geo?.suggestedOriginIata) return;
+      setOriginIata((prev) => {
+        if (prev) return prev;
+        if (destinationIata && isSameCityAirports(geo.suggestedOriginIata, destinationIata)) {
+          return prev;
+        }
+        const locLabel = [geo.city, geo.region].filter(Boolean).join("/");
+        if (locLabel) {
+          setGeoOriginHint(`Origem sugerida via localização (${locLabel})`);
+        }
+        return geo.suggestedOriginIata;
+      });
+    });
+  }, []);
 
   useEffect(() => {
     const syncRole = () => {
@@ -175,6 +196,17 @@ export function FlightSearchExperience({
     }
     setSearchError("");
     setAuthRequiredPrompt(false);
+
+    // Telemetria first-party de intenção de busca (mesmo antes da trava de login)
+    trackSingEvent("FLIGHT_SEARCH", {
+      origin: originIata,
+      destination: destinationIata,
+      departureDate: targetDepDate,
+      returnDate: tripType === "ROUND_TRIP" ? returnDate : "",
+      tripType,
+      cabinClass,
+      passengersCount: adults + childrenAges.length,
+    });
 
     // Pesquisas em APIs/sites cobrados exigem autenticação do usuário
     const willCallPaidApi = saveHistory && useLiveApi;
@@ -422,6 +454,14 @@ export function FlightSearchExperience({
   };
 
   const handleSelectFlightLeg = (offer: FlightOfferResult) => {
+    trackSingEvent("OFFER_CLICK", {
+      origin: originIata,
+      destination: destinationIata,
+      airline: offer.operatingAirlineName || offer.operatingAirlineCode,
+      flightNumber: offer.flightNumber,
+      priceBrl: offer.pricingBreakdown?.singFinalSalePriceTotal || 0,
+      cabinClass,
+    });
     if (tripType === "ONE_WAY") {
       setSelectedOutboundOffer(offer);
       setSelectedReturnOffer(null);
@@ -548,6 +588,15 @@ export function FlightSearchExperience({
         : {}),
     };
     if (typeof window !== "undefined") {
+      trackSingEvent("CHECKOUT_START", {
+        origin: originIata,
+        destination: destinationIata,
+        departureDate,
+        returnDate: tripType === "ROUND_TRIP" ? returnDate : "",
+        priceBrl: baseFlightPrice + baggageExtraTotal,
+        cabinClass,
+        passengersCount: adults + childrenAges.length,
+      });
       localStorage.setItem("sing_selected_checkout", JSON.stringify(checkoutPayload));
       const savedUser = localStorage.getItem("sing_user");
       let hasLoggedUser = false;
@@ -877,7 +926,9 @@ export function FlightSearchExperience({
                     — comparando tarifas lado a lado com as companhias aéreas.
                   </>
                 ) : (
-                  "Digite cidade, aeroporto, destino (ex.: Gramado, Disney) ou código IATA."
+                  geoOriginHint
+                    ? `${geoOriginHint} • Você pode alterar para qualquer aeroporto.`
+                    : "Digite cidade, aeroporto, destino (ex.: Gramado, Disney) ou código IATA."
                 )}
               </span>
             </div>
@@ -906,57 +957,68 @@ export function FlightSearchExperience({
           )}
 
           {authRequiredPrompt && (
-            <div className="p-5 rounded-2xl bg-gradient-to-r from-[#09090B] via-[#172C3B] to-[#0E1B24] border border-[#BD9472]/50 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
-              <div className="space-y-1">
-                <div className="text-xs font-mono uppercase tracking-wider text-[#BD9472] font-bold">
-                  Autenticação Necessária
+            <div className="space-y-4">
+              <div className="p-5 rounded-2xl bg-gradient-to-r from-[#09090B] via-[#172C3B] to-[#0E1B24] border border-[#BD9472]/50 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
+                <div className="space-y-1">
+                  <div className="text-xs font-mono uppercase tracking-wider text-[#BD9472] font-bold">
+                    Autenticação Necessária
+                  </div>
+                  <div className="font-display text-sm sm:text-base font-extrabold text-white">
+                    Faça login ou crie sua conta gratuita para pesquisar passagens em tempo real
+                  </div>
+                  <p className="text-xs text-[#E8E2D9]/80">
+                    As buscas em tempo real nas companhias aéreas estão disponíveis exclusivamente para clientes autenticados. Seu trecho ({originIata || "Origem"} → {destinationIata || "Destino"}) ficará salvo para continuar logo após o login.
+                  </p>
                 </div>
-                <div className="font-display text-sm sm:text-base font-extrabold text-white">
-                  Faça login ou crie sua conta gratuita para pesquisar passagens em tempo real
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const qs = new URLSearchParams();
+                      if (originIata) qs.set("origin", originIata);
+                      if (destinationIata) qs.set("destination", destinationIata);
+                      if (departureDate) qs.set("departureDate", departureDate);
+                      if (tripType === "ROUND_TRIP" && returnDate) {
+                        qs.set("returnDate", returnDate);
+                      }
+                      const returnPath = `/pesquisa${qs.toString() ? `?${qs.toString()}` : ""}`;
+                      router.push(`/conta?redirect=${encodeURIComponent(returnPath)}`);
+                    }}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs transition"
+                  >
+                    <span>Entrar na Minha Conta</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const qs = new URLSearchParams();
+                      if (originIata) qs.set("origin", originIata);
+                      if (destinationIata) qs.set("destination", destinationIata);
+                      if (departureDate) qs.set("departureDate", departureDate);
+                      if (tripType === "ROUND_TRIP" && returnDate) {
+                        qs.set("returnDate", returnDate);
+                      }
+                      const returnPath = `/pesquisa${qs.toString() ? `?${qs.toString()}` : ""}`;
+                      router.push(
+                        `/conta?mode=register&redirect=${encodeURIComponent(returnPath)}`
+                      );
+                    }}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#BD9472] text-[#09090B] font-extrabold text-xs hover:bg-[#D4AF8E] transition shadow-md"
+                  >
+                    <span>Criar Conta Gratuita</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
                 </div>
-                <p className="text-xs text-[#E8E2D9]/80">
-                  As buscas em tempo real nas companhias aéreas estão disponíveis exclusivamente para clientes autenticados. Seu trecho ({originIata || "Origem"} → {destinationIata || "Destino"}) ficará salvo para continuar logo após o login.
-                </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const qs = new URLSearchParams();
-                    if (originIata) qs.set("origin", originIata);
-                    if (destinationIata) qs.set("destination", destinationIata);
-                    if (departureDate) qs.set("departureDate", departureDate);
-                    if (tripType === "ROUND_TRIP" && returnDate) {
-                      qs.set("returnDate", returnDate);
-                    }
-                    const returnPath = `/pesquisa${qs.toString() ? `?${qs.toString()}` : ""}`;
-                    router.push(`/conta?redirect=${encodeURIComponent(returnPath)}`);
-                  }}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs transition"
-                >
-                  <span>Entrar na Minha Conta</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const qs = new URLSearchParams();
-                    if (originIata) qs.set("origin", originIata);
-                    if (destinationIata) qs.set("destination", destinationIata);
-                    if (departureDate) qs.set("departureDate", departureDate);
-                    if (tripType === "ROUND_TRIP" && returnDate) {
-                      qs.set("returnDate", returnDate);
-                    }
-                    const returnPath = `/pesquisa${qs.toString() ? `?${qs.toString()}` : ""}`;
-                    router.push(
-                      `/conta?mode=register&redirect=${encodeURIComponent(returnPath)}`
-                    );
-                  }}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#BD9472] text-[#09090B] font-extrabold text-xs hover:bg-[#D4AF8E] transition shadow-md"
-                >
-                  <span>Criar Conta Gratuita</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
+              {originIata && destinationIata && departureDate && (
+                <QuickSearchPriceAlertBanner
+                  originIata={originIata}
+                  destinationIata={destinationIata}
+                  departureDate={departureDate}
+                  returnDate={tripType === "ROUND_TRIP" ? returnDate : undefined}
+                  cabinClass={cabinClass}
+                />
+              )}
             </div>
           )}
         </div>
@@ -1251,6 +1313,25 @@ export function FlightSearchExperience({
       {/* LISTA DE VOOS & RESUMO LATERAL (IDA E VOLTA + BAGAGENS) */}
       {offers.length > 0 && (
         <div className="space-y-4">
+          {/* Alerta 1-Clique contextualizado com a rota e menor preço encontrados */}
+          {originIata && destinationIata && departureDate && (
+            <QuickSearchPriceAlertBanner
+              originIata={originIata}
+              destinationIata={destinationIata}
+              departureDate={departureDate}
+              returnDate={tripType === "ROUND_TRIP" ? returnDate : undefined}
+              lowestOfferPriceBrl={
+                offers.reduce(
+                  (min, o) => {
+                    const val = Number(o.pricingBreakdown?.singFinalSalePriceTotal || 0);
+                    return val > 0 && (min === 0 || val < min) ? val : min;
+                  },
+                  0
+                ) || null
+              }
+              cabinClass={cabinClass}
+            />
+          )}
           {/* Barra de Etapa na Seleção Ida e Volta */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <div className="flex flex-wrap items-center gap-2">

@@ -5,6 +5,12 @@ import {
   normalizeBrazilianPhoneForMeta,
 } from "@/lib/whatsappCloudApi";
 import {
+  calculateLeadScore,
+  extractVercelGeoFromHeaders,
+  parseUserAgentContext,
+  suggestOriginIataFromGeo,
+} from "@/lib/leadIntelligence";
+import {
   buildSupabaseOAuthAuthorizeUrl,
   hashPassword,
   verifyPassword,
@@ -1628,4 +1634,41 @@ test("WhatsApp Cloud API Oficial Meta (v4.6): normaliza E.164 BR e monta payload
   assert.equal(payload.template.language.code, "pt_BR");
   assert.equal(payload.template.components?.[0]?.parameters.length, 5);
   assert.equal(payload.template.components?.[0]?.parameters[3].text, "R$ 1.190");
+});
+
+test("Inteligência de Leads First-Party (v4.7): GeoIP Vercel, sugestão IATA, dispositivo e Lead Score VIP", () => {
+  // Vercel URL-encoda cidades com acento nos headers
+  const spHeaders = new Headers({
+    "x-vercel-ip-city": "S%C3%A3o%20Paulo",
+    "x-vercel-ip-country-region": "SP",
+    "x-vercel-ip-country": "BR",
+  });
+  const spGeo = extractVercelGeoFromHeaders(spHeaders);
+  assert.equal(spGeo.city, "São Paulo");
+  assert.equal(spGeo.region, "SP");
+  assert.equal(spGeo.suggestedOriginIata, "SAO");
+
+  assert.equal(suggestOriginIataFromGeo("Belo Horizonte", "MG", "BR"), "CNF");
+  assert.equal(suggestOriginIataFromGeo("Campinas", "SP", "BR"), "VCP");
+  assert.equal(suggestOriginIataFromGeo("", "RS", "BR"), "POA");
+
+  const iphoneCtx = parseUserAgentContext(
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
+  );
+  assert.equal(iphoneCtx.deviceType, "mobile");
+  assert.equal(iphoneCtx.osFamily, "iOS");
+
+  const cold = calculateLeadScore({ totalPageviews: 1, totalSearches: 0 });
+  assert.equal(cold.tier, "FRIO");
+
+  const vip = calculateLeadScore({
+    customerWhatsapp: "(11) 99800-7464",
+    totalAlerts: 1,
+    totalSearches: 3,
+    searchedBusinessClass: true,
+    maxPassengersSearched: 4,
+    lastEventInterest: "Rock in Rio",
+  });
+  assert.equal(vip.tier, "VIP");
+  assert.ok(vip.score >= 85);
 });
