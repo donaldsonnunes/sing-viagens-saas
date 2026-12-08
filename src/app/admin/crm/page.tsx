@@ -307,6 +307,16 @@ export default function AdminCrmPage() {
   };
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const tab = (new URLSearchParams(window.location.search).get("tab") || "")
+        .trim()
+        .toLowerCase();
+      if (tab === "leads") {
+        setViewMode("LEADS");
+      } else if (tab === "list" || tab === "lista") {
+        setViewMode("LIST");
+      }
+    }
     loadDemands();
   }, []);
 

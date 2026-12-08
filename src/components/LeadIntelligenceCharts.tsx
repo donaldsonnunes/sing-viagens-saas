@@ -371,7 +371,7 @@ export function LeadIntelligenceCharts({
           )}
           {showCrmShortcut && (
             <Link
-              href="/admin/crm"
+              href="/admin/crm?tab=leads"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-xs font-bold text-white transition"
             >
               <span>Ver Timeline &amp; Leads no CRM</span>

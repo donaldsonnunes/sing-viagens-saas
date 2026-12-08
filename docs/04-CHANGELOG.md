@@ -4,6 +4,12 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.9.1] — 2026-12-08
+### Corrigido (Deep-Link Direto para Aba `Leads & Intenções` no CRM)
+- Atualizado o botão **"Ver Timeline & Leads no CRM"** ([LeadIntelligenceCharts.tsx](file:///c:/Projetos/SingViagens/src/components/LeadIntelligenceCharts.tsx)) para apontar para `/admin/crm?tab=leads`, fazendo o CRM ([admin/crm/page.tsx](file:///c:/Projetos/SingViagens/src/app/admin/crm/page.tsx)) abrir automaticamente na aba **Leads & Intenções** (em vez da aba padrão Kanban de demandas).
+
+---
+
 ## [4.9.0] — 2026-12-08
 ### Adicionado (Pós-Venda 100% Automático na Meta Cloud API + Pós-Emissão: Remarcação, Alteração de Malha & Reembolso Parcial)
 - **Migration Supabase (`supabase/migrations/20261208124500_v4_9_0_postsale_and_adjustments.sql`)**:
