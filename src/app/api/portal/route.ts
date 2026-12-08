@@ -111,6 +111,7 @@ export async function GET(request: Request) {
             suggestedDepartureDate: s.suggested_departure_date,
             suggestedReturnDate: s.suggested_return_date,
             categoryBadge: s.category_badge || "Show & Evento",
+            imageUrl: s.image_url || "",
             active: s.active !== false,
             createdAt: s.created_at,
           }))
@@ -260,6 +261,7 @@ export async function POST(request: Request) {
         suggested_departure_date: body.suggestedDepartureDate || "2026-12-10",
         suggested_return_date: body.suggestedReturnDate || "2026-12-14",
         category_badge: body.categoryBadge || "Show em Destaque",
+        image_url: String(body.imageUrl || "").trim(),
         active: true,
         created_at: new Date().toISOString(),
       };
@@ -300,6 +302,7 @@ export async function POST(request: Request) {
           body.suggestedReturnDate || "2026-12-14"
         ).trim(),
         category_badge: String(body.categoryBadge || "Show em Destaque").trim(),
+        image_url: String(body.imageUrl || "").trim(),
       };
 
       const updRes = await fetch(

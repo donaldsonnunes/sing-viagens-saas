@@ -28,66 +28,14 @@ interface FeaturedShowCard {
   suggestedDepartureDate: string;
   suggestedReturnDate: string;
   categoryBadge: string;
+  imageUrl?: string;
   active?: boolean;
 }
 
-const DEFAULT_FEATURED_SHOWS: FeaturedShowCard[] = [
-  {
-    id: "show-1",
-    title: "Rock in Rio — Edição Especial",
-    artistOrTour: "Palco Mundo & Sunset",
-    venueName: "Cidade do Rock (Barra)",
-    city: "Rio de Janeiro",
-    destinationIata: "GIG",
-    eventDateLabel: "Setembro • Fim de Semana Principal",
-    suggestedDepartureDate: "2026-09-18",
-    suggestedReturnDate: "2026-09-21",
-    categoryBadge: "Mega Festival",
-    active: true,
-  },
-  {
-    id: "show-2",
-    title: "The Town & Grandes Turnês SP",
-    artistOrTour: "Allianz Parque & Interlagos",
-    venueName: "Interlagos / Allianz Parque",
-    city: "São Paulo",
-    destinationIata: "GRU",
-    eventDateLabel: "Temporada de Shows 2026/2027",
-    suggestedDepartureDate: "2026-11-20",
-    suggestedReturnDate: "2026-11-23",
-    categoryBadge: "Shows Internacionais",
-    active: true,
-  },
-  {
-    id: "show-3",
-    title: "Rock in Rio Lisboa & Europa",
-    artistOrTour: "Parque Tejo — Lisboa",
-    venueName: "Parque Tejo",
-    city: "Lisboa",
-    destinationIata: "LIS",
-    eventDateLabel: "Verão Europeu",
-    suggestedDepartureDate: "2027-06-18",
-    suggestedReturnDate: "2027-06-25",
-    categoryBadge: "Festival Internacional",
-    active: true,
-  },
-  {
-    id: "show-4",
-    title: "Grandes Arenas Miami",
-    artistOrTour: "Hard Rock Stadium & Kaseya Center",
-    venueName: "Miami Arena District",
-    city: "Miami",
-    destinationIata: "MIA",
-    eventDateLabel: "Temporada Internacional EUA",
-    suggestedDepartureDate: "2027-03-12",
-    suggestedReturnDate: "2027-03-18",
-    categoryBadge: "Turnê Mundial",
-    active: true,
-  },
-];
-
-function resolveShowImage(iata: string, idx: number): string {
-  const code = String(iata || "").toUpperCase();
+function resolveShowImage(show: FeaturedShowCard, idx: number): string {
+  const custom = String(show.imageUrl || "").trim();
+  if (custom) return custom;
+  const code = String(show.destinationIata || "").toUpperCase();
   if (code === "GIG" || code === "SDU" || code === "RIO") {
     return "/shows/rock-in-rio-gig.jpg";
   }
@@ -133,7 +81,7 @@ function formatWhatsAppInput(raw: string): string {
 }
 
 export function PortalShowsAndAlertSection() {
-  const [shows, setShows] = useState<FeaturedShowCard[]>(DEFAULT_FEATURED_SHOWS);
+  const [shows, setShows] = useState<FeaturedShowCard[]>([]);
   const [showOrEventName, setShowOrEventName] = useState("");
   const [originIata, setOriginIata] = useState("GRU");
   const [customerWhatsapp, setCustomerWhatsapp] = useState("");
@@ -142,17 +90,17 @@ export function PortalShowsAndAlertSection() {
   const [alertError, setAlertError] = useState("");
 
   useEffect(() => {
-    fetch("/api/portal")
+    fetch("/api/portal", { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
-        if (Array.isArray(data.shows) && data.shows.length > 0) {
+        if (Array.isArray(data.shows)) {
           const activeShows = data.shows.filter((s: any) => s.active !== false);
-          if (activeShows.length > 0) {
-            setShows(activeShows.slice(0, 4));
-          }
+          setShows(activeShows);
+        } else {
+          setShows([]);
         }
       })
-      .catch(() => {});
+      .catch(() => setShows([]));
   }, []);
 
   const handleCreateAlert = async (e: React.FormEvent) => {
@@ -204,7 +152,8 @@ export function PortalShowsAndAlertSection() {
 
   return (
     <>
-      {/* 3. SEÇÃO "AGENDA DE SHOWS & DESTINOS CONECTADOS" — FUNDO DARK #0B0F19 */}
+      {/* 3. SEÇÃO "AGENDA DE SHOWS & DESTINOS CONECTADOS" — 100% DINÂMICA VIA SUPABASE (/admin → Shows & Cupons) */}
+      {shows.length > 0 && (
       <section
         id="shows-agenda"
         className="relative bg-[#0B0F19] text-white py-20 sm:py-24 overflow-hidden border-y border-white/10"
@@ -242,7 +191,17 @@ export function PortalShowsAndAlertSection() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div
+            className={`grid grid-cols-1 gap-5 ${
+              shows.length === 1
+                ? "max-w-md mx-auto"
+                : shows.length === 2
+                ? "sm:grid-cols-2 max-w-3xl mx-auto"
+                : shows.length === 3
+                ? "sm:grid-cols-2 lg:grid-cols-3"
+                : "sm:grid-cols-2 lg:grid-cols-4"
+            }`}
+          >
             {shows.map((show, idx) => (
               <div
                 key={show.id}
@@ -251,7 +210,7 @@ export function PortalShowsAndAlertSection() {
                 {/* Imagem atmosférica de show com overlay escuro */}
                 <div className="absolute inset-0">
                   <img
-                    src={resolveShowImage(show.destinationIata, idx)}
+                    src={resolveShowImage(show, idx)}
                     alt={`${show.title} — ${show.city}`}
                     className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
                   />
@@ -314,6 +273,7 @@ export function PortalShowsAndAlertSection() {
           </div>
         </div>
       </section>
+      )}
 
       {/* 4. MONITORAMENTO INTELIGENTE DE TARIFAS — ALERTA WHATSAPP SIMPLIFICADO (3 CAMPOS INLINE) */}
       <section className="py-16 sm:py-20 bg-[#F8FAFC]">

@@ -186,6 +186,7 @@ export interface FeaturedShowItem {
   suggestedDepartureDate: string;
   suggestedReturnDate: string;
   categoryBadge: string;
+  imageUrl?: string;
   active: boolean;
   createdAt?: string;
 }

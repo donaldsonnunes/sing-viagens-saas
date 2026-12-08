@@ -96,6 +96,7 @@ export default function AdminPricingPage() {
   const [newShowDepDate, setNewShowDepDate] = useState("2027-03-19");
   const [newShowRetDate, setNewShowRetDate] = useState("2027-03-22");
   const [newShowCategory, setNewShowCategory] = useState("Show em Destaque");
+  const [newShowImageUrl, setNewShowImageUrl] = useState("");
   const [showStatusMsg, setShowStatusMsg] = useState("");
   const [showErrorMsg, setShowErrorMsg] = useState("");
 
@@ -231,6 +232,7 @@ export default function AdminPricingPage() {
     setNewShowDepDate("2027-03-19");
     setNewShowRetDate("2027-03-22");
     setNewShowCategory("Show em Destaque");
+    setNewShowImageUrl("");
   };
 
   const handleEditFeaturedShow = (sh: any) => {
@@ -244,6 +246,7 @@ export default function AdminPricingPage() {
     setNewShowDepDate(sh.suggestedDepartureDate || "2027-03-19");
     setNewShowRetDate(sh.suggestedReturnDate || "2027-03-22");
     setNewShowCategory(sh.categoryBadge || "Show em Destaque");
+    setNewShowImageUrl(sh.imageUrl || "");
     setShowErrorMsg("");
     setShowStatusMsg("");
   };
@@ -268,6 +271,7 @@ export default function AdminPricingPage() {
         suggestedDepartureDate: newShowDepDate,
         suggestedReturnDate: newShowRetDate,
         categoryBadge: newShowCategory || "Show em Destaque",
+        imageUrl: newShowImageUrl.trim(),
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -1868,7 +1872,42 @@ export default function AdminPricingPage() {
                     />
                   </div>
                 </div>
-                <div className="flex items-end">
+                <div className="sm:col-span-2 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-[10px] font-semibold text-zinc-500">
+                      Imagem do Banner (URL personalizada ou escolha um tema abaixo)
+                    </label>
+                    <div className="flex flex-wrap gap-1">
+                      {[
+                        { label: "Festival Rio", url: "/shows/rock-in-rio-gig.jpg" },
+                        { label: "Estádio SP", url: "/shows/the-town-gru.jpg" },
+                        { label: "Festival Europa", url: "/shows/rock-in-rio-lis.jpg" },
+                        { label: "Arena Intl", url: "/shows/arenas-miami-mia.jpg" },
+                      ].map((preset) => (
+                        <button
+                          key={preset.url}
+                          type="button"
+                          onClick={() => setNewShowImageUrl(preset.url)}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition ${
+                            newShowImageUrl === preset.url
+                              ? "bg-[#2563EB] text-white border-[#2563EB]"
+                              : "bg-white text-zinc-600 border-zinc-300 hover:border-[#2563EB]"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={newShowImageUrl}
+                    onChange={(e) => setNewShowImageUrl(e.target.value)}
+                    placeholder="Opcional: https://... ou clique em um tema acima (vazio = automático pelo destino)"
+                    className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="flex items-end sm:col-span-2">
                   <button
                     type="submit"
                     className="w-full rounded-xl bg-[#172C3B] text-[#E8E2D9] font-bold text-xs py-2.5 px-4 hover:bg-[#BD9472] hover:text-[#0E1B24] transition"

@@ -4,6 +4,15 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.5.1] — 2026-12-08
+### Corrigido (Banners de Shows 100% Dinâmicos pelo Cadastro do Admin + Imagem Personalizável)
+- **Vitrine de Shows 100% Real (`src/components/PortalShowsAndAlertSection.tsx`)**:
+  - Removidos os 4 banners fixos de fallback (`DEFAULT_FEATURED_SHOWS`): agora a seção **"Agenda de Shows & Destinos Conectados"** exibe **exclusivamente** os shows ativos cadastrados no Supabase (`public.featured_shows` via `/admin` → **Shows & Cupons**), ocultando a seção automaticamente quando não houver shows cadastrados e adaptando o grid para 1, 2, 3 ou 4+ eventos.
+- **Capa Personalizável por Show (`supabase/migrations/20261208090500_v4_5_1_featured_shows_image_url.sql`, `src/app/api/portal/route.ts`, `src/app/admin/page.tsx`, `src/lib/db.ts`)**:
+  - Nova coluna `image_url` em `public.featured_shows` permitindo escolher um dos 4 temas atmosféricos de palco ou colar uma URL de imagem própria diretamente no painel Admin.
+
+---
+
 ## [4.5.0] — 2026-12-08
 ### Melhorado (Redesign Modern Travel-Tech & Live Entertainment da Homepage e Design System)
 - **Novo Design System (`src/app/globals.css`, `src/app/layout.tsx`)**:
