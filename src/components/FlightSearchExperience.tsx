@@ -589,13 +589,9 @@ export function FlightSearchExperience({
     if (!selectedOutboundOffer) return;
     if (tripType === "ROUND_TRIP" && !selectedReturnOffer) return;
 
-    const outboundPolicy = resolveBaggagePolicy(selectedOutboundOffer);
+    // Bagagem avulsa não é somada automaticamente no preço da passagem (cotada sob consulta junto à Cia Aérea)
     const legsCount = tripType === "ROUND_TRIP" ? 2 : 1;
-    const extraCheckedTotal =
-      extraCheckedBags * outboundPolicy.extraCheckedBagPricePerWay * legsCount;
-    const specialBagTotal =
-      specialBags * outboundPolicy.specialBaggagePricePerWay * legsCount;
-    const baggageExtraTotal = extraCheckedTotal + specialBagTotal;
+    const baggageExtraTotal = 0;
 
     const isSplitPerLeg =
       tripType === "ROUND_TRIP" &&
@@ -1423,16 +1419,9 @@ export function FlightSearchExperience({
           selectedOutboundOffer &&
             (tripType === "ONE_WAY" || Boolean(selectedReturnOffer))
         );
-        const outBagTop = selectedOutboundOffer
-          ? resolveBaggagePolicy(selectedOutboundOffer)
-          : null;
-        const legsCountTop = tripType === "ROUND_TRIP" ? 2 : 1;
-        const extraCheckedTotalTop = outBagTop
-          ? extraCheckedBags * outBagTop.extraCheckedBagPricePerWay * legsCountTop
-          : 0;
-        const specialBagTotalTop = outBagTop
-          ? specialBags * outBagTop.specialBaggagePricePerWay * legsCountTop
-          : 0;
+        // Bagagem avulsa sob consulta: nunca somada automaticamente ao preço da passagem
+        const extraCheckedTotalTop = 0;
+        const specialBagTotalTop = 0;
         const outboundLegTotalTop = selectedOutboundOffer
           ? selectedOutboundOffer.pricingBreakdown.singFinalSalePriceTotal
           : 0;
@@ -2155,13 +2144,11 @@ export function FlightSearchExperience({
             {/* PAINEL LATERAL DIREITO: Resumo da Compra (Ida, Volta, Soma Real dos Trechos, Bagagens e Valor Final) */}
             {selectedOutboundOffer && (() => {
               const outBag = resolveBaggagePolicy(selectedOutboundOffer);
-              const legsCount = tripType === "ROUND_TRIP" ? 2 : 1;
               const isAllLegsClosed =
                 tripType === "ONE_WAY" || Boolean(selectedReturnOffer);
-              const extraCheckedTotal =
-                extraCheckedBags * outBag.extraCheckedBagPricePerWay * legsCount;
-              const specialBagTotal =
-                specialBags * outBag.specialBaggagePricePerWay * legsCount;
+              // Bagagem avulsa não é somada no valor exibido (avaliada junto à Cia Aérea antes da emissão)
+              const extraCheckedTotal = 0;
+              const specialBagTotal = 0;
 
               const outboundLegTotal =
                 selectedOutboundOffer.pricingBreakdown.singFinalSalePriceTotal;
@@ -2358,11 +2345,16 @@ export function FlightSearchExperience({
                     </div>
                   )}
 
-                  {/* Inclusão de Bagagens Despachadas e Especiais após fechar todos os trechos */}
+                  {/* Solicitação de Bagagens Avulsas (Opcional — Não inclusa no preço) */}
                   {isAllLegsClosed && (
-                    <div className="p-3 rounded-xl bg-[#0E1B24]/70 border border-[#BD9472]/40 space-y-2.5">
-                      <div className="text-[11px] font-extrabold text-[#BD9472] uppercase tracking-wider">
-                        Adicionar Bagagens (Opcional)
+                    <div className="p-3.5 rounded-xl bg-[#0E1B24]/80 border border-[#BD9472]/50 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[11px] font-extrabold text-[#BD9472] uppercase tracking-wider">
+                          Solicitar Bagagem Avulsa (Opcional)
+                        </div>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-200 border border-amber-400/30">
+                          Não inclusa no preço
+                        </span>
                       </div>
 
                       {outBag.allowsExtraCheckedBaggage && (
@@ -2371,8 +2363,8 @@ export function FlightSearchExperience({
                             <div className="font-bold text-white">
                               Mala Despachada (23kg)
                             </div>
-                            <div className="text-[10px] text-[#E8E2D9]/70">
-                              +{formatBRL(outBag.extraCheckedBagPricePerWay)} por trecho
+                            <div className="text-[10px] text-[#E8E2D9]/75">
+                              Sob consulta de disponibilidade na Cia Aérea
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
@@ -2407,9 +2399,8 @@ export function FlightSearchExperience({
                             <div className="font-bold text-white">
                               Bagagem Especial
                             </div>
-                            <div className="text-[10px] text-[#E8E2D9]/70">
-                              Instrumento / Esportiva (+
-                              {formatBRL(outBag.specialBaggagePricePerWay)}/trecho)
+                            <div className="text-[10px] text-[#E8E2D9]/75">
+                              Instrumento / Esportiva • Sob consulta na Cia Aérea
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
@@ -2437,6 +2428,19 @@ export function FlightSearchExperience({
                           </div>
                         </div>
                       )}
+
+                      {/* Aviso em Destaque sobre Bagagem Avulsa */}
+                      <div className="rounded-xl bg-amber-500/15 border border-amber-400/50 p-3 text-[11px] leading-relaxed text-amber-100 space-y-1">
+                        <div className="font-extrabold text-amber-300 uppercase tracking-wide text-[10px]">
+                          ⚠ Importante sobre Bagagem Avulsa
+                        </div>
+                        <p>
+                          O valor e a aquisição de mala avulsa <strong>não estão inclusos</strong> no preço exibido. Caso selecione acima, avaliaremos a disponibilidade junto à companhia aérea para imputar no valor final — ressaltando que <strong>não será possível desistir ou cancelar a mala após a emissão</strong>.
+                        </p>
+                        <p className="text-amber-200/90">
+                          Caso deseje, você também poderá adquirir a bagagem posteriormente direto com a companhia aérea, sem precisar solicitar pela Sing.
+                        </p>
+                      </div>
                     </div>
                   )}
 
@@ -2478,11 +2482,20 @@ export function FlightSearchExperience({
                         </span>
                       </div>
                     )}
-                    {(extraCheckedTotal > 0 || specialBagTotal > 0) && (
-                      <div className="flex justify-between text-[#BD9472]">
-                        <span>Bagagens Extras / Especiais:</span>
-                        <span className="font-mono font-bold">
-                          +{formatBRL(extraCheckedTotal + specialBagTotal)}
+                    {(extraCheckedBags > 0 || specialBags > 0) && (
+                      <div className="flex justify-between gap-2 text-amber-300">
+                        <span>
+                          Bagagem Avulsa Solicitada (
+                          {[
+                            extraCheckedBags > 0 ? `${extraCheckedBags}x 23kg` : "",
+                            specialBags > 0 ? `${specialBags}x Especial` : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" + ")}
+                          ):
+                        </span>
+                        <span className="font-mono font-bold whitespace-nowrap">
+                          Sob consulta (não inclusa)
                         </span>
                       </div>
                     )}

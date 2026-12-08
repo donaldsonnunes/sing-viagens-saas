@@ -4,6 +4,14 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.10.2] — 2026-12-08
+### Ajustado (Bagagem Avulsa Sob Consulta — Sem Soma Estimada + Aviso Legal em Destaque)
+- Atualizados [FlightSearchExperience.tsx](file:///c:/Projetos/SingViagens/src/components/FlightSearchExperience.tsx) e [checkout/page.tsx](file:///c:/Projetos/SingViagens/src/app/checkout/page.tsx):
+  - Mantidos os seletores de **Mala Despachada (23kg)** e **Bagagem Especial**, porém removida a soma de valores estimados no total da passagem (`baggageExtraTotal = 0`).
+  - Adicionado aviso em destaque âmbar informando que o valor/aquisição de mala avulsa **não está incluso** no preço, que a Sing avaliará disponibilidade junto à companhia aérea para imputar no valor final (**sem possibilidade de desistência após a emissão**), e que o viajante pode optar por adquirir posteriormente direto com a companhia aérea sem solicitar pela Sing.
+
+---
+
 ## [4.10.1] — 2026-12-08
 ### Melhorado (Salto Direto para o Resumo Final ao Selecionar Só Ida ou Volta em Desktop & Mobile)
 - Ajustado [FlightSearchExperience.tsx](file:///c:/Projetos/SingViagens/src/components/FlightSearchExperience.tsx) para recolher automaticamente a lista de voos **tanto no celular quanto no desktop** assim que o cliente seleciona o voo de **Somente Ida** ou o voo de **Volta** (em Ida e Volta), centralizando e destacando imediatamente o **Resumo Final + Bagagens + Botão "Ir para Dados dos Passageiros"**, além de adicionar o stepper visual também para buscas **Somente Ida** e manter o botão *"Ver / trocar outros voos"* logo abaixo.

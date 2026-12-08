@@ -1491,26 +1491,23 @@ export default function CheckoutPage() {
                 {selectedData?.baggageExtras &&
                   (selectedData.baggageExtras.extraCheckedBags > 0 ||
                     selectedData.baggageExtras.specialBags > 0) && (
-                    <div className="p-3 rounded-xl bg-[#0E1B24]/70 border border-[#BD9472]/40 text-xs space-y-1">
-                      <div className="font-bold text-[#BD9472]">
-                        Bagagens Adicionais Incluídas:
+                    <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/50 text-xs space-y-1.5 text-amber-100">
+                      <div className="font-extrabold text-amber-300 uppercase tracking-wide text-[10px]">
+                        ⚠ Bagagem Avulsa Solicitada (Não Inclusa no Total)
                       </div>
                       {selectedData.baggageExtras.extraCheckedBags > 0 && (
-                        <div>
+                        <div className="font-semibold text-white">
                           • {selectedData.baggageExtras.extraCheckedBags}x Mala(s) Despachada(s) 23kg
                         </div>
                       )}
                       {selectedData.baggageExtras.specialBags > 0 && (
-                        <div>
+                        <div className="font-semibold text-white">
                           • {selectedData.baggageExtras.specialBags}x Bagagem(ns) Especial(is)
                         </div>
                       )}
-                      <div className="font-mono font-bold text-emerald-300 pt-1">
-                        Acréscimo bagagens: +R${" "}
-                        {Number(
-                          selectedData.baggageExtras.baggageExtraTotal || 0
-                        ).toLocaleString("pt-BR")}
-                      </div>
+                      <p className="text-[11px] leading-relaxed text-amber-100/95 pt-1 border-t border-amber-400/30">
+                        O valor da mala avulsa <strong>não está incluso</strong> neste total. Avaliaremos a disponibilidade junto à companhia aérea para imputar no valor final — <strong>sem possibilidade de desistência após a emissão</strong>. Se preferir, você poderá adquirir posteriormente direto na companhia aérea.
+                      </p>
                     </div>
                   )}
 
