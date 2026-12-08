@@ -4,13 +4,14 @@ import { buildSupabaseServerHeaders, SUPABASE_URL } from "@/lib/db";
 
 /**
  * GET /api/admin/leads
- * Painel de Inteligência de Leads First-Party, GeoIP, UTMs e Timeline de Intenções
- * para o módulo CRM (/admin/crm). Protegido por RBAC (crm / gerenciamento).
+ * Painel de Inteligência de Leads First-Party, GeoIP, UTMs, Funil, Série Diária (14d),
+ * Gauges e Timeline de Intenções para /admin e /admin/crm.
  */
 export async function GET(request: Request) {
   const { session, errorResponse } = requireAnyAdminModule(request, [
     "crm",
     "gerenciamento",
+    "operacao",
   ]);
   if (errorResponse || !session) return errorResponse!;
 
@@ -18,15 +19,15 @@ export async function GET(request: Request) {
     const headers = buildSupabaseServerHeaders();
     const [profilesRes, eventsRes, alertsRes] = await Promise.all([
       fetch(
-        `${SUPABASE_URL}/rest/v1/visitor_profiles?select=*&order=lead_score.desc,last_seen_at.desc&limit=200`,
+        `${SUPABASE_URL}/rest/v1/visitor_profiles?select=*&order=lead_score.desc,last_seen_at.desc&limit=300`,
         { headers, cache: "no-store" }
       ),
       fetch(
-        `${SUPABASE_URL}/rest/v1/lead_events?select=*&order=created_at.desc&limit=400`,
+        `${SUPABASE_URL}/rest/v1/lead_events?select=*&order=created_at.desc&limit=800`,
         { headers, cache: "no-store" }
       ),
       fetch(
-        `${SUPABASE_URL}/rest/v1/price_alerts?select=*&order=created_at.desc&limit=100`,
+        `${SUPABASE_URL}/rest/v1/price_alerts?select=*&order=created_at.desc&limit=200`,
         { headers, cache: "no-store" }
       ),
     ]);
@@ -68,6 +69,9 @@ export async function GET(request: Request) {
     const cityCounter = new Map<string, number>();
     const sourceCounter = new Map<string, number>();
     const routeCounter = new Map<string, number>();
+    const osCounter = new Map<string, number>();
+    const deviceBreakdown = { mobile: 0, desktop: 0, tablet: 0 };
+    const tierDistribution = { VIP: 0, QUENTE: 0, MORNO: 0, FRIO: 0 };
 
     const profiles = (Array.isArray(profileRows) ? profileRows : []).map((p) => {
       const cityLabel =
@@ -86,6 +90,21 @@ export async function GET(request: Request) {
           p.last_route_searched,
           (routeCounter.get(p.last_route_searched) || 0) + 1
         );
+      }
+
+      const dev = String(p.device_type || "desktop").toLowerCase();
+      if (dev === "mobile") deviceBreakdown.mobile += 1;
+      else if (dev === "tablet") deviceBreakdown.tablet += 1;
+      else deviceBreakdown.desktop += 1;
+
+      const os = String(p.os_family || "Outro");
+      osCounter.set(os, (osCounter.get(os) || 0) + 1);
+
+      const tier = (p.lead_tier || "FRIO") as keyof typeof tierDistribution;
+      if (tier in tierDistribution) {
+        tierDistribution[tier] += 1;
+      } else {
+        tierDistribution.FRIO += 1;
       }
 
       const linkedAlerts = alertsByVisitor.get(p.visitor_id) || [];
@@ -137,16 +156,140 @@ export async function GET(request: Request) {
         .slice(0, limit)
         .map(([label, count]) => ({ label, count }));
 
+    // Série diária dos últimos 14 dias
+    const dailyMap = new Map<
+      string,
+      {
+        date: string;
+        label: string;
+        pageviews: number;
+        searches: number;
+        alerts: number;
+        whatsappClicks: number;
+        checkoutStarts: number;
+      }
+    >();
+    const now = new Date();
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(now.getDate() - i);
+      const iso = d.toISOString().slice(0, 10);
+      const dd = iso.slice(8, 10);
+      const mm = iso.slice(5, 7);
+      dailyMap.set(iso, {
+        date: iso,
+        label: `${dd}/${mm}`,
+        pageviews: 0,
+        searches: 0,
+        alerts: 0,
+        whatsappClicks: 0,
+        checkoutStarts: 0,
+      });
+    }
+    for (const ev of Array.isArray(eventRows) ? eventRows : []) {
+      const iso = String(ev.created_at || "").slice(0, 10);
+      const bucket = dailyMap.get(iso);
+      if (!bucket) continue;
+      if (ev.event_type === "PAGE_VIEW" || ev.event_type === "SHOW_VIEW") {
+        bucket.pageviews += 1;
+      } else if (ev.event_type === "FLIGHT_SEARCH") {
+        bucket.searches += 1;
+      } else if (ev.event_type === "PRICE_ALERT_CREATED") {
+        bucket.alerts += 1;
+      } else if (ev.event_type === "WHATSAPP_CLICK") {
+        bucket.whatsappClicks += 1;
+      } else if (ev.event_type === "CHECKOUT_START" || ev.event_type === "OFFER_CLICK") {
+        bucket.checkoutStarts += 1;
+      }
+    }
+
+    const totalVisitors = profiles.length;
+    const identifiedLeads = profiles.filter(
+      (p) => Boolean(p.customerWhatsapp) || Boolean(p.userEmail)
+    ).length;
+    const vipLeads = tierDistribution.VIP;
+    const hotLeads = tierDistribution.QUENTE;
+    const avgLeadScore =
+      totalVisitors > 0
+        ? Math.round(
+            profiles.reduce((sum, p) => sum + p.leadScore, 0) / totalVisitors
+          )
+        : 0;
+    const identificationRatePct =
+      totalVisitors > 0 ? Math.round((identifiedLeads / totalVisitors) * 100) : 0;
+    const hotVipRatePct =
+      totalVisitors > 0 ? Math.round(((vipLeads + hotLeads) / totalVisitors) * 100) : 0;
+    const analyticsConsented = profiles.filter((p) => p.consentAnalytics).length;
+    const marketingConsented = profiles.filter((p) => p.consentMarketing).length;
+    const lgpdAnalyticsRatePct =
+      totalVisitors > 0 ? Math.round((analyticsConsented / totalVisitors) * 100) : 0;
+    const lgpdMarketingRatePct =
+      totalVisitors > 0 ? Math.round((marketingConsented / totalVisitors) * 100) : 0;
+
+    const visitorsWithSearch = profiles.filter((p) => p.totalSearches > 0).length;
+    const visitorsWithAlert = profiles.filter((p) => p.totalAlerts > 0).length;
+    const visitorsWithWhatsapp = profiles.filter((p) => p.totalWhatsappClicks > 0).length;
+    const visitorsWithCheckout = profiles.filter((p) => p.totalCheckoutStarts > 0).length;
+
+    const funnel = [
+      { key: "visitors", label: "Visitantes", count: totalVisitors, pct: totalVisitors > 0 ? 100 : 0 },
+      {
+        key: "searches",
+        label: "Pesquisaram Voo",
+        count: visitorsWithSearch,
+        pct: totalVisitors > 0 ? Math.round((visitorsWithSearch / totalVisitors) * 100) : 0,
+      },
+      {
+        key: "alerts",
+        label: "Ativaram Alerta",
+        count: visitorsWithAlert,
+        pct: totalVisitors > 0 ? Math.round((visitorsWithAlert / totalVisitors) * 100) : 0,
+      },
+      {
+        key: "whatsapp",
+        label: "Clicaram WhatsApp",
+        count: visitorsWithWhatsapp,
+        pct: totalVisitors > 0 ? Math.round((visitorsWithWhatsapp / totalVisitors) * 100) : 0,
+      },
+      {
+        key: "checkout",
+        label: "Oferta / Checkout",
+        count: visitorsWithCheckout,
+        pct: totalVisitors > 0 ? Math.round((visitorsWithCheckout / totalVisitors) * 100) : 0,
+      },
+    ];
+
+    const alertSourceBreakdown = {
+      homepage: 0,
+      search_results: 0,
+      other: 0,
+    };
+    for (const al of Array.isArray(alertRows) ? alertRows : []) {
+      const ctx = String(al.source_context || "homepage").toLowerCase();
+      if (ctx === "search_results") alertSourceBreakdown.search_results += 1;
+      else if (ctx === "homepage") alertSourceBreakdown.homepage += 1;
+      else alertSourceBreakdown.other += 1;
+    }
+
     const summary = {
-      totalVisitors: profiles.length,
-      identifiedLeads: profiles.filter(
-        (p) => Boolean(p.customerWhatsapp) || Boolean(p.userEmail)
-      ).length,
-      vipLeads: profiles.filter((p) => p.leadTier === "VIP").length,
-      hotLeads: profiles.filter((p) => p.leadTier === "QUENTE").length,
+      totalVisitors,
+      identifiedLeads,
+      vipLeads,
+      hotLeads,
+      avgLeadScore,
+      identificationRatePct,
+      hotVipRatePct,
+      lgpdAnalyticsRatePct,
+      lgpdMarketingRatePct,
       businessClassIntent: profiles.filter((p) => p.searchedBusinessClass).length,
       groupIntent: profiles.filter((p) => p.maxPassengersSearched >= 3).length,
       totalAlerts: Array.isArray(alertRows) ? alertRows.length : 0,
+      tierDistribution,
+      funnel,
+      deviceBreakdown,
+      osBreakdown: topOf(osCounter, 5),
+      alertSourceBreakdown,
+      dailyTrend: Array.from(dailyMap.values()),
       topCities: topOf(cityCounter),
       topSources: topOf(sourceCounter),
       topRoutes: topOf(routeCounter),

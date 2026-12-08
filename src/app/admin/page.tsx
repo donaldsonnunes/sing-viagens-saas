@@ -33,6 +33,7 @@ import { AdminV3ModulesPanel } from "@/components/AdminV3ModulesPanel";
 import { LcmMilesImporterCard } from "@/components/LcmMilesImporterCard";
 import { AdminTeamAccessCard } from "@/components/AdminTeamAccessCard";
 import { AdminFinanceAndSuppliersCard } from "@/components/AdminFinanceAndSuppliersCard";
+import { LeadIntelligenceCharts } from "@/components/LeadIntelligenceCharts";
 import {
   ADMIN_MODULE_META,
   ADMIN_PROFILE_META,
@@ -1213,6 +1214,14 @@ export default function AdminPricingPage() {
               </table>
             </div>
           </div>
+
+          {/* Gauges, Funil e Gráficos de Inteligência de Leads First-Party (v4.7) */}
+          <div className="pt-2">
+            <LeadIntelligenceCharts
+              showCrmShortcut
+              title="Gauges & Gráficos de Leads, GeoIP, UTMs e Conversão"
+            />
+          </div>
         </div>
         )}
 
@@ -1994,6 +2003,11 @@ export default function AdminPricingPage() {
 
           {/* Central de Leads / Alertas de Preço de Shows (Operação) */}
           {canOperate && effectiveSection === "alertas_leads" && (
+          <div className="space-y-6">
+          <LeadIntelligenceCharts
+            showCrmShortcut
+            title="Gauges & Conversão de Alertas (Home vs. 1-Clique) e Leads"
+          />
           <div className="rounded-2xl bg-white border border-zinc-200/80 p-7 shadow-sm space-y-5">
             <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
               <div className="flex items-center gap-2">
@@ -2104,6 +2118,7 @@ export default function AdminPricingPage() {
                 );
               })}
             </div>
+          </div>
           </div>
           )}
         </div>

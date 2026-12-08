@@ -4,6 +4,18 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.7.1] — 2026-12-08
+### Adicionado (Gauges Semicirculares, Funil de Conversão, Donut e Série Diária 14d no `/admin` e `/admin/crm`)
+- **Componente Visual de Inteligência (`src/components/LeadIntelligenceCharts.tsx`)**:
+  - **4 Gauges / Velocímetros Semicirculares SVG**: Score Médio dos Leads (`0–100 pts`), Taxa de Identificação (`%`), Leads VIP & Quentes (`%`) e Opt-in LGPD Analytics/Marketing (`%`).
+  - **Funil Visual de Conversão (5 etapas)**: Visitantes → Buscas de Voo → Alertas WhatsApp → Cliques WhatsApp → Oferta/Checkout.
+  - **Donut SVG de Temperatura** (`VIP`, `QUENTE`, `MORNO`, `FRIO`), comparativo de origem de alertas (**1-Clique em `/pesquisa` vs. Homepage**) e perfil de dispositivos/SO (`iOS`/`Android`/`Desktop`).
+  - **Gráfico de Evolução Diária (últimos 14 dias)** com barras empilhadas por intenção + **Gráficos de Barras Horizontais** para Top Cidades (GeoIP Vercel), Top Origens UTM e Rotas Mais Buscadas.
+- **Integração nos Painéis (`src/app/admin/page.tsx`, `src/components/CrmLeadIntelligenceTab.tsx`, `src/app/api/admin/leads/route.ts`)**:
+  - Exibido diretamente em `/admin` → **Dashboard** e **Alertas & Leads**, e na aba **Leads & Intenções** do `/admin/crm` (com suporte RBAC para `gerenciamento`, `crm` e `operacao`).
+
+---
+
 ## [4.7.0] — 2026-12-08
 ### Adicionado (Inteligência de Leads First-Party, Vercel GeoIP, Alerta 1-Clique, Meta Pixel + GA4, LGPD e CRM Leads & Intenções)
 - **Schema First-Party com RLS Estrito (`supabase/migrations/20261208104000_v4_7_0_lead_intelligence.sql`)**:

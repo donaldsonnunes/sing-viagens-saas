@@ -18,6 +18,10 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
+import {
+  LeadIntelligenceCharts,
+  type LeadAnalyticsSummary,
+} from "@/components/LeadIntelligenceCharts";
 
 interface LeadEventItem {
   id: number;
@@ -125,7 +129,7 @@ function buildLeadWhatsAppLink(lead: VisitorLeadProfile): string {
 export function CrmLeadIntelligenceTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [summary, setSummary] = useState<LeadsSummary | null>(null);
+  const [summary, setSummary] = useState<LeadAnalyticsSummary | null>(null);
   const [profiles, setProfiles] = useState<VisitorLeadProfile[]>([]);
   const [filterMode, setFilterMode] = useState<
     "ALL" | "IDENTIFIED" | "HOT_VIP" | "BUSINESS"
@@ -282,74 +286,12 @@ export function CrmLeadIntelligenceTab() {
         </div>
       )}
 
-      {/* Breakdowns: Cidades, Origens UTM e Rotas */}
+      {/* Gauges Semicirculares, Funil, Donut de Temperatura, Série 14d e Rankings */}
       {summary && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="rounded-2xl bg-white border border-gray-200 p-4 space-y-2.5">
-            <div className="text-xs font-extrabold text-[#172C3B] flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-blue-600" />
-              <span>Top Cidades (Vercel GeoIP)</span>
-            </div>
-            {summary.topCities.length === 0 ? (
-              <div className="text-xs text-gray-400">Sem dados geográficos ainda.</div>
-            ) : (
-              <div className="space-y-1.5">
-                {summary.topCities.map((c) => (
-                  <div key={c.label} className="flex items-center justify-between text-xs">
-                    <span className="text-gray-700 font-medium truncate">{c.label}</span>
-                    <span className="font-mono font-bold text-[#172C3B] bg-gray-100 px-2 py-0.5 rounded-md">
-                      {c.count}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-2xl bg-white border border-gray-200 p-4 space-y-2.5">
-            <div className="text-xs font-extrabold text-[#172C3B] flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Top Origens de Tráfego (UTM)</span>
-            </div>
-            {summary.topSources.length === 0 ? (
-              <div className="text-xs text-gray-400">Sem acessos registrados ainda.</div>
-            ) : (
-              <div className="space-y-1.5">
-                {summary.topSources.map((s) => (
-                  <div key={s.label} className="flex items-center justify-between text-xs">
-                    <span className="text-gray-700 font-medium truncate">{s.label}</span>
-                    <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-                      {s.count}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-2xl bg-white border border-gray-200 p-4 space-y-2.5">
-            <div className="text-xs font-extrabold text-[#172C3B] flex items-center gap-1.5">
-              <Plane className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Rotas Mais Pesquisadas</span>
-            </div>
-            {summary.topRoutes.length === 0 ? (
-              <div className="text-xs text-gray-400">Nenhuma rota buscada ainda.</div>
-            ) : (
-              <div className="space-y-1.5">
-                {summary.topRoutes.map((r) => (
-                  <div key={r.label} className="flex items-center justify-between text-xs">
-                    <span className="font-mono font-bold text-[#172C3B]">
-                      {r.label.replace("-", " → ")}
-                    </span>
-                    <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">
-                      {r.count}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        <LeadIntelligenceCharts
+          summaryProp={summary}
+          title="Gauges & Gráficos de Inteligência de Leads (CRM)"
+        />
       )}
 
       {/* Filtros e Busca */}
