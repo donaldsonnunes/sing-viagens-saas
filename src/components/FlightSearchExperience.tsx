@@ -1492,9 +1492,9 @@ export function FlightSearchExperience({
             />
           )}
 
-          {/* Stepper Visual Mobile + Desktop (Ida -> Volta -> Revisar e Finalizar) */}
-          {tripType === "ROUND_TRIP" && (
-            <div className="rounded-2xl bg-white border border-slate-200 p-3 sm:p-3.5 shadow-2xs space-y-2.5">
+          {/* Stepper Visual Mobile + Desktop (Somente Ida OU Ida e Volta) */}
+          <div className="rounded-2xl bg-white border border-slate-200 p-3 sm:p-3.5 shadow-2xs space-y-2.5">
+            {tripType === "ROUND_TRIP" ? (
               <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-[11px] font-bold">
                 <button
                   type="button"
@@ -1523,7 +1523,7 @@ export function FlightSearchExperience({
                   onClick={() => {
                     if (selectedOutboundOffer) {
                       setSelectedReturnOffer(null);
-                      setShowOffersWhileClosedMobile(true);
+                      setShowOffersWhileClosedMobile(false);
                     }
                   }}
                   className={`flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl border transition disabled:opacity-50 ${
@@ -1554,43 +1554,82 @@ export function FlightSearchExperience({
                       : "bg-slate-50 border-slate-200 text-slate-400"
                   }`}
                 >
-                  <span className="truncate">3. Finalizar</span>
+                  <span className="truncate">3. Resumo Final</span>
                 </button>
               </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedOutboundOffer(null);
+                    setShowOffersWhileClosedMobile(false);
+                    setExtraCheckedBags(0);
+                    setSpecialBags(0);
+                  }}
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border transition ${
+                    selectedOutboundOffer
+                      ? "bg-emerald-50 border-emerald-300 text-emerald-800"
+                      : "bg-[#0B0F19] border-[#0B0F19] text-white"
+                  }`}
+                >
+                  <span className="truncate">
+                    {selectedOutboundOffer ? "1. Voo Selecionado ✓ (Trocar)" : "1. Escolher Voo de Ida"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!isAllLegsClosedTop}
+                  onClick={() => {
+                    setShowOffersWhileClosedMobile(false);
+                    summaryPanelRef.current?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "start",
+                    });
+                  }}
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border transition disabled:opacity-50 ${
+                    isAllLegsClosedTop
+                      ? "bg-[#BD9472] border-[#BD9472] text-[#0B0F19] shadow-xs"
+                      : "bg-slate-50 border-slate-200 text-slate-400"
+                  }`}
+                >
+                  <span className="truncate">2. Resumo Final &amp; Passageiros</span>
+                </button>
+              </div>
+            )}
 
-              {/* Card Minimizado da Ida Selecionada (sempre visível no topo no mobile enquanto escolhe a Volta) */}
-              {selectedOutboundOffer && !selectedReturnOffer && (
-                <div className="rounded-xl bg-[#0B0F19] text-white px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold uppercase shrink-0">
-                      Ida ✓
-                    </span>
-                    <span className="font-bold truncate">
-                      {selectedOutboundOffer.operatingAirlineName}{" "}
-                      {selectedOutboundOffer.flightNumber} •{" "}
-                      {selectedOutboundOffer.departureTime}–
-                      {selectedOutboundOffer.arrivalTime}
-                    </span>
-                    <span className="font-mono text-emerald-300 font-bold">
-                      {formatBRL(outboundLegTotalTop)}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedOutboundOffer(null);
-                      setSelectedReturnOffer(null);
-                      setExtraCheckedBags(0);
-                      setSpecialBags(0);
-                    }}
-                    className="text-[11px] font-bold text-[#BD9472] hover:underline shrink-0"
-                  >
-                    Trocar Ida
-                  </button>
+            {/* Card Minimizado da Ida Selecionada (sempre visível no topo enquanto escolhe a Volta) */}
+            {tripType === "ROUND_TRIP" && selectedOutboundOffer && !selectedReturnOffer && (
+              <div className="rounded-xl bg-[#0B0F19] text-white px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold uppercase shrink-0">
+                    Ida ✓
+                  </span>
+                  <span className="font-bold truncate">
+                    {selectedOutboundOffer.operatingAirlineName}{" "}
+                    {selectedOutboundOffer.flightNumber} •{" "}
+                    {selectedOutboundOffer.departureTime}–
+                    {selectedOutboundOffer.arrivalTime}
+                  </span>
+                  <span className="font-mono text-emerald-300 font-bold">
+                    {formatBRL(outboundLegTotalTop)}
+                  </span>
                 </div>
-              )}
-            </div>
-          )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedOutboundOffer(null);
+                    setSelectedReturnOffer(null);
+                    setExtraCheckedBags(0);
+                    setSpecialBags(0);
+                  }}
+                  className="text-[11px] font-bold text-[#BD9472] hover:underline shrink-0"
+                >
+                  Trocar Ida
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* Barra de Etapa na Seleção Ida e Volta */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
@@ -1633,22 +1672,25 @@ export function FlightSearchExperience({
 
           <div
             className={`grid grid-cols-1 gap-6 ${
-              selectedOutboundOffer ? "lg:grid-cols-12 items-start" : ""
+              selectedOutboundOffer &&
+              (!isAllLegsClosedTop || showOffersWhileClosedMobile)
+                ? "lg:grid-cols-12 items-start"
+                : ""
             }`}
           >
-            {/* No mobile, quando Ida+Volta (ou Só Ida) já estão selecionados, minimiza a lista de cards e deixa um botão para reabrir */}
+            {/* Quando Só Ida ou Ida+Volta já foram selecionados, recolhe a lista de voos em TODAS as telas (mobile e desktop) para focar no Resumo Final */}
             {isAllLegsClosedTop && !showOffersWhileClosedMobile && (
-              <div className="lg:hidden order-2">
+              <div className="order-2 max-w-2xl mx-auto w-full">
                 <button
                   type="button"
                   onClick={() => setShowOffersWhileClosedMobile(true)}
-                  className="w-full py-3 px-4 rounded-xl bg-white border border-slate-300 text-xs font-bold text-[#172C3B] flex items-center justify-center gap-2 shadow-2xs"
+                  className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-xs font-bold text-[#172C3B] flex items-center justify-center gap-2 shadow-2xs transition"
                 >
                   <ChevronDown className="w-4 h-4" />
                   <span>
                     Ver / trocar outros{" "}
-                    {tripType === "ROUND_TRIP" ? "voos de Volta" : "voos"} (
-                    {displayedOffers.length})
+                    {tripType === "ROUND_TRIP" ? "voos de Volta" : "voos de Ida"} (
+                    {displayedOffers.length} opções)
                   </span>
                 </button>
               </div>
@@ -1660,7 +1702,7 @@ export function FlightSearchExperience({
                 selectedOutboundOffer ? "lg:col-span-8" : "w-full"
               } ${
                 isAllLegsClosedTop && !showOffersWhileClosedMobile
-                  ? "hidden lg:block"
+                  ? "hidden"
                   : "order-2 lg:order-1"
               }`}
             >
@@ -2190,8 +2232,12 @@ export function FlightSearchExperience({
                 <aside
                   ref={summaryPanelRef}
                   className={`${
-                    isAllLegsClosed ? "order-1 lg:order-2" : "order-3 lg:order-2"
-                  } scroll-mt-24 lg:col-span-4 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto rounded-2xl bg-[#172C3B] text-[#E8E2D9] p-4 sm:p-5 border-2 border-[#BD9472]/60 shadow-2xl space-y-3.5 animate-fade-up`}
+                    isAllLegsClosed && !showOffersWhileClosedMobile
+                      ? "order-1 max-w-2xl mx-auto w-full"
+                      : isAllLegsClosed
+                      ? "order-1 lg:order-2 lg:col-span-4 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto"
+                      : "order-3 lg:order-2 lg:col-span-4 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto"
+                  } scroll-mt-24 rounded-2xl bg-[#172C3B] text-[#E8E2D9] p-4 sm:p-6 border-2 border-[#BD9472]/60 shadow-2xl space-y-3.5 animate-fade-up`}
                 >
                   <div className="flex items-center justify-between border-b border-white/15 pb-2.5">
                     <div>

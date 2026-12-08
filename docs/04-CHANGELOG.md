@@ -4,6 +4,12 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.10.1] — 2026-12-08
+### Melhorado (Salto Direto para o Resumo Final ao Selecionar Só Ida ou Volta em Desktop & Mobile)
+- Ajustado [FlightSearchExperience.tsx](file:///c:/Projetos/SingViagens/src/components/FlightSearchExperience.tsx) para recolher automaticamente a lista de voos **tanto no celular quanto no desktop** assim que o cliente seleciona o voo de **Somente Ida** ou o voo de **Volta** (em Ida e Volta), centralizando e destacando imediatamente o **Resumo Final + Bagagens + Botão "Ir para Dados dos Passageiros"**, além de adicionar o stepper visual também para buscas **Somente Ida** e manter o botão *"Ver / trocar outros voos"* logo abaixo.
+
+---
+
 ## [4.10.0] — 2026-12-08
 ### Otimizado (Busca Progressiva em Streaming NDJSON + Desacoplamento do Calendário Mensal)
 - **Leitura Ultrarrápida de Precificação (`src/lib/db.ts`)**:
