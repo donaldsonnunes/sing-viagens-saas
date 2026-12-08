@@ -84,6 +84,8 @@ export interface FrequentPassengerItem {
   createdAt: string;
 }
 
+import type { PostSaleEventItem } from "@/lib/postSaleAdjustments";
+
 export interface CrmAuditLogEntry {
   at: string;
   actorEmail: string;
@@ -165,6 +167,13 @@ export interface PurchaseOrderItem {
   returnStopsLabel?: string;
   checkinReminderSentAt?: string | null;
   returnCheckinReminderSentAt?: string | null;
+  postSaleEvents?: PostSaleEventItem[];
+  clientExtraFeeBrl?: number;
+  clientRefundBrl?: number;
+  supplierAdjustmentBrl?: number;
+  paymentConfirmedWaSentAt?: string | null;
+  ticketIssuedWaSentAt?: string | null;
+  postTripNpsSentAt?: string | null;
   crmNotes?: string;
   whatsappPaymentSentAt?: string | null;
   updatedAt?: string;
@@ -639,6 +648,15 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
               returnStopsLabel: o.return_stops_label || "",
               checkinReminderSentAt: o.checkin_reminder_sent_at || null,
               returnCheckinReminderSentAt: o.return_checkin_reminder_sent_at || null,
+              postSaleEvents: Array.isArray(o.post_sale_events)
+                ? o.post_sale_events
+                : [],
+              clientExtraFeeBrl: Number(o.client_extra_fee_brl || 0),
+              clientRefundBrl: Number(o.client_refund_brl || 0),
+              supplierAdjustmentBrl: Number(o.supplier_adjustment_brl || 0),
+              paymentConfirmedWaSentAt: o.payment_confirmed_wa_sent_at || null,
+              ticketIssuedWaSentAt: o.ticket_issued_wa_sent_at || null,
+              postTripNpsSentAt: o.post_trip_nps_sent_at || null,
               crmNotes: o.crm_notes || "",
               whatsappPaymentSentAt: o.whatsapp_payment_sent_at || null,
               updatedAt: o.updated_at || o.created_at,
@@ -871,6 +889,9 @@ export async function updateOrderCrmInSupabase(
     demandStatus?: string;
     status?: "CONFIRMADO" | "EM_EMISSAO" | "CANCELADO";
     pnr?: string;
+    flightCode?: string;
+    departureDate?: string;
+    returnDate?: string | null;
     outboundDepartureTime?: string;
     outboundArrivalTime?: string;
     returnDepartureTime?: string;
@@ -916,6 +937,13 @@ export async function updateOrderCrmInSupabase(
     returnStopsLabel?: string;
     checkinReminderSentAt?: string | null;
     returnCheckinReminderSentAt?: string | null;
+    postSaleEvents?: PostSaleEventItem[];
+    clientExtraFeeBrl?: number;
+    clientRefundBrl?: number;
+    supplierAdjustmentBrl?: number;
+    paymentConfirmedWaSentAt?: string | null;
+    ticketIssuedWaSentAt?: string | null;
+    postTripNpsSentAt?: string | null;
     crmNotes?: string;
     whatsappPaymentSentAt?: string | null;
   }
@@ -927,6 +955,9 @@ export async function updateOrderCrmInSupabase(
     if (patch.demandStatus !== undefined) payload.demand_status = patch.demandStatus;
     if (patch.status !== undefined) payload.status = patch.status;
     if (patch.pnr !== undefined) payload.pnr = patch.pnr;
+    if (patch.flightCode !== undefined) payload.flight_code = patch.flightCode;
+    if (patch.departureDate !== undefined) payload.departure_date = patch.departureDate;
+    if (patch.returnDate !== undefined) payload.return_date = patch.returnDate;
     if (patch.outboundDepartureTime !== undefined)
       payload.outbound_departure_time = patch.outboundDepartureTime;
     if (patch.outboundArrivalTime !== undefined)
@@ -1016,6 +1047,20 @@ export async function updateOrderCrmInSupabase(
       payload.checkin_reminder_sent_at = patch.checkinReminderSentAt;
     if (patch.returnCheckinReminderSentAt !== undefined)
       payload.return_checkin_reminder_sent_at = patch.returnCheckinReminderSentAt;
+    if (patch.postSaleEvents !== undefined)
+      payload.post_sale_events = patch.postSaleEvents;
+    if (patch.clientExtraFeeBrl !== undefined)
+      payload.client_extra_fee_brl = patch.clientExtraFeeBrl;
+    if (patch.clientRefundBrl !== undefined)
+      payload.client_refund_brl = patch.clientRefundBrl;
+    if (patch.supplierAdjustmentBrl !== undefined)
+      payload.supplier_adjustment_brl = patch.supplierAdjustmentBrl;
+    if (patch.paymentConfirmedWaSentAt !== undefined)
+      payload.payment_confirmed_wa_sent_at = patch.paymentConfirmedWaSentAt;
+    if (patch.ticketIssuedWaSentAt !== undefined)
+      payload.ticket_issued_wa_sent_at = patch.ticketIssuedWaSentAt;
+    if (patch.postTripNpsSentAt !== undefined)
+      payload.post_trip_nps_sent_at = patch.postTripNpsSentAt;
     if (patch.crmNotes !== undefined) payload.crm_notes = patch.crmNotes;
     if (patch.whatsappPaymentSentAt !== undefined)
       payload.whatsapp_payment_sent_at = patch.whatsappPaymentSentAt;

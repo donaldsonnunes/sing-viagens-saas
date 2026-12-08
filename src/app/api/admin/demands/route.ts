@@ -23,6 +23,19 @@ import {
   normalizeDemandStatus,
   type DemandStatus,
 } from "@/lib/travelDemandCrm";
+import {
+  ALL_POST_SALE_EVENT_TYPES,
+  computeAdjustedOrderFinancials,
+  POST_SALE_EVENT_META,
+  recalculateOrderPostSaleTotals,
+  type PostSaleEventItem,
+  type PostSaleEventType,
+} from "@/lib/postSaleAdjustments";
+import {
+  sendPostSalePaymentConfirmedWhatsApp,
+  sendPostSalePostTripNpsWhatsApp,
+  sendPostSaleTicketIssuedWhatsApp,
+} from "@/lib/postSaleWhatsApp";
 
 async function dispatchWhatsAppWebhookIfConfigured(payload: {
   type: string;
@@ -139,6 +152,219 @@ export async function POST(request: Request) {
         { error: "Demanda de viagem não encontrada." },
         { status: 404 }
       );
+    }
+
+    if (action === "RECORD_POST_SALE_EVENT") {
+      const rawType = String(body?.eventType || "REMARCACAO").trim().toUpperCase() as PostSaleEventType;
+      const eventType: PostSaleEventType = ALL_POST_SALE_EVENT_TYPES.includes(rawType)
+        ? rawType
+        : "REMARCACAO";
+      const description = String(body?.description || "").trim().slice(0, 500);
+      const clientExtraFeeBrl = Math.max(0, Number(body?.clientExtraFeeBrl || 0));
+      const clientRefundBrl = Math.max(0, Number(body?.clientRefundBrl || 0));
+      const supplierAdjustmentBrl = Number(body?.supplierAdjustmentBrl || 0);
+      const newPnr = String(body?.newPnr || "").trim().toUpperCase().slice(0, 12);
+      const newDepartureDate = String(body?.newDepartureDate || "").trim();
+      const newReturnDate = String(body?.newReturnDate || "").trim();
+      const newFlightCode = String(body?.newFlightCode || "").trim().toUpperCase().slice(0, 20);
+
+      if (
+        !description &&
+        clientExtraFeeBrl === 0 &&
+        clientRefundBrl === 0 &&
+        supplierAdjustmentBrl === 0 &&
+        !newPnr &&
+        !newDepartureDate
+      ) {
+        return NextResponse.json(
+          { error: "Informe uma descrição ou algum valor/alteração para registrar a ocorrência." },
+          { status: 400 }
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      const existingEvents: PostSaleEventItem[] = Array.isArray(order.postSaleEvents)
+        ? [...order.postSaleEvents]
+        : [];
+      const newEvent: PostSaleEventItem = {
+        id: `pse-${Date.now()}`,
+        type: eventType,
+        at: nowIso,
+        actorEmail: session.email,
+        actorName: session.name || session.email,
+        description: description || POST_SALE_EVENT_META[eventType].label,
+        clientExtraFeeBrl: Math.round(clientExtraFeeBrl * 100) / 100,
+        clientRefundBrl: Math.round(clientRefundBrl * 100) / 100,
+        supplierAdjustmentBrl: Number.isFinite(supplierAdjustmentBrl)
+          ? Math.round(supplierAdjustmentBrl * 100) / 100
+          : 0,
+        ...(newPnr ? { newPnr } : {}),
+        ...(newDepartureDate ? { newDepartureDate } : {}),
+        ...(newReturnDate ? { newReturnDate } : {}),
+        ...(newFlightCode ? { newFlightCode } : {}),
+      };
+
+      const nextEvents = [newEvent, ...existingEvents].slice(0, 30);
+      const totals = recalculateOrderPostSaleTotals(nextEvents);
+      const adjusted = computeAdjustedOrderFinancials({
+        ...order,
+        postSaleEvents: nextEvents,
+        ...totals,
+      });
+
+      const existingLog: CrmAuditLogEntry[] = Array.isArray(order.crmAuditLog)
+        ? [...order.crmAuditLog]
+        : [];
+      const impactParts: string[] = [];
+      if (newEvent.clientExtraFeeBrl > 0)
+        impactParts.push(`+R$ ${newEvent.clientExtraFeeBrl.toFixed(2)} taxa cliente`);
+      if (newEvent.clientRefundBrl > 0)
+        impactParts.push(`-R$ ${newEvent.clientRefundBrl.toFixed(2)} estorno cliente`);
+      if (newEvent.supplierAdjustmentBrl !== 0)
+        impactParts.push(
+          `${newEvent.supplierAdjustmentBrl > 0 ? "+" : ""}R$ ${newEvent.supplierAdjustmentBrl.toFixed(2)} ajuste fornecedor`
+        );
+      if (newPnr) impactParts.push(`Novo PNR: ${newPnr}`);
+
+      existingLog.unshift({
+        at: nowIso,
+        actorEmail: session.email,
+        actorName: session.name,
+        action: `POS_EMISSAO_${eventType}`,
+        summary: `${POST_SALE_EVENT_META[eventType].label}: ${newEvent.description}${
+          impactParts.length > 0 ? ` (${impactParts.join(" • ")})` : ""
+        }. Lucro líquido ajustado: R$ ${adjusted.netProfitBrl.toFixed(2)}.`,
+      });
+
+      const patchRes = await updateOrderCrmInSupabase(order.id, {
+        postSaleEvents: nextEvents,
+        clientExtraFeeBrl: totals.clientExtraFeeBrl,
+        clientRefundBrl: totals.clientRefundBrl,
+        supplierAdjustmentBrl: totals.supplierAdjustmentBrl,
+        singProfitAmount: adjusted.netProfitBrl,
+        ...(newPnr ? { pnr: newPnr } : {}),
+        ...(newDepartureDate ? { departureDate: newDepartureDate } : {}),
+        ...(newReturnDate ? { returnDate: newReturnDate } : {}),
+        ...(newFlightCode ? { flightCode: newFlightCode } : {}),
+        lastUpdatedByEmail: session.email,
+        crmAuditLog: existingLog.slice(0, 40),
+      });
+
+      if (!patchRes.ok) {
+        return NextResponse.json(
+          { error: patchRes.error || "Falha ao registrar ocorrência de pós-emissão." },
+          { status: 500 }
+        );
+      }
+
+      const updatedDemand = {
+        ...order,
+        postSaleEvents: nextEvents,
+        clientExtraFeeBrl: totals.clientExtraFeeBrl,
+        clientRefundBrl: totals.clientRefundBrl,
+        supplierAdjustmentBrl: totals.supplierAdjustmentBrl,
+        singProfitAmount: adjusted.netProfitBrl,
+        ...(newPnr ? { pnr: newPnr } : {}),
+        ...(newDepartureDate ? { departureDate: newDepartureDate } : {}),
+        ...(newReturnDate ? { returnDate: newReturnDate } : {}),
+        ...(newFlightCode ? { flightCode: newFlightCode } : {}),
+        lastUpdatedByEmail: session.email,
+        crmAuditLog: existingLog.slice(0, 40),
+        updatedAt: nowIso,
+      };
+
+      return NextResponse.json({
+        ok: true,
+        demand: updatedDemand,
+        adjustedFinancials: adjusted,
+      });
+    }
+
+    if (action === "SEND_POST_SALE_WHATSAPP") {
+      const stage = String(body?.stage || "").trim().toUpperCase();
+      const nowIso = new Date().toISOString();
+      let waResult;
+
+      if (stage === "PAYMENT_CONFIRMED") {
+        waResult = await sendPostSalePaymentConfirmedWhatsApp({
+          orderId: order.id,
+          pnr: order.pnr,
+          customerName: order.customerName,
+          customerPhone: order.customerPhone,
+          origin: order.origin,
+          destination: order.destination,
+          originCity: order.originCity,
+          destinationCity: order.destinationCity,
+          amountBrl: Number(order.finalAmountBrl ?? order.singTotalPrice ?? 0),
+          trackingToken: order.trackingToken,
+        });
+      } else if (stage === "TICKET_ISSUED") {
+        if (!order.pnr || order.pnr === "AGUARDANDO") {
+          return NextResponse.json(
+            { error: "Preencha o Localizador Oficial (PNR) antes de enviar a confirmação do bilhete." },
+            { status: 400 }
+          );
+        }
+        waResult = await sendPostSaleTicketIssuedWhatsApp({
+          orderId: order.id,
+          pnr: order.pnr,
+          customerName: order.customerName,
+          customerPhone: order.customerPhone,
+          origin: order.origin,
+          destination: order.destination,
+          originCity: order.originCity,
+          destinationCity: order.destinationCity,
+          departureDate: order.departureDate,
+          airline: order.airline,
+          flightCode: order.flightCode,
+          trackingToken: order.trackingToken,
+        });
+      } else if (stage === "POST_TRIP_NPS") {
+        waResult = await sendPostSalePostTripNpsWhatsApp({
+          orderId: order.id,
+          pnr: order.pnr,
+          customerName: order.customerName,
+          customerPhone: order.customerPhone,
+          destinationCity: order.destinationCity || order.destination,
+        });
+      } else {
+        return NextResponse.json({ error: "Etapa de pós-venda inválida." }, { status: 400 });
+      }
+
+      const patchFields: Record<string, any> = {};
+      if (waResult.sent || body?.markSent) {
+        if (stage === "PAYMENT_CONFIRMED") patchFields.paymentConfirmedWaSentAt = nowIso;
+        if (stage === "TICKET_ISSUED") patchFields.ticketIssuedWaSentAt = nowIso;
+        if (stage === "POST_TRIP_NPS") patchFields.postTripNpsSentAt = nowIso;
+      }
+
+      const existingLog: CrmAuditLogEntry[] = Array.isArray(order.crmAuditLog)
+        ? [...order.crmAuditLog]
+        : [];
+      existingLog.unshift({
+        at: nowIso,
+        actorEmail: session.email,
+        actorName: session.name,
+        action: `POST_SALE_WA_${stage}`,
+        summary: waResult.sent
+          ? `Pós-venda (${stage}) disparado automaticamente via ${waResult.provider}.`
+          : `Mensagem de pós-venda (${stage}) gerada para envio 1-clique no WhatsApp.`,
+      });
+
+      await updateOrderCrmInSupabase(order.id, {
+        ...patchFields,
+        crmAuditLog: existingLog.slice(0, 40),
+      });
+
+      return NextResponse.json({
+        ok: true,
+        demand: {
+          ...order,
+          ...patchFields,
+          crmAuditLog: existingLog.slice(0, 40),
+        },
+        postSaleWhatsApp: waResult,
+      });
     }
 
     if (action === "MARK_SELLER_PAID") {
@@ -891,6 +1117,63 @@ export async function POST(request: Request) {
         whatsappSent: webhookSent,
         ...msg,
       };
+    }
+
+    // Disparos automáticos de Pós-Venda na transição de etapa (Meta Cloud API Oficial)
+    if (
+      nextDemandStatus === "PAGAMENTO_REALIZADO" &&
+      !order.paymentConfirmedWaSentAt &&
+      updatedOrder.customerPhone
+    ) {
+      const waPay = await sendPostSalePaymentConfirmedWhatsApp({
+        orderId: updatedOrder.id,
+        pnr: updatedOrder.pnr,
+        customerName: updatedOrder.customerName,
+        customerPhone: updatedOrder.customerPhone,
+        origin: updatedOrder.origin,
+        destination: updatedOrder.destination,
+        originCity: updatedOrder.originCity,
+        destinationCity: updatedOrder.destinationCity,
+        amountBrl: Number(updatedOrder.finalAmountBrl ?? updatedOrder.singTotalPrice ?? 0),
+        trackingToken: updatedOrder.trackingToken,
+      }).catch(() => null);
+      if (waPay?.sent) {
+        const sentAt = new Date().toISOString();
+        updatedOrder.paymentConfirmedWaSentAt = sentAt;
+        await updateOrderCrmInSupabase(updatedOrder.id, {
+          paymentConfirmedWaSentAt: sentAt,
+        });
+      }
+    }
+
+    if (
+      nextDemandStatus === "PEDIDO_FINALIZADO" &&
+      updatedOrder.pnr &&
+      updatedOrder.pnr !== "AGUARDANDO" &&
+      !order.ticketIssuedWaSentAt &&
+      updatedOrder.customerPhone
+    ) {
+      const waTicket = await sendPostSaleTicketIssuedWhatsApp({
+        orderId: updatedOrder.id,
+        pnr: updatedOrder.pnr,
+        customerName: updatedOrder.customerName,
+        customerPhone: updatedOrder.customerPhone,
+        origin: updatedOrder.origin,
+        destination: updatedOrder.destination,
+        originCity: updatedOrder.originCity,
+        destinationCity: updatedOrder.destinationCity,
+        departureDate: updatedOrder.departureDate,
+        airline: updatedOrder.airline,
+        flightCode: updatedOrder.flightCode,
+        trackingToken: updatedOrder.trackingToken,
+      }).catch(() => null);
+      if (waTicket?.sent) {
+        const sentAt = new Date().toISOString();
+        updatedOrder.ticketIssuedWaSentAt = sentAt;
+        await updateOrderCrmInSupabase(updatedOrder.id, {
+          ticketIssuedWaSentAt: sentAt,
+        });
+      }
     }
 
     return NextResponse.json({

@@ -6,6 +6,7 @@ import {
   type CrmAuditLogEntry,
 } from "@/lib/db";
 import { notifyTeamPaymentConfirmed } from "@/lib/alertNotifier";
+import { sendPostSalePaymentConfirmedWhatsApp } from "@/lib/postSaleWhatsApp";
 
 /**
  * POST /api/payments/asaas/webhook
@@ -110,6 +111,28 @@ export async function POST(request: Request) {
           amountBrl: paidAmount,
           provider: `Asaas ${billingType}`,
         }).catch(() => {});
+
+        // Pós-Venda Automático via Meta Cloud API: confirmação de pagamento ao cliente
+        if (!existingOrder.paymentConfirmedWaSentAt && existingOrder.customerPhone) {
+          const waRes = await sendPostSalePaymentConfirmedWhatsApp({
+            orderId,
+            pnr: existingOrder.pnr,
+            customerName: existingOrder.customerName || "Cliente Sing",
+            customerPhone: existingOrder.customerPhone,
+            origin: existingOrder.origin,
+            destination: existingOrder.destination,
+            originCity: existingOrder.originCity,
+            destinationCity: existingOrder.destinationCity,
+            amountBrl: paidAmount,
+            trackingToken: existingOrder.trackingToken,
+          }).catch(() => null);
+
+          if (waRes?.sent) {
+            await updateOrderCrmInSupabase(orderId, {
+              paymentConfirmedWaSentAt: new Date().toISOString(),
+            });
+          }
+        }
       }
 
       return NextResponse.json({

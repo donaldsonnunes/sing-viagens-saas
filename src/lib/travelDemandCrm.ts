@@ -569,6 +569,11 @@ export function computeDemandSlaStatus(
   };
 }
 
+import {
+  computeAdjustedOrderFinancials,
+  type PostSaleEventItem,
+} from "@/lib/postSaleAdjustments";
+
 export interface FinanceSummarySnapshot {
   receivableFromClientsBrl: number;
   receivableCount: number;
@@ -593,6 +598,10 @@ export function computeFinanceSummary(
     milesCostTotal?: number;
     milesSellerName?: string;
     milesSellerPaid?: boolean;
+    clientExtraFeeBrl?: number | null;
+    clientRefundBrl?: number | null;
+    supplierAdjustmentBrl?: number | null;
+    postSaleEvents?: PostSaleEventItem[];
   }>
 ): FinanceSummarySnapshot {
   let receivableFromClientsBrl = 0;
@@ -606,15 +615,23 @@ export function computeFinanceSummary(
 
   for (const o of orders) {
     const st = normalizeDemandStatus(o.demandStatus, o.status);
-    if (st === "CANCELADO") continue;
+    const adj = computeAdjustedOrderFinancials(o);
 
-    const saleVal = Number(o.finalAmountBrl ?? o.singTotalPrice ?? 0);
-    const milesBuyVal = Number(o.milesPurchaseAmountBrl ?? o.milesCostTotal ?? 0);
+    // Pedidos cancelados sem ocorrência financeira pós-emissão são ignorados;
+    // se houve multa/reembolso parcial registrado, reflete o saldo líquido real!
+    if (st === "CANCELADO" && !adj.hasAdjustments) continue;
+
+    const saleVal = adj.netRevenueBrl;
+    const milesBuyVal = adj.netMilesCostBrl;
 
     if (st === "PENDENTE_PAGAMENTO") {
       receivableFromClientsBrl += saleVal;
       receivableCount += 1;
-    } else if (st === "PAGAMENTO_REALIZADO" || st === "PEDIDO_FINALIZADO") {
+    } else if (
+      st === "PAGAMENTO_REALIZADO" ||
+      st === "PEDIDO_FINALIZADO" ||
+      (st === "CANCELADO" && adj.hasAdjustments)
+    ) {
       receivedFromClientsBrl += saleVal;
       receivedCount += 1;
       closedMilesCostBrl += milesBuyVal;

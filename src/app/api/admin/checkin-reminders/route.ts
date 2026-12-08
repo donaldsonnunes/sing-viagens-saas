@@ -8,7 +8,9 @@ import {
 import {
   buildCheckinReminderWhatsAppMessage,
   findUpcomingCheckinCandidates,
+  getAirlineCheckinUrl,
 } from "@/lib/checkinReminders";
+import { sendPostSaleCheckinReminderWhatsApp } from "@/lib/postSaleWhatsApp";
 
 async function dispatchWhatsAppWebhookIfConfigured(payload: {
   type: string;
@@ -84,14 +86,19 @@ export async function GET(request: Request) {
             ? `${siteBase}/acompanhar/${c.trackingToken}`
             : undefined,
         });
-        const ok = await dispatchWhatsAppWebhookIfConfigured({
-          type: "AUTO_CHECKIN_REMINDER_48H",
-          phone: msg.targetPhone,
-          message: msg.formattedMessage,
+        const waRes = await sendPostSaleCheckinReminderWhatsApp({
           orderId: c.orderId,
           pnr: c.pnr,
+          passengerName: pax.fullName,
+          passengerPhone: pax.phone,
+          route: `${c.originCity} → ${c.destinationCity}`,
+          dateTimeLabel: `${c.flightDate} ${c.departureTime || ""}`.trim(),
+          checkinUrl:
+            getAirlineCheckinUrl(c.airline) ||
+            `${siteBase}/acompanhar/${c.trackingToken || ""}`,
+          formattedMessage: msg.formattedMessage,
         });
-        if (ok) sentAny = true;
+        if (waRes.sent) sentAny = true;
       }
 
       if (sentAny) {

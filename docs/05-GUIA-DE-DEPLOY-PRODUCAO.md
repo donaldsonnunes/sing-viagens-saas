@@ -94,7 +94,9 @@ Configure as variáveis abaixo em **Project Settings → Environment Variables**
 | `TELEGRAM_ALERTS_CHAT_ID` | *(Opcional)* Chat/grupo específico para receber alertas de novas demandas e PIX pagos (se omitido, usa `TELEGRAM_ALLOWED_USER_IDS`) |
 | `WHATSAPP_CLOUD_ACCESS_TOKEN` | *(Recomendado — Meta Oficial, \$0/mês)* Token permanente do System User no Meta Business para envio automático de alertas sem risco de bloqueio |
 | `WHATSAPP_CLOUD_PHONE_NUMBER_ID` | *(Com Meta Oficial)* Phone Number ID da conta WhatsApp Business no Meta for Developers |
-| `WHATSAPP_CLOUD_ALERT_TEMPLATE` | *(Opcional)* Nome do modelo aprovado na Meta (padrão: `alerta_tarifa_sing`, categoria `Utility`, idioma `pt_BR`) |
+| `WHATSAPP_CLOUD_ALERT_TEMPLATE` | *(Opcional)* Nome do modelo aprovado na Meta para alerta de preço (padrão: `alerta_tarifa_sing`, categoria `Utility`, idioma `pt_BR`) |
+| `WHATSAPP_CLOUD_TPL_PAYMENT_OK` / `WHATSAPP_CLOUD_TPL_TICKET_ISSUED` / `WHATSAPP_CLOUD_TPL_CHECKIN` / `WHATSAPP_CLOUD_TPL_POST_TRIP` | *(Opcional — Pós-Venda Meta)* Nomes dos templates `Utility` de pagamento confirmado (`pagamento_confirmado_sing`), bilhete emitido (`bilhete_emitido_sing`), lembrete check-in (`lembrete_checkin_sing`) e pós-viagem NPS (`pos_viagem_nps_sing`) |
+| `SING_REFERRAL_COUPON_CODE` | *(Opcional)* Cupom enviado automaticamente na mensagem de pós-viagem (+2 dias) para indicar amigos (padrão: `SINGAMIGO`) |
 | `WHATSAPP_CLOUD_VERIFY_TOKEN` | *(Opcional)* Token secreto para validar o webhook `GET /api/webhooks/whatsapp-meta` no painel da Meta |
 | `WHATSAPP_WEBHOOK_URL` | *(Alternativa/Fallback)* URL de webhook genérico (n8n / Make / Evolution / Z-API) caso não use a Cloud API oficial da Meta |
 | `WHATSAPP_WEBHOOK_TOKEN` | *(Opcional)* Bearer token do webhook genérico de WhatsApp |

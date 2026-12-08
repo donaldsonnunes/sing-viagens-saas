@@ -12,6 +12,11 @@ import {
 } from "@/lib/leadIntelligence";
 import { parseAirlineConfirmationText } from "@/lib/ticketConfirmationParser";
 import {
+  computeAdjustedOrderFinancials,
+  findEligiblePostTripNpsOrders,
+  recalculateOrderPostSaleTotals,
+} from "@/lib/postSaleAdjustments";
+import {
   buildAssistedQuotePrefillUrl,
   buildDirectCheckoutUrl,
 } from "@/lib/assistedQuotes";
@@ -1724,4 +1729,95 @@ test("Operação Rápida (v4.8): Extrator de Localizador/Bilhete e Ponte 1-Cliqu
     checkoutUrl,
     "https://www.singviagens.com.br/checkout?quote=COT-2026-0099"
   );
+});
+
+test("Pós-Venda Automático & Pós-Emissão (v4.9): remarcação/reembolso parcial recalcula Lucro Líquido Real e filtra NPS +2 dias", () => {
+  const events = [
+    {
+      id: "pse-1",
+      type: "REMARCACAO" as const,
+      at: "2026-12-08T10:00:00Z",
+      actorEmail: "admin@singviagens.com.br",
+      actorName: "Admin",
+      description: "Remarcação de voo com diferença tarifária",
+      clientExtraFeeBrl: 320,
+      clientRefundBrl: 0,
+      supplierAdjustmentBrl: 180,
+    },
+    {
+      id: "pse-2",
+      type: "REEMBOLSO_PARCIAL" as const,
+      at: "2026-12-08T11:00:00Z",
+      actorEmail: "admin@singviagens.com.br",
+      actorName: "Admin",
+      description: "Estorno parcial de trecho + devolução de milhas",
+      clientExtraFeeBrl: 0,
+      clientRefundBrl: 500,
+      supplierAdjustmentBrl: -400,
+    },
+  ];
+  const totals = recalculateOrderPostSaleTotals(events);
+  assert.equal(totals.clientExtraFeeBrl, 320);
+  assert.equal(totals.clientRefundBrl, 500);
+  assert.equal(totals.supplierAdjustmentBrl, -220);
+
+  // Venda base 2000 + 320 - 500 = 1820; Custo milhas base 1200 - 220 = 980; Lucro real = 840
+  const adjusted = computeAdjustedOrderFinancials({
+    finalAmountBrl: 2000,
+    milesPurchaseAmountBrl: 1200,
+    postSaleEvents: events,
+  });
+  assert.equal(adjusted.netRevenueBrl, 1820);
+  assert.equal(adjusted.netMilesCostBrl, 980);
+  assert.equal(adjusted.netProfitBrl, 840);
+
+  // computeFinanceSummary deve refletir automaticamente o Lucro Líquido Real ajustado
+  const fin = computeFinanceSummary([
+    {
+      demandStatus: "PEDIDO_FINALIZADO",
+      finalAmountBrl: 2000,
+      milesPurchaseAmountBrl: 1200,
+      milesSellerName: "Fornecedor A",
+      milesSellerPaid: true,
+      clientExtraFeeBrl: totals.clientExtraFeeBrl,
+      clientRefundBrl: totals.clientRefundBrl,
+      supplierAdjustmentBrl: totals.supplierAdjustmentBrl,
+    },
+  ]);
+  assert.equal(fin.receivedFromClientsBrl, 1820);
+  assert.equal(fin.realClosedNetProfitBrl, 840);
+
+  // Elegibilidade Pós-Viagem NPS (+2 a +14 dias após a volta)
+  const nowMs = new Date("2026-12-10T12:00:00-03:00").getTime();
+  const eligible = findEligiblePostTripNpsOrders(
+    [
+      {
+        id: "ord-ok",
+        demandStatus: "PEDIDO_FINALIZADO",
+        departureDate: "2026-12-05",
+        returnDate: "2026-12-07", // 3 dias atrás -> elegível!
+        customerPhone: "(11) 99800-7464",
+        postTripNpsSentAt: null,
+      },
+      {
+        id: "ord-already-sent",
+        demandStatus: "PEDIDO_FINALIZADO",
+        departureDate: "2026-12-05",
+        returnDate: "2026-12-07",
+        customerPhone: "(11) 99800-7464",
+        postTripNpsSentAt: "2026-12-09T13:00:00Z",
+      },
+      {
+        id: "ord-future",
+        demandStatus: "PEDIDO_FINALIZADO",
+        departureDate: "2026-12-20",
+        returnDate: "2026-12-25",
+        customerPhone: "(11) 99800-7464",
+        postTripNpsSentAt: null,
+      },
+    ],
+    nowMs
+  );
+  assert.equal(eligible.length, 1);
+  assert.equal(eligible[0].id, "ord-ok");
 });

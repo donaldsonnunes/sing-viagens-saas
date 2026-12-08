@@ -46,6 +46,8 @@ import {
   type TicketCardRenderInput,
 } from "@/components/TicketShareImageModal";
 import { CrmLeadIntelligenceTab } from "@/components/CrmLeadIntelligenceTab";
+import { CrmPostSaleDrawerSection } from "@/components/CrmPostSaleDrawerSection";
+import type { PostSaleEventItem } from "@/lib/postSaleAdjustments";
 import type { CheckinReminderCandidate } from "@/lib/checkinReminders";
 import {
   buildCardPaymentWhatsAppMessage,
@@ -151,6 +153,14 @@ interface DemandRecord {
   baggageSummary?: string;
   outboundStopsLabel?: string;
   returnStopsLabel?: string;
+  postSaleEvents?: PostSaleEventItem[];
+  clientExtraFeeBrl?: number;
+  clientRefundBrl?: number;
+  supplierAdjustmentBrl?: number;
+  paymentConfirmedWaSentAt?: string | null;
+  ticketIssuedWaSentAt?: string | null;
+  checkinReminderSentAt?: string | null;
+  postTripNpsSentAt?: string | null;
   crmNotes?: string;
   whatsappPaymentSentAt?: string | null;
   createdAt: string;
@@ -2782,13 +2792,26 @@ export default function AdminCrmPage() {
                 )}
               </div>
 
-              {/* 4. Auditoria & Linha do Tempo por Operador (RBAC) */}
+              {/* 4 & 5. Pós-Venda Automático (Meta WhatsApp) + Pós-Emissão (Remarcação/Reembolso) */}
+              <CrmPostSaleDrawerSection
+                demand={selectedDemand}
+                onDemandUpdated={(updated) => {
+                  setDemands((prev) =>
+                    prev.map((d) => (d.id === updated.id ? { ...d, ...updated } : d))
+                  );
+                  if (updated?.pnr && updated.pnr !== "AGUARDANDO") {
+                    setFormPnr(updated.pnr);
+                  }
+                }}
+              />
+
+              {/* 6. Auditoria & Linha do Tempo por Operador (RBAC) */}
               <div className="rounded-2xl bg-[#FAF8F5] border border-gray-200 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B] flex items-center gap-1.5">
                     <History className="w-4 h-4 text-[#BD9472]" />
                     <span>
-                      4. Auditoria & Histórico por Operador (
+                      6. Auditoria & Histórico por Operador (
                       {selectedDemand.crmAuditLog?.length || 0})
                     </span>
                   </div>

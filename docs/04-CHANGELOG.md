@@ -4,6 +4,20 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.9.0] — 2026-12-08
+### Adicionado (Pós-Venda 100% Automático na Meta Cloud API + Pós-Emissão: Remarcação, Alteração de Malha & Reembolso Parcial)
+- **Migration Supabase (`supabase/migrations/20261208124500_v4_9_0_postsale_and_adjustments.sql`)**:
+  - Adicionadas em `public.orders` as colunas `post_sale_events` (JSONB), `client_extra_fee_brl`, `client_refund_brl`, `supplier_adjustment_brl` e os carimbos anti-duplicidade `payment_confirmed_wa_sent_at`, `ticket_issued_wa_sent_at` e `post_trip_nps_sent_at`.
+- **Pós-Venda Automático via Meta WhatsApp Cloud API Oficial (`src/lib/postSaleWhatsApp.ts`, `src/app/api/payments/asaas/webhook/route.ts`, `src/app/api/admin/checkin-reminders/route.ts`, `src/app/api/cron/post-sale/route.ts`, `vercel.json`)**:
+  - **PIX / Cartão Pago**: disparo automático imediato no webhook do Asaas e na transição do CRM para `PAGAMENTO_REALIZADO`.
+  - **Bilhete / PNR Emitido**: disparo automático ao mover demanda para `PEDIDO_FINALIZADO` com localizador preenchido + link VIP `/acompanhar/[token]`.
+  - **Check-in 48h/24h & Pós-Viagem (+2 dias NPS + Cupom de Indicação)**: novo Cron diário `/api/cron/post-sale` agendado em `vercel.json` (`0 13 * * *` — 10h BRT), usando Meta Cloud API (prioridade 1) + fallback webhook + botão 1-clique `wa.me` no drawer do CRM.
+- **Fluxo Pós-Emissão & Recálculo Real no Financeiro (`src/lib/postSaleAdjustments.ts`, `src/lib/travelDemandCrm.ts`, `src/app/api/admin/demands/route.ts`, `src/components/CrmPostSaleDrawerSection.tsx`, `src/app/admin/crm/page.tsx`)**:
+  - Nova seção no drawer do `/admin/crm` para registrar **Remarcação**, **Alteração de Malha pela Cia**, **Reembolso Parcial**, **Cancelamento com Multa** e **No-Show**, atualizando PNR/datas/voo e recalculando automaticamente **Receita Líquida, Custo Líquido de Milhas e Lucro Líquido Real** no CRM e no Financeiro (`/admin → Financeiro`).
+  - Cobertura ampliada para **34 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [4.8.0] — 2026-12-08
 ### Adicionado (Aceleradores Operacionais: Ponte 1-Clique Lead/Alerta → Cotação → Link de Checkout Direto + Extrator Automático de Bilhete/Localizador)
 - **Ponte 1-Clique Lead / Alerta → Balcão de Cotações (`src/lib/assistedQuotes.ts`, `src/components/CrmLeadIntelligenceTab.tsx`, `src/app/admin/page.tsx`, `src/app/admin/cotacoes/page.tsx`)**:
