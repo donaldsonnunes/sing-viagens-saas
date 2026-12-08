@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SERVICES } from "@/data/siteContent";
+import { PortalShowsAndAlertSection } from "@/components/PortalShowsAndAlertSection";
 import {
   CheckCircle2,
   Sparkles,
@@ -72,6 +73,10 @@ export default async function ServiceLandingPage({
           </div>
         </div>
       </section>
+
+      {slug === "viagens-para-shows-e-eventos" && (
+        <PortalShowsAndAlertSection />
+      )}
 
       {/* Como Funciona Passo a Passo */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-12">

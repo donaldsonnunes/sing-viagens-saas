@@ -28,12 +28,8 @@ export const metadata: Metadata = {
   description:
     "Passagens aéreas para shows, festivais e destinos nacionais e internacionais com comparativo em tempo real nas companhias aéreas.",
   icons: {
-    icon: [
-      { url: "/icon.svg", type: "image/svg+xml" },
-      { url: "/logo.png", type: "image/png" },
-    ],
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
     shortcut: "/icon.svg",
-    apple: "/logo.png",
   },
 };
 

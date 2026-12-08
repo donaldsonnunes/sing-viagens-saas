@@ -153,7 +153,7 @@ export function Footer() {
               </Link>
             </li>
             <li>
-              <Link href="/sobre" className="hover:text-white transition">
+              <Link href="/sobre" prefetch={false} className="hover:text-white transition">
                 Sobre a Sing Viagens
               </Link>
             </li>

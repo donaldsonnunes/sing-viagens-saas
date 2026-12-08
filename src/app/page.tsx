@@ -316,10 +316,10 @@ export default function HomePage() {
                 </p>
               </div>
               <Link
-                href="/#shows-agenda"
+                href="/servicos/viagens-para-shows-e-eventos"
                 className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-700 hover:text-purple-900 transition"
               >
-                <span>Ver agenda de shows</span>
+                <span>Ver página de shows &amp; eventos</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>

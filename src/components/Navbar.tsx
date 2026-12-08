@@ -182,7 +182,7 @@ export function Navbar() {
   // Links minimalistas para clientes vs. Workspace Admin com RBAC
   const customerNavLinks = [
     { href: "/pesquisa", label: "Buscar Voos" },
-    { href: "/#shows-agenda", label: "Shows & Festivais" },
+    { href: "/servicos/viagens-para-shows-e-eventos", label: "Shows & Festivais" },
     { href: "/servicos/hospedagens-e-pacotes-vip", label: "Classe Executiva" },
     { href: "/#faq", label: "Dúvidas" },
   ];

@@ -151,11 +151,10 @@ export function PortalShowsAndAlertSection() {
   };
 
   return (
-    <>
+    <div id="shows-agenda" className="scroll-mt-20">
       {/* 3. SEÇÃO "AGENDA DE SHOWS & DESTINOS CONECTADOS" — 100% DINÂMICA VIA SUPABASE (/admin → Shows & Cupons) */}
       {shows.length > 0 && (
       <section
-        id="shows-agenda"
         className="relative bg-[#0B0F19] text-white py-20 sm:py-24 overflow-hidden border-y border-white/10"
       >
         <div
@@ -399,6 +398,6 @@ export function PortalShowsAndAlertSection() {
           </div>
         </div>
       </section>
-    </>
+    </div>
   );
 }

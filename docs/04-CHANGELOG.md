@@ -4,6 +4,17 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.5.2] — 2026-12-08
+### Corrigido (Navegação de Shows & Festivais, Eliminação de Warnings de Preload e WhatsApp Flutuante)
+- **Link `Shows & Festivais` sempre funcional (`src/components/Navbar.tsx`, `src/app/page.tsx`, `src/app/servicos/[slug]/page.tsx`, `src/components/PortalShowsAndAlertSection.tsx`)**:
+  - O item **Shows & Festivais** na Navbar e no Bento Grid agora abre a página dedicada `/servicos/viagens-para-shows-e-eventos` (integrada com a vitrine dinâmica de shows do Supabase + alerta WhatsApp de 3 campos), em vez de depender da âncora `/#shows-agenda` quando não há shows cadastrados.
+- **Zero Warnings de Preload de `logo.png` no Console (`src/app/layout.tsx`, `src/components/Footer.tsx`)**:
+  - Removido o ícone redundante `/logo.png` dos metadados (mantendo `/icon.svg` limpo) e adicionado `prefetch={false}` no link `/sobre` para evitar o aviso do Chrome de preload não utilizado na Home.
+- **Botão Flutuante WhatsApp Atualizado (`src/components/WhatsAppFloatingButton.tsx`)**:
+  - Número atualizado para o contato oficial `(11) 99800-7464`, rótulo **Suporte Humano** e visual alinhado ao Design System `#0B0F19` + `#10B981`.
+
+---
+
 ## [4.5.1] — 2026-12-08
 ### Corrigido (Banners de Shows 100% Dinâmicos pelo Cadastro do Admin + Imagem Personalizável)
 - **Vitrine de Shows 100% Real (`src/components/PortalShowsAndAlertSection.tsx`)**:
