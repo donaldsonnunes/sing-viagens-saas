@@ -84,6 +84,7 @@ export function PortalShowsAndAlertSection() {
   const [shows, setShows] = useState<FeaturedShowCard[]>([]);
   const [showOrEventName, setShowOrEventName] = useState("");
   const [originIata, setOriginIata] = useState("GRU");
+  const [targetDepartureDate, setTargetDepartureDate] = useState("");
   const [customerWhatsapp, setCustomerWhatsapp] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [alertSaved, setAlertSaved] = useState(false);
@@ -109,11 +110,19 @@ export function PortalShowsAndAlertSection() {
     const cleanShow = showOrEventName.trim();
     const cleanPhone = customerWhatsapp.trim();
     const cleanOrigin = (originIata || "GRU").trim().toUpperCase();
+    const cleanDate = targetDepartureDate.trim();
 
-    if (!cleanShow || !cleanPhone) {
-      setAlertError("Informe o show/artista e o seu WhatsApp para ativar o alerta.");
+    if (!cleanShow || !cleanPhone || !cleanDate) {
+      setAlertError(
+        "Informe o show/artista, a data desejada, a cidade de saída e o seu WhatsApp."
+      );
       return;
     }
+
+    const formattedDateLabel = (() => {
+      const parts = cleanDate.split("-");
+      return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : cleanDate;
+    })();
 
     // Define destino coerente diferente da origem para manter consistência na base de alertas
     const inferredDest = isSameCityAirports(cleanOrigin, "GIG") ? "GRU" : "GIG";
@@ -132,8 +141,8 @@ export function PortalShowsAndAlertSection() {
           showOrEventName: cleanShow,
           originIata: cleanOrigin,
           destinationIata: inferredDest,
-          targetMonthOrDate: "Próxima temporada",
-          targetDepartureDate: "",
+          targetMonthOrDate: formattedDateLabel,
+          targetDepartureDate: cleanDate,
         }),
       });
       if (res.ok) {
@@ -252,7 +261,7 @@ export function PortalShowsAndAlertSection() {
 
                   <div className="space-y-2 pt-1">
                     <Link
-                      href={`/pesquisa?destination=${show.destinationIata}&departureDate=${show.suggestedDepartureDate}&returnDate=${show.suggestedReturnDate}`}
+                      href={`/pesquisa?destination=${show.destinationIata}`}
                       className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-display font-bold text-xs shadow-[0_8px_24px_rgba(37,99,235,0.45)] transition-all"
                     >
                       <Plane className="w-3.5 h-3.5" />
@@ -274,16 +283,18 @@ export function PortalShowsAndAlertSection() {
       </section>
       )}
 
-      {/* 4. MONITORAMENTO INTELIGENTE DE TARIFAS — ALERTA WHATSAPP SIMPLIFICADO (3 CAMPOS INLINE) */}
+      {/* 4. MONITORAMENTO INTELIGENTE DE TARIFAS — ALERTA WHATSAPP SIMPLIFICADO */}
       <section className="py-16 sm:py-20 bg-[#F8FAFC]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="relative rounded-3xl bg-white border border-slate-200/90 shadow-[0_20px_50px_-20px_rgba(15,23,42,0.1)] p-6 sm:p-8 lg:p-10 overflow-hidden">
+          <div className="relative rounded-3xl bg-white border border-slate-200/90 shadow-[0_20px_50px_-20px_rgba(15,23,42,0.1)] p-6 sm:p-8 lg:p-10">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -right-24 -top-24 w-72 h-72 rounded-full opacity-15 blur-3xl bg-gradient-to-br from-[#2563EB] to-[#10B981]"
-            />
+              className="pointer-events-none absolute inset-0 rounded-3xl overflow-hidden"
+            >
+              <div className="absolute -right-24 -top-24 w-72 h-72 rounded-full opacity-15 blur-3xl bg-gradient-to-br from-[#2563EB] to-[#10B981]" />
+            </div>
 
-            <div className="relative space-y-6">
+            <div className="relative z-10 space-y-6">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="space-y-2">
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold uppercase tracking-wider">
@@ -295,7 +306,7 @@ export function PortalShowsAndAlertSection() {
                   </h3>
                 </div>
                 <p className="text-xs sm:text-sm text-slate-500 max-w-md">
-                  Sem cadastro longo. Informe o evento, sua cidade de saída e seu WhatsApp — monitoramos a tarifa diariamente e avisamos na melhor janela.
+                  Informe o show, a data da viagem escolhida por você, sua cidade de saída e seu WhatsApp — monitoramos a tarifa diariamente e avisamos na melhor janela.
                 </p>
               </div>
 
@@ -308,7 +319,7 @@ export function PortalShowsAndAlertSection() {
                         Alerta Gratuito Ativado!
                       </div>
                       <p className="text-xs text-slate-600">
-                        Assim que a tarifa baixar para o seu evento, nossa equipe avisará no WhatsApp{" "}
+                        Assim que a tarifa baixar para a data informada, nossa equipe avisará no WhatsApp{" "}
                         <strong className="tabular-nums">{customerWhatsapp}</strong>.
                       </p>
                     </div>
@@ -324,12 +335,12 @@ export function PortalShowsAndAlertSection() {
               ) : (
                 <form
                   onSubmit={handleCreateAlert}
-                  className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.25fr_1.15fr_1fr_auto] gap-3 items-end"
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.2fr_0.9fr_1.1fr_0.95fr_auto] gap-3 items-end"
                 >
                   {/* Campo 1: Qual Show ou Artista? */}
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
-                      Qual Show ou Artista?
+                      Qual Show ou Artista? *
                     </label>
                     <div className="flex items-center gap-2 rounded-xl bg-[#F8FAFC] border border-slate-200 focus-within:border-[#2563EB] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2563EB]/15 px-3.5 py-2.5 transition">
                       <Sparkles className="w-4 h-4 text-purple-500 shrink-0" />
@@ -338,16 +349,33 @@ export function PortalShowsAndAlertSection() {
                         required
                         value={showOrEventName}
                         onChange={(e) => setShowOrEventName(e.target.value)}
-                        placeholder="Ex: Rock in Rio, Coldplay, The Town..."
+                        placeholder="Ex: Rock in Rio, Coldplay..."
                         className="w-full bg-transparent text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
                       />
                     </div>
                   </div>
 
-                  {/* Campo 2: Cidade de Saída */}
+                  {/* Campo 2: Data da Viagem (informada pelo próprio viajante) */}
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
-                      Cidade de Saída
+                      Data do Voo (Ida) *
+                    </label>
+                    <div className="flex items-center gap-2 rounded-xl bg-[#F8FAFC] border border-slate-200 focus-within:border-[#2563EB] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2563EB]/15 px-3 py-2.5 transition">
+                      <Calendar className="w-4 h-4 text-[#2563EB] shrink-0" />
+                      <input
+                        type="date"
+                        required
+                        value={targetDepartureDate}
+                        onChange={(e) => setTargetDepartureDate(e.target.value)}
+                        className="w-full min-w-0 bg-transparent font-mono text-xs font-bold text-[#0F172A] focus:outline-none tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Campo 3: Cidade de Saída */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
+                      Cidade de Saída *
                     </label>
                     <AirportCombobox
                       label="Cidade de Saída"
@@ -359,10 +387,10 @@ export function PortalShowsAndAlertSection() {
                     />
                   </div>
 
-                  {/* Campo 3: Seu WhatsApp */}
+                  {/* Campo 4: Seu WhatsApp */}
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
-                      Seu WhatsApp
+                      Seu WhatsApp *
                     </label>
                     <div className="flex items-center gap-2 rounded-xl bg-[#F8FAFC] border border-slate-200 focus-within:border-[#2563EB] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2563EB]/15 px-3.5 py-2.5 transition">
                       <MessageCircle className="w-4 h-4 text-[#10B981] shrink-0" />
@@ -383,13 +411,17 @@ export function PortalShowsAndAlertSection() {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="h-[46px] px-6 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white font-display font-bold text-xs sm:text-sm shadow-[0_8px_24px_rgba(16,185,129,0.35)] transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-60"
+                    className="sm:col-span-2 lg:col-span-1 h-[46px] px-6 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white font-display font-bold text-xs sm:text-sm shadow-[0_8px_24px_rgba(16,185,129,0.35)] transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-60"
                   >
                     <BellRing className="w-4 h-4" />
                     <span>{submitting ? "Ativando..." : "Ativar Alerta Gratuito"}</span>
                   </button>
                 </form>
               )}
+
+              <p className="text-[11px] text-slate-400">
+                As datas do show/viagem são preenchidas e confirmadas pelo próprio viajante, pois programações de eventos podem sofrer alterações.
+              </p>
 
               {alertError && (
                 <div className="text-xs font-semibold text-red-600">{alertError}</div>

@@ -4,6 +4,15 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.5.3] — 2026-12-08
+### Corrigido (Dropdown de Aeroportos sem Corte + Data do Voo Sob Responsabilidade do Viajante)
+- **Zero corte no `AirportCombobox` (`src/components/PortalShowsAndAlertSection.tsx`, `src/app/page.tsx`)**:
+  - Removido `overflow-hidden` do container do card de Alerta de Preços e da Hero (movendo os glows decorativos para um wrapper interno próprio), garantindo que a lista de sugestões de aeroportos abra livremente por cima da seção sem cortes.
+- **Data da Viagem Informada pelo Próprio Usuário (`src/components/PortalShowsAndAlertSection.tsx`)**:
+  - Adicionado o campo obrigatório **Data do Voo (Ida)** no Alerta de Tarifas WhatsApp (com aviso de responsabilidade do viajante em caso de alteração na agenda do show) e ajustado o botão **Simular Voo para este Show** para preencher apenas o destino, deixando as datas sob escolha e confirmação do usuário.
+
+---
+
 ## [4.5.2] — 2026-12-08
 ### Corrigido (Navegação de Shows & Festivais, Eliminação de Warnings de Preload e WhatsApp Flutuante)
 - **Link `Shows & Festivais` sempre funcional (`src/components/Navbar.tsx`, `src/app/page.tsx`, `src/app/servicos/[slug]/page.tsx`, `src/components/PortalShowsAndAlertSection.tsx`)**:

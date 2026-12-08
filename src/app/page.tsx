@@ -81,24 +81,24 @@ export default function HomePage() {
       {/* =====================================================================
           1. HERO SECTION DE ALTA CONVERSÃO (ACIMA DA DOBRA — #0B0F19)
          ===================================================================== */}
-      <section className="relative bg-[#0B0F19] text-white pt-10 sm:pt-14 pb-16 sm:pb-20 overflow-hidden bg-grid-pattern-dark">
-        {/* Glows atmosféricos sutis: Azul Royal + Índigo + toque Palco Roxo/Magenta */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-32 left-1/4 w-[680px] h-[420px] rounded-full opacity-30 blur-[130px]"
-          style={{
-            background:
-              "radial-gradient(circle, rgba(37,99,235,0.65) 0%, rgba(79,70,229,0.35) 55%, transparent 80%)",
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute top-16 right-0 w-[480px] h-[360px] rounded-full opacity-20 blur-[120px]"
-          style={{
-            background:
-              "radial-gradient(circle, rgba(168,85,247,0.5) 0%, rgba(236,72,153,0.28) 50%, transparent 80%)",
-          }}
-        />
+      <section className="relative bg-[#0B0F19] text-white pt-10 sm:pt-14 pb-16 sm:pb-20 bg-grid-pattern-dark">
+        {/* Glows atmosféricos sutis contidos em wrapper próprio para não cortar dropdowns */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div
+            className="absolute -top-32 left-1/4 w-[680px] h-[420px] rounded-full opacity-30 blur-[130px]"
+            style={{
+              background:
+                "radial-gradient(circle, rgba(37,99,235,0.65) 0%, rgba(79,70,229,0.35) 55%, transparent 80%)",
+            }}
+          />
+          <div
+            className="absolute top-16 right-0 w-[480px] h-[360px] rounded-full opacity-20 blur-[120px]"
+            style={{
+              background:
+                "radial-gradient(circle, rgba(168,85,247,0.5) 0%, rgba(236,72,153,0.28) 50%, transparent 80%)",
+            }}
+          />
+        </div>
 
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           {/* Topo da Hero: Esquerda (Headline + Proposta) | Direita (Card Glassmorphism Comparativo Real) */}
