@@ -1,42 +1,89 @@
 /**
  * Despachante automático de notificações quando um alerta de tarifa detecta queda.
  *
- * Variáveis opcionais de ambiente (Vercel):
- * - RESEND_API_KEY + ALERT_FROM_EMAIL (default: contato@singviagens.com.br): envia e-mail via Resend.
- * - WHATSAPP_WEBHOOK_URL + WHATSAPP_WEBHOOK_TOKEN (opcional): envia payload JSON para Evolution API / Z-API / n8n / Make.
+ * Prioridade de envio WhatsApp:
+ * 1. WhatsApp Business Cloud API Oficial da Meta (WHATSAPP_CLOUD_ACCESS_TOKEN + WHATSAPP_CLOUD_PHONE_NUMBER_ID)
+ * 2. Webhook genérico (WHATSAPP_WEBHOOK_URL + WHATSAPP_WEBHOOK_TOKEN — n8n / Make / Evolution / Z-API)
+ *
+ * E-mail opcional:
+ * - RESEND_API_KEY + ALERT_FROM_EMAIL (default: contato@singviagens.com.br)
  */
+
+import {
+  isMetaWhatsAppCloudConfigured,
+  sendMetaWhatsAppTemplate,
+} from "@/lib/whatsappCloudApi";
 
 export interface TriggeredAlertNotification {
   id: string;
   customerName: string;
   customerWhatsapp: string;
   customerEmail: string;
+  showOrEventName?: string;
   originIata: string;
   destinationIata: string;
+  targetDepartureDate?: string;
+  targetReturnDate?: string;
+  targetMonthOrDate?: string;
   previousLowestPrice: number | null;
   newLowestPrice: number;
 }
 
+function formatAlertDateRangePt(alert: TriggeredAlertNotification): string {
+  const fmt = (iso?: string) => {
+    const clean = String(iso || "").trim();
+    const parts = clean.split("-");
+    return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : clean;
+  };
+  if (alert.targetDepartureDate && alert.targetReturnDate) {
+    return `${fmt(alert.targetDepartureDate)} a ${fmt(alert.targetReturnDate)}`;
+  }
+  if (alert.targetDepartureDate) {
+    return fmt(alert.targetDepartureDate);
+  }
+  return alert.targetMonthOrDate?.trim() || "Data flexível";
+}
+
 export async function dispatchAlertNotifications(
   alerts: TriggeredAlertNotification[]
-): Promise<{ emailed: number; whatsappSent: number }> {
-  if (!alerts.length) return { emailed: 0, whatsappSent: 0 };
+): Promise<{
+  emailed: number;
+  whatsappSent: number;
+  whatsappProvider: "META_CLOUD_API" | "WEBHOOK" | "NONE";
+  whatsappErrors: string[];
+}> {
+  const metaConfigured = isMetaWhatsAppCloudConfigured();
+  const whatsappWebhookUrl = process.env.WHATSAPP_WEBHOOK_URL?.trim();
+  const whatsappProvider: "META_CLOUD_API" | "WEBHOOK" | "NONE" = metaConfigured
+    ? "META_CLOUD_API"
+    : whatsappWebhookUrl
+    ? "WEBHOOK"
+    : "NONE";
+
+  if (!alerts.length) {
+    return { emailed: 0, whatsappSent: 0, whatsappProvider, whatsappErrors: [] };
+  }
 
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const fromEmail =
     process.env.ALERT_FROM_EMAIL?.trim() || "Sing Viagens <contato@singviagens.com.br>";
-  const whatsappWebhookUrl = process.env.WHATSAPP_WEBHOOK_URL?.trim();
   const whatsappToken = process.env.WHATSAPP_WEBHOOK_TOKEN?.trim();
 
   let emailed = 0;
   let whatsappSent = 0;
+  const whatsappErrors: string[] = [];
 
   for (const alert of alerts) {
     const formattedPrice = `R$ ${Number(alert.newLowestPrice).toLocaleString("pt-BR")}`;
     const prevText = alert.previousLowestPrice
       ? ` (antes R$ ${Number(alert.previousLowestPrice).toLocaleString("pt-BR")})`
       : "";
-    const message = `Olá, ${alert.customerName}! Boa notícia da Sing Viagens: o trecho ${alert.originIata} → ${alert.destinationIata} baixou para ${formattedPrice}${prevText}. Acesse https://www.singviagens.com.br/pesquisa ou responda aqui para garantirmos a emissão.`;
+    const routeLabel = `${alert.originIata} → ${alert.destinationIata}`;
+    const datesLabel = formatAlertDateRangePt(alert);
+    const eventLabel = alert.showOrEventName?.trim() || "seu evento";
+    const customerFirst = (alert.customerName || "Viajante").trim().split(/\s+/)[0];
+
+    const message = `Olá, ${customerFirst}! Boa notícia da Sing Turismo: a passagem ${routeLabel} (${datesLabel}) para ${eventLabel} baixou para ${formattedPrice}${prevText}. Acesse https://www.singviagens.com.br/pesquisa ou responda aqui para garantirmos a emissão.`;
 
     if (resendKey && alert.customerEmail) {
       try {
@@ -49,7 +96,7 @@ export async function dispatchAlertNotifications(
           body: JSON.stringify({
             from: fromEmail,
             to: [alert.customerEmail],
-            subject: `⚡ Tarifa Baixou: ${alert.originIata} → ${alert.destinationIata} por ${formattedPrice}`,
+            subject: `⚡ Tarifa Baixou: ${routeLabel} por ${formattedPrice}`,
             text: message,
           }),
         });
@@ -59,6 +106,29 @@ export async function dispatchAlertNotifications(
       }
     }
 
+    // Prioridade 1: WhatsApp Business Cloud API Oficial (Meta)
+    if (metaConfigured && alert.customerWhatsapp) {
+      const metaRes = await sendMetaWhatsAppTemplate({
+        toPhone: alert.customerWhatsapp,
+        bodyParameters: [
+          customerFirst,
+          routeLabel,
+          datesLabel,
+          formattedPrice,
+          eventLabel,
+        ],
+      });
+      if (metaRes.ok) {
+        whatsappSent += 1;
+      } else {
+        const msg = metaRes.error || "Erro desconhecido na Meta Cloud API";
+        whatsappErrors.push(`${alert.id}: ${msg}`);
+        console.warn("[AlertNotifier] Falha Meta WhatsApp Cloud API:", msg);
+      }
+      continue;
+    }
+
+    // Prioridade 2: Webhook genérico (n8n / Make / Evolution / Z-API)
     if (whatsappWebhookUrl && alert.customerWhatsapp) {
       try {
         const headers: Record<string, string> = {
@@ -74,8 +144,11 @@ export async function dispatchAlertNotifications(
             alertId: alert.id,
             phone: alert.customerWhatsapp.replace(/\D/g, ""),
             customerName: alert.customerName,
+            showOrEventName: eventLabel,
             originIata: alert.originIata,
             destinationIata: alert.destinationIata,
+            targetDepartureDate: alert.targetDepartureDate || "",
+            targetReturnDate: alert.targetReturnDate || "",
             previousLowestPrice: alert.previousLowestPrice,
             newLowestPrice: alert.newLowestPrice,
             message,
@@ -88,7 +161,7 @@ export async function dispatchAlertNotifications(
     }
   }
 
-  return { emailed, whatsappSent };
+  return { emailed, whatsappSent, whatsappProvider, whatsappErrors };
 }
 
 export interface OrderConfirmationNotificationInput {

@@ -3,7 +3,7 @@
   "framework": "nextjs",
   "crons": [
     {
-      "path": "/api/alerts/monitor?run=cache_sweep",
+      "path": "/api/alerts/monitor?run=hybrid_sweep",
       "schedule": "0 11 * * *"
     }
   ]

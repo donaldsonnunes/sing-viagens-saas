@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildMetaTemplatePayload,
+  normalizeBrazilianPhoneForMeta,
+} from "@/lib/whatsappCloudApi";
+import {
   buildSupabaseOAuthAuthorizeUrl,
   hashPassword,
   verifyPassword,
@@ -1596,4 +1600,32 @@ test("Segurança Auth (v4.4.1): VERIFY_EMAIL bloqueia conta já verificada/códi
   assert.ok(googleUrl.includes("provider=google"));
   assert.ok(googleUrl.includes("prompt=select_account"));
   assert.ok(googleUrl.includes(encodeURIComponent("https://www.singviagens.com.br/conta")));
+});
+
+test("WhatsApp Cloud API Oficial Meta (v4.6): normaliza E.164 BR e monta payload de template Utility", () => {
+  assert.equal(normalizeBrazilianPhoneForMeta("(11) 99800-7464"), "5511998007464");
+  assert.equal(normalizeBrazilianPhoneForMeta("+55 48 99123-4567"), "5548991234567");
+  assert.equal(normalizeBrazilianPhoneForMeta("11998007464"), "5511998007464");
+  assert.equal(normalizeBrazilianPhoneForMeta(""), "");
+
+  const payload = buildMetaTemplatePayload({
+    toPhone: "(11) 99800-7464",
+    templateName: "alerta_tarifa_sing",
+    languageCode: "pt_BR",
+    bodyParameters: [
+      "Donaldson",
+      "GRU → GIG",
+      "18/09/2026 a 21/09/2026",
+      "R$ 1.190",
+      "Rock in Rio",
+    ],
+  });
+
+  assert.equal(payload.messaging_product, "whatsapp");
+  assert.equal(payload.to, "5511998007464");
+  assert.equal(payload.type, "template");
+  assert.equal(payload.template.name, "alerta_tarifa_sing");
+  assert.equal(payload.template.language.code, "pt_BR");
+  assert.equal(payload.template.components?.[0]?.parameters.length, 5);
+  assert.equal(payload.template.components?.[0]?.parameters[3].text, "R$ 1.190");
 });

@@ -92,8 +92,12 @@ Configure as variáveis abaixo em **Project Settings → Environment Variables**
 | `TELEGRAM_WEBHOOK_SECRET` | Segredo enviado no header `x-telegram-bot-api-secret-token` |
 | `TELEGRAM_ALLOWED_USER_IDS` | IDs numéricos do Telegram autorizados (separados por vírgula) |
 | `TELEGRAM_ALERTS_CHAT_ID` | *(Opcional)* Chat/grupo específico para receber alertas de novas demandas e PIX pagos (se omitido, usa `TELEGRAM_ALLOWED_USER_IDS`) |
-| `WHATSAPP_WEBHOOK_URL` | *(Opcional)* URL de webhook de WhatsApp (Evolution API / Z-API / Cloud API) para envio automático |
-| `WHATSAPP_WEBHOOK_TOKEN` | *(Opcional)* Bearer token do webhook de WhatsApp |
+| `WHATSAPP_CLOUD_ACCESS_TOKEN` | *(Recomendado — Meta Oficial, \$0/mês)* Token permanente do System User no Meta Business para envio automático de alertas sem risco de bloqueio |
+| `WHATSAPP_CLOUD_PHONE_NUMBER_ID` | *(Com Meta Oficial)* Phone Number ID da conta WhatsApp Business no Meta for Developers |
+| `WHATSAPP_CLOUD_ALERT_TEMPLATE` | *(Opcional)* Nome do modelo aprovado na Meta (padrão: `alerta_tarifa_sing`, categoria `Utility`, idioma `pt_BR`) |
+| `WHATSAPP_CLOUD_VERIFY_TOKEN` | *(Opcional)* Token secreto para validar o webhook `GET /api/webhooks/whatsapp-meta` no painel da Meta |
+| `WHATSAPP_WEBHOOK_URL` | *(Alternativa/Fallback)* URL de webhook genérico (n8n / Make / Evolution / Z-API) caso não use a Cloud API oficial da Meta |
+| `WHATSAPP_WEBHOOK_TOKEN` | *(Opcional)* Bearer token do webhook genérico de WhatsApp |
 | `SING_TEAM_WHATSAPP` / `SING_ADMIN_WHATSAPP` | Telefone WhatsApp da equipe/atendimento (usado em alertas e botão de suporte no `/acompanhar`) |
 | `RESEND_API_KEY` | *(Opcional)* Chave Resend para envio automático de e-mails de onboarding e notificações |
 | `CRON_SECRET` | *(Opcional)* Segredo `Bearer` para agendar `GET /api/admin/checkin-reminders?cron=1` (lembretes automáticos 48h/24h) |

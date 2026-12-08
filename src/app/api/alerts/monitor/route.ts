@@ -5,6 +5,12 @@ import {
   fetchDatabaseFromSupabase,
 } from "@/lib/db";
 import { dispatchAlertNotifications } from "@/lib/alertNotifier";
+import { fetchRoutePriceHistoryFromEconomilha } from "@/lib/economilhaService";
+import {
+  isMetaWhatsAppCloudConfigured,
+  sendMetaWhatsAppTemplate,
+} from "@/lib/whatsappCloudApi";
+import { requireAdmin } from "@/lib/authSession";
 
 function supabaseHeaders(extra?: Record<string, string>): Record<string, string> {
   return buildSupabaseServerHeaders(extra);
@@ -29,7 +35,7 @@ interface CrawlerObservationInput {
 }
 
 async function runAlertSweep(
-  mode: "CACHE_SWEEP" | "CRAWLER_REPORT",
+  mode: "CACHE_SWEEP" | "HYBRID_SWEEP" | "CRAWLER_REPORT",
   crawlerResults: CrawlerObservationInput[] = []
 ) {
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -58,7 +64,7 @@ async function runAlertSweep(
     source: string;
   }> = [];
 
-  if (mode === "CACHE_SWEEP") {
+  if (mode === "CACHE_SWEEP" || mode === "HYBRID_SWEEP") {
     const db = await fetchDatabaseFromSupabase();
     for (const h of db.searchHistory || []) {
       const price = Number(h.lowestSingPrice || 0);
@@ -71,6 +77,58 @@ async function runAlertSweep(
           source: "PORTAL_CACHE",
         });
       }
+    }
+
+    // No modo HYBRID_SWEEP (padrão do Cron diário), consulta também o Histórico de Preços
+    // do Radar EconoMilha (custo zero de créditos de busca ao vivo) para rotas ativas sem cache recente.
+    if (mode === "HYBRID_SWEEP" && activeAlerts.length > 0) {
+      const uniqueRoutes = new Map<string, { origin: string; destination: string }>();
+      for (const a of activeAlerts) {
+        const o = String(a.origin_iata || "").trim().toUpperCase();
+        const d = String(a.destination_iata || "").trim().toUpperCase();
+        if (o && d && o !== d) {
+          uniqueRoutes.set(`${o}|${d}`, { origin: o, destination: d });
+        }
+      }
+
+      const routeList = Array.from(uniqueRoutes.values()).slice(0, 15);
+      await Promise.all(
+        routeList.map(async ({ origin, destination }) => {
+          try {
+            const history = await fetchRoutePriceHistoryFromEconomilha({
+              origin,
+              destination,
+              cabinClass: "ECONOMY",
+              pricingConfig: db.pricingConfig,
+              allowLiveApi: true,
+              lookbackDays: 14,
+            });
+            if (history.source !== "ECONOMILHA_LIVE") return;
+            for (const entry of history.cheapestByDate || []) {
+              if (entry.estimatedBrl > 0) {
+                observations.push({
+                  originIata: origin,
+                  destinationIata: destination,
+                  targetDepartureDate: entry.departureDate,
+                  lowestPrice: entry.estimatedBrl,
+                  source: "RADAR_HISTORY",
+                });
+              }
+            }
+            if (history.lowestBrl > 0) {
+              observations.push({
+                originIata: origin,
+                destinationIata: destination,
+                targetDepartureDate: "",
+                lowestPrice: history.lowestBrl,
+                source: "RADAR_HISTORY",
+              });
+            }
+          } catch {
+            // segue silenciosamente para as demais rotas
+          }
+        })
+      );
     }
   } else {
     for (const item of crawlerResults) {
@@ -93,8 +151,12 @@ async function runAlertSweep(
     customerName: string;
     customerWhatsapp: string;
     customerEmail: string;
+    showOrEventName?: string;
     originIata: string;
     destinationIata: string;
+    targetDepartureDate?: string;
+    targetReturnDate?: string;
+    targetMonthOrDate?: string;
     previousLowestPrice: number | null;
     newLowestPrice: number;
   }> = [];
@@ -162,8 +224,12 @@ async function runAlertSweep(
         customerName: alert.customer_name,
         customerWhatsapp: alert.customer_whatsapp,
         customerEmail: alert.customer_email || "",
+        showOrEventName: alert.show_or_event_name || "",
         originIata: aOrigin,
         destinationIata: aDest,
+        targetDepartureDate: aDate,
+        targetReturnDate: String(alert.target_return_date || "").trim(),
+        targetMonthOrDate: String(alert.target_month_or_date || "").trim(),
         previousLowestPrice: prevLowest,
         newLowestPrice: bestObserved.lowestPrice,
       });
@@ -191,8 +257,11 @@ async function runAlertSweep(
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
-    if (url.searchParams.get("run") === "cache_sweep") {
-      const result = await runAlertSweep("CACHE_SWEEP");
+    const runParam = url.searchParams.get("run");
+    if (runParam === "hybrid_sweep" || runParam === "cache_sweep") {
+      const result = await runAlertSweep(
+        runParam === "hybrid_sweep" ? "HYBRID_SWEEP" : "CACHE_SWEEP"
+      );
       return NextResponse.json(result);
     }
 
@@ -246,6 +315,7 @@ export async function GET(request: Request) {
     );
     return NextResponse.json({
       today: todayIso,
+      whatsappCloudConfigured: isMetaWhatsAppCloudConfigured(),
       activeAlertsCount: activeRows.length,
       uniqueTargetsCount: targets.length,
       targets,
@@ -267,7 +337,41 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
-    const mode = body.mode === "CRAWLER_REPORT" ? "CRAWLER_REPORT" : "CACHE_SWEEP";
+
+    // Disparo de teste oficial via Meta WhatsApp Cloud API (Restrito a ADMIN)
+    if (body.action === "SEND_TEST_WHATSAPP") {
+      const { errorResponse } = requireAdmin(request);
+      if (errorResponse) return errorResponse;
+
+      const targetPhone = String(body.phone || "").trim();
+      if (!targetPhone) {
+        return NextResponse.json(
+          { error: "Informe o número de WhatsApp para o disparo de teste." },
+          { status: 400 }
+        );
+      }
+
+      const testRes = await sendMetaWhatsAppTemplate({
+        toPhone: targetPhone,
+        templateName: body.templateName ? String(body.templateName).trim() : undefined,
+        bodyParameters: [
+          String(body.customerName || "Donaldson").trim(),
+          String(body.route || "GRU → GIG").trim(),
+          String(body.dates || "18/09/2026 a 21/09/2026").trim(),
+          String(body.price || "R$ 1.190").trim(),
+          String(body.eventName || "Teste Sing Turismo").trim(),
+        ],
+      });
+
+      return NextResponse.json(testRes, { status: testRes.ok ? 200 : 400 });
+    }
+
+    const mode: "CACHE_SWEEP" | "HYBRID_SWEEP" | "CRAWLER_REPORT" =
+      body.mode === "CRAWLER_REPORT"
+        ? "CRAWLER_REPORT"
+        : body.mode === "CACHE_SWEEP"
+        ? "CACHE_SWEEP"
+        : "HYBRID_SWEEP";
     const results = Array.isArray(body.results) ? body.results : [];
     const summary = await runAlertSweep(mode, results);
     return NextResponse.json(summary);

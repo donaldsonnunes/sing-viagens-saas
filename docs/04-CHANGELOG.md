@@ -4,6 +4,18 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [4.6.0] — 2026-12-08
+### Adicionado (Integração Nativa WhatsApp Business Cloud API Oficial da Meta + Monitoramento Diário Híbrido)
+- **Cliente Oficial Meta Cloud API (`src/lib/whatsappCloudApi.ts`, `src/app/api/webhooks/whatsapp-meta/route.ts`)**:
+  - Envio direto pela Graph API oficial da Meta (`v21.0`) utilizando modelos aprovados (*Utility templates*, padrão `alerta_tarifa_sing`), normalização automática E.164 BR e endpoint oficial de verificação de webhook (`GET/POST /api/webhooks/whatsapp-meta`).
+- **Disparo 100% Automático de Alertas de Tarifas (`src/lib/alertNotifier.ts`, `src/app/api/alerts/monitor/route.ts`, `vercel.json`)**:
+  - Prioridade 1 para **Meta WhatsApp Cloud API Oficial** (com fallback para `WHATSAPP_WEBHOOK_URL`).
+  - Cron diário atualizado para `HYBRID_SWEEP` (`/api/alerts/monitor?run=hybrid_sweep`): cruza alertas ativos com o cache do portal **e** consulta automaticamente o Histórico de Tarifas do Radar EconoMilha (custo zero de créditos de busca ao vivo), disparando o alerta no WhatsApp automaticamente em caso de queda de preço.
+  - Ação `SEND_TEST_WHATSAPP` (restrita a `ADMIN`) em `POST /api/alerts/monitor` para testar o disparo oficial na Meta.
+  - Documentação de variáveis em `docs/05-GUIA-DE-DEPLOY-PRODUCAO.md` e cobertura ampliada para **31 testes unitários** em `tests/core.test.ts`.
+
+---
+
 ## [4.5.5] — 2026-12-08
 ### Ajustado (Copy de Atendimento WhatsApp — Remoção de "Suporte Humano")
 - Atualizados todos os rótulos e textos de atendimento no botão flutuante (`WhatsAppFloatingButton.tsx`), Homepage (`page.tsx`), Sobre (`sobre/page.tsx`), cartão PNG de bilhete (`TicketShareImageModal.tsx`) e serviços (`siteContent.ts`) de *"Suporte Humano"* para **"Atendimento Sing / Atendimento via WhatsApp"**, refletindo corretamente o fluxo híbrido (automação + equipe).
