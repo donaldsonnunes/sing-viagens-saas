@@ -191,6 +191,7 @@ export function Navbar() {
     ...(canOpenAdminPanel ? [{ href: "/admin", label: "Painel Admin" }] : []),
     ...(canOpenCrm ? [{ href: "/admin/crm", label: "CRM Demandas" }] : []),
     { href: "/admin/cotacoes", label: "Cotações Atendente" },
+    { href: "/admin/logistica", label: "Logística" },
     ...(canOpenAdminPanel ? [{ href: "/radar", label: "Radar Preços" }] : []),
   ];
 

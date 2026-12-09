@@ -7,7 +7,7 @@ import { LogisticsIntelligenceWorkspace } from "@/components/LogisticsIntelligen
 import { resolveEffectiveAdminAccess } from "@/lib/adminRbac";
 
 export default function AdminLogisticaPage() {
-  const [adminUser, setAdminUser] = useState<any>(null);
+  const [allowed, setAllowed] = useState(false);
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [assistedQuoteId, setAssistedQuoteId] = useState<string | null>(null);
 
@@ -15,32 +15,47 @@ export default function AdminLogisticaPage() {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       setAssistedQuoteId(params.get("assistedQuoteId"));
+
+      // Leitura otimista do estado local igual ao /admin e Navbar
+      const saved = localStorage.getItem("sing_user");
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          const access = resolveEffectiveAdminAccess(parsed);
+          if (
+            access.isAdminStaff &&
+            (access.adminModules.includes("crm") ||
+              access.adminModules.includes("operacao") ||
+              access.adminModules.includes("gerenciamento"))
+          ) {
+            setAllowed(true);
+          }
+        } catch {
+          // ignora erro de parse
+        }
+      }
     }
-    fetch("/api/auth/session")
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.user && data.user.role === "ADMIN") {
-          setAdminUser(data.user);
+
+    // Validação real no servidor via cookie HttpOnly (RBAC crm/operacao/gerenciamento)
+    fetch("/api/logistics/plans", { cache: "no-store" })
+      .then((res) => {
+        if (res.status === 401 || res.status === 403) {
+          setAllowed(false);
+        } else if (res.ok) {
+          setAllowed(true);
         }
       })
       .catch(() => {})
       .finally(() => setLoadingAuth(false));
   }, []);
 
-  if (loadingAuth) {
+  if (loadingAuth && !allowed) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center text-xs font-bold text-slate-500">
         Verificando credenciais do módulo de Inteligência Logística...
       </div>
     );
   }
-
-  const access = resolveEffectiveAdminAccess(adminUser);
-  const allowed =
-    Boolean(adminUser) &&
-    (access.adminModules.includes("crm") ||
-      access.adminModules.includes("operacao") ||
-      access.adminModules.includes("gerenciamento"));
 
   if (!allowed) {
     return (
