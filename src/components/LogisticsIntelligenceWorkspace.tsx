@@ -3,6 +3,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Building2,
   Bus,
   Car,
   Check,
@@ -16,7 +19,6 @@ import {
   MapPin,
   MessageCircle,
   Music,
-  Package,
   Plane,
   Plus,
   RefreshCw,
@@ -27,6 +29,7 @@ import {
   Trash2,
   Truck,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import {
@@ -66,6 +69,8 @@ interface WorkspaceProps {
   initialAssistedQuoteId?: string | null;
 }
 
+type WizardStep = 1 | 2 | 3 | 4 | 5;
+
 const PRICING_MODEL_LABELS: Record<GroundPricingModel, string> = {
   FIXED_PACKAGE: "Pacote Fechado",
   PER_LEG: "Por Trecho (Ida / Volta)",
@@ -92,9 +97,14 @@ function defaultDatePlus(days: number): string {
 }
 
 export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: WorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<"SIMULATOR" | "PROVIDERS" | "QUOTES">(
-    "SIMULATOR"
+  // Assistente Guiado (1..5) + Gaveta/Modal de Gestão de Fornecedores e Veículos
+  const [step, setStep] = useState<WizardStep>(1);
+  const [showProvidersModal, setShowProvidersModal] = useState(false);
+  const [providersModalTab, setProvidersModalTab] = useState<"PROVIDERS" | "VEHICLES">(
+    "PROVIDERS"
   );
+  const [showInlineNewProvider, setShowInlineNewProvider] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string>("");
@@ -145,7 +155,6 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
   const [importingIata, setImportingIata] = useState<string | null>(null);
 
   // Adição rápida de voo manual (ex.: tarifa negociada de grupo)
-  const [manualAirOpen, setManualAirOpen] = useState(false);
   const [manualAirAirline, setManualAirAirline] = useState("LATAM");
   const [manualAirCode, setManualAirCode] = useState("LA3418");
   const [manualAirOrigin, setManualAirOrigin] = useState("GRU");
@@ -162,7 +171,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
   const [proposalWhatsApp, setProposalWhatsApp] = useState<string>("");
   const [copiedProposal, setCopiedProposal] = useState(false);
 
-  // Tab 2: Formulário de Fornecedor Terrestre e Veículo
+  // Cadastro de Fornecedor Terrestre e Veículo
   const [provName, setProvName] = useState("");
   const [provModalities, setProvModalities] = useState<GroundModality[]>([
     "VAN_TRANSFER",
@@ -185,11 +194,11 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
   const [vehFuelKmL, setVehFuelKmL] = useState(9.0);
   const [vehNotes, setVehNotes] = useState("");
 
-  // Tab 3: Formulário de Cotação Terrestre
+  // Formulário de Cotação Terrestre (Etapa 4)
   const [editingQuoteId, setEditingQuoteId] = useState<string | null>(null);
   const [qProviderId, setQProviderId] = useState("");
   const [qProviderName, setQProviderName] = useState("");
-  const [qVehicleTypeId, setQVehicleTypeId] = useState("");
+  const [qVehicleTypeId, setQVehicleTypeId] = useState("veh-van-15");
   const [qVehicleName, setQVehicleName] = useState("Van Executiva 15 Lugares");
   const [qModality, setQModality] = useState<GroundModality>("VAN_TRANSFER");
   const [qOriginLabel, setQOriginLabel] = useState("");
@@ -206,7 +215,6 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
   const [qTollCost, setQTollCost] = useState(0);
   const [qParkingCost, setQParkingCost] = useState(0);
   const [qTaxesCost, setQTaxesCost] = useState(0);
-  const [qDeposit, setQDeposit] = useState(0);
   const [qIncludesFuel, setQIncludesFuel] = useState(true);
   const [qIncludesTolls, setQIncludesTolls] = useState(true);
   const [qIncludesParking, setQIncludesParking] = useState(false);
@@ -318,8 +326,11 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
       0
     );
     return {
-      totalWeightKg: Math.round((checkedBagsCount * 20 + specialBagsCount * 25 + instWeight) * 10) / 10,
-      totalVolumeM3: Math.round((checkedBagsCount * 0.11 + specialBagsCount * 0.25 + instVol) * 100) / 100,
+      totalWeightKg:
+        Math.round((checkedBagsCount * 20 + specialBagsCount * 25 + instWeight) * 10) / 10,
+      totalVolumeM3:
+        Math.round((checkedBagsCount * 0.11 + specialBagsCount * 0.25 + instVol) * 100) /
+        100,
       instrumentsCount: instruments.reduce((s, i) => s + Math.max(1, i.quantity), 0),
     };
   }, [checkedBagsCount, specialBagsCount, instruments]);
@@ -353,13 +364,13 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
     setOptimization(null);
     setGeoData(null);
     setProposalWhatsApp("");
-    setFeedback("Formulário pronto para criar um novo plano logístico.");
+    setStep(1);
+    setFeedback("Novo plano iniciado! Preencha a Etapa 1 e avance passo a passo.");
   };
 
   const handleSavePlan = async (overrideAir?: AirFlightOptionSnapshot[]) => {
     setSaving(true);
     setErrorMsg("");
-    setFeedback("");
     try {
       const payload = {
         action: "UPSERT_PLAN",
@@ -407,11 +418,6 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
       populatePlanForm(data.plan);
       setOptimization(data.optimization || null);
       setPlans((prev) => [data.plan, ...prev.filter((p) => p.id !== data.plan.id)]);
-      setFeedback(
-        `Plano ${data.plan.id} salvo e cenários A–G recalculados (${
-          data.optimization?.allScenarios?.length || 0
-        } cenários avaliados).`
-      );
       return data.plan as LogisticsPlanItem;
     } catch {
       setErrorMsg("Erro de rede ao salvar plano logístico.");
@@ -421,7 +427,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
     }
   };
 
-  const handleAnalyzeGeo = async () => {
+  const handleAnalyzeGeo = async (silent = false) => {
     setGeoLoading(true);
     setErrorMsg("");
     try {
@@ -436,10 +442,10 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.error || "Não foi possível geocodificar o destino.");
-        return;
+        setErrorMsg(data.error || "Não foi possível localizar o destino.");
+        return false;
       }
-      setGeoData({
+      const nextGeo: GeoAnalysisState = {
         originPoint: data.originPoint,
         eventPoint: data.eventPoint,
         radiusKm: data.radiusKm,
@@ -447,15 +453,41 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
         destinationAirports: data.destinationAirports || [],
         airportRoutes: data.airportRoutes || [],
         directRoadRoute: data.directRoadRoute || null,
-      });
-      setFeedback(
-        `Geografia analisada: ${data.destinationAirports?.length || 0} aeroporto(s) encontrado(s) num raio de ${data.radiusKm} km de ${data.eventPoint?.label}.`
-      );
+      };
+      setGeoData(nextGeo);
+      if (nextGeo.originAirports[0]?.iata) {
+        setManualAirOrigin(nextGeo.originAirports[0].iata);
+      }
+      if (nextGeo.destinationAirports[0]?.iata) {
+        setManualAirDest(nextGeo.destinationAirports[0].iata);
+      }
+      if (!silent) {
+        setFeedback(
+          `Mapa atualizado: ${nextGeo.destinationAirports.length} aeroporto(s) encontrado(s) num raio de ${nextGeo.radiusKm} km de ${nextGeo.eventPoint?.label}.`
+        );
+      }
+      return true;
     } catch {
       setErrorMsg("Erro ao consultar o serviço geográfico.");
+      return false;
     } finally {
       setGeoLoading(false);
     }
+  };
+
+  // Avançar Etapa 1 -> Etapa 2 (salva plano + já calcula mapa e aeroportos automaticamente!)
+  const handleAdvanceFromStep1 = async () => {
+    if (!originCity.trim() || !eventCity.trim()) {
+      setErrorMsg("Informe a cidade de origem e a cidade do evento para avançar.");
+      return;
+    }
+    const saved = await handleSavePlan();
+    if (!saved) return;
+    setStep(2);
+    await handleAnalyzeGeo(true);
+    setFeedback(
+      "Etapa 1 salva! Veja abaixo os aeroportos mais próximos e distâncias rodoviárias."
+    );
   };
 
   const handleImportAirFromGateway = async (
@@ -491,8 +523,9 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
       }
       populatePlanForm(data.plan);
       setOptimization(data.optimization || null);
+      setStep(3);
       setFeedback(
-        `${data.importedCount || 0} opção(ões) aérea(s) ${originIata}→${destIata} importadas do Motor Aéreo Sing e cenários recalculados!`
+        `${data.importedCount || 0} voo(s) ${originIata}→${destIata} importado(s)! Você pode importar outros aeroportos ou avançar para a Etapa 4 (Terrestre).`
       );
     } catch {
       setErrorMsg("Erro ao buscar voos no motor aéreo.");
@@ -524,8 +557,12 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
     };
     const nextAir = [...airOptionsSnapshot, newOpt];
     setAirOptionsSnapshot(nextAir);
-    setManualAirOpen(false);
-    await handleSavePlan(nextAir);
+    const saved = await handleSavePlan(nextAir);
+    if (saved) {
+      setFeedback(
+        `Voo ${newOpt.airline} ${newOpt.flightCode} (${newOpt.originIata}→${newOpt.destinationIata}) adicionado ao plano!`
+      );
+    }
   };
 
   const handleRemoveAirOption = async (airId: string) => {
@@ -557,7 +594,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
       }
       setProposalWhatsApp(data.proposalWhatsApp || "");
       setFeedback(
-        `Cenário ${scenario.scenarioCode} selecionado! Proposta multimodal pronta para envio ao cliente.`
+        `Cenário ${scenario.scenarioCode} selecionado! Proposta pronta para enviar no WhatsApp logo abaixo.`
       );
     } catch {
       setErrorMsg("Erro ao selecionar cenário.");
@@ -607,12 +644,19 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
         setErrorMsg(data.error || "Erro ao salvar fornecedor.");
         return;
       }
-      setProviders((prev) => [data.provider, ...prev.filter((p) => p.id !== data.provider.id)]);
+      const created: GroundProviderItem = data.provider;
+      setProviders((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+      // Já seleciona o fornecedor recém-criado na cotação da Etapa 4!
+      setQProviderId(created.id);
+      setQProviderName(created.name);
       setProvName("");
       setProvContact("");
       setProvWhatsapp("");
       setProvEmail("");
-      setFeedback(`Fornecedor terrestre "${data.provider.name}" cadastrado com sucesso!`);
+      setShowInlineNewProvider(false);
+      setFeedback(
+        `Fornecedor "${created.name}" cadastrado e já selecionado para sua cotação!`
+      );
     } finally {
       setSaving(false);
     }
@@ -646,7 +690,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
       setVehicles((prev) => [...prev.filter((v) => v.id !== data.vehicle.id), data.vehicle]);
       setVehName("");
       setVehNotes("");
-      setFeedback(`Tipo de veículo "${data.vehicle.name}" salvo no catálogo!`);
+      setFeedback(`Veículo "${data.vehicle.name}" adicionado ao catálogo!`);
     } finally {
       setSaving(false);
     }
@@ -688,7 +732,6 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
           tollCostBrl: qTollCost,
           parkingCostBrl: qParkingCost,
           taxesFeesBrl: qTaxesCost,
-          depositAmountBrl: qDeposit,
           includesFuel: qIncludesFuel,
           includesTolls: qIncludesTolls,
           includesParking: qIncludesParking,
@@ -711,20 +754,20 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
       setEditingQuoteId(null);
       await loadPlanDetails(planIdToUse);
       setFeedback(
-        `Cotação terrestre ${data.quote.id} (rev. ${data.quote.revisionNumber}) salva! Cenários recalculados automaticamente.`
+        `Cotação de "${data.quote.providerName}" salva! Adicione outra opção para comparar ou avance para a Etapa 5 (Comparar Cenários).`
       );
-      setActiveTab("SIMULATOR");
     } finally {
       setSaving(false);
     }
   };
 
-  const prefillQuoteFromMap = (params: {
+  const prefillQuoteFromRoute = (params: {
     originLabel: string;
     destinationLabel: string;
     originIata?: string;
     distanceKm: number;
     durationMinutes: number;
+    goToStep4?: boolean;
   }) => {
     setEditingQuoteId(null);
     setQOriginLabel(params.originLabel);
@@ -732,11 +775,57 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
     setQOriginIata(params.originIata || "");
     setQDistanceKm(params.distanceKm);
     setQDurationMin(params.durationMinutes);
-    setActiveTab("QUOTES");
+    if (params.goToStep4) setStep(4);
     setFeedback(
-      `Trecho "${params.originLabel} → ${params.destinationLabel}" (${params.distanceKm} km) pré-preenchido para cotação terrestre!`
+      `Trecho "${params.originLabel} → ${params.destinationLabel}" (${params.distanceKm} km) preenchido!`
     );
   };
+
+  // Metadados das 5 etapas do Assistente
+  const wizardSteps: Array<{
+    num: WizardStep;
+    title: string;
+    subtitle: string;
+    done: boolean;
+  }> = [
+    {
+      num: 1,
+      title: "Evento & Banda",
+      subtitle: `${passengersCount} pax • ${eventCity.split(",")[0] || "Destino"}`,
+      done: Boolean(activePlanId),
+    },
+    {
+      num: 2,
+      title: "Mapa & Aeroportos",
+      subtitle: geoData
+        ? `${geoData.destinationAirports.length} aero(s) no raio`
+        : `Raio ${airportSearchRadiusKm} km`,
+      done: Boolean(geoData),
+    },
+    {
+      num: 3,
+      title: "Voos (Aéreo)",
+      subtitle:
+        airOptionsSnapshot.length > 0
+          ? `${airOptionsSnapshot.length} voo(s) no plano`
+          : "Opcional (ou só terra)",
+      done: airOptionsSnapshot.length > 0,
+    },
+    {
+      num: 4,
+      title: "Terrestre & Fornecedores",
+      subtitle: `${quotes.length} cotação(ões)`,
+      done: quotes.length > 0,
+    },
+    {
+      num: 5,
+      title: "Comparar & Proposta",
+      subtitle: optimization?.recommendedConfirmed
+        ? formatBRL(optimization.recommendedConfirmed.totalCostBrl)
+        : `${optimization?.allScenarios.length || 0} cenário(s)`,
+      done: Boolean(optimization?.recommendedConfirmed),
+    },
+  ];
 
   const renderScenarioCard = (sc: EvaluatedLogisticsScenario) => {
     const meta = PRICE_CLASSIFICATION_META[sc.classification];
@@ -748,7 +837,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
         key={sc.id}
         className={`rounded-2xl border p-4 transition ${
           sc.isRecommended
-            ? "bg-emerald-50/60 border-emerald-400 ring-2 ring-emerald-200/70 shadow-sm"
+            ? "bg-emerald-50/70 border-emerald-400 ring-2 ring-emerald-200/70 shadow-sm"
             : !sc.isFeasible
             ? "bg-rose-50/40 border-rose-200"
             : "bg-white border-slate-200 hover:border-slate-300"
@@ -785,7 +874,10 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
             <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 pt-1">
               <span className="inline-flex items-center gap-1 font-medium">
                 <Clock className="w-3.5 h-3.5 text-indigo-500" />
-                Tempo total: <strong className="text-slate-800">{formatDuration(sc.totalDurationMinutes)}</strong>
+                Tempo total:{" "}
+                <strong className="text-slate-800">
+                  {formatDuration(sc.totalDurationMinutes)}
+                </strong>
               </span>
               <span className="inline-flex items-center gap-1 font-medium">
                 <Truck className="w-3.5 h-3.5 text-slate-500" />
@@ -828,7 +920,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
                 ) : (
                   <>
                     <ChevronDown className="w-3.5 h-3.5" />
-                    <span>Composição</span>
+                    <span>Detalhes</span>
                   </>
                 )}
               </button>
@@ -838,12 +930,12 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
                   onClick={() => {
                     setQOriginLabel(sc.legs[0]?.originLabel || originCity);
                     setQDestinationLabel(sc.legs[0]?.destinationLabel || eventCity);
-                    setActiveTab("QUOTES");
+                    setStep(4);
                   }}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Cotar Terrestre</span>
+                  <span>Cotar na Etapa 4</span>
                 </button>
               ) : (
                 sc.isFeasible && (
@@ -866,7 +958,6 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
           </div>
         </div>
 
-        {/* Motivos de Inviabilidade */}
         {sc.infeasibilityReasons.length > 0 && (
           <div className="mt-3 rounded-xl bg-rose-100/70 border border-rose-200 p-3 space-y-1">
             {sc.infeasibilityReasons.map((reason, idx) => (
@@ -881,7 +972,6 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
           </div>
         )}
 
-        {/* Alertas Operacionais (ex.: Instrumentos em cia aérea, tarifa não confirmada) */}
         {sc.warnings.length > 0 && (
           <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-1">
             {sc.warnings.map((w, idx) => (
@@ -896,13 +986,11 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
           </div>
         )}
 
-        {/* Detalhamento Expandido: Pernas + Itens de Custo */}
         {isExpanded && (
           <div className="mt-4 pt-4 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Pernas da Viagem */}
             <div className="space-y-2">
               <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                Trechos da Logística ({sc.legs.length})
+                Trechos da Viagem ({sc.legs.length})
               </div>
               {sc.legs.map((leg) => (
                 <div
@@ -935,15 +1023,14 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
               ))}
             </div>
 
-            {/* Itens de Custo Auditáveis */}
             <div className="space-y-2">
               <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                Composição Detalhada de Custos (Sem Dupla Contagem)
+                Composição Detalhada de Custos
               </div>
               <div className="rounded-xl bg-slate-50 border border-slate-200 divide-y divide-slate-200 text-xs">
                 {sc.costItems.length === 0 ? (
                   <div className="p-3 text-slate-500">
-                    Sem itens de custo fechados — registre cotações terrestres na aba 3.
+                    Registre cotações terrestres na Etapa 4 para compor este cenário.
                   </div>
                 ) : (
                   sc.costItems.map((item, idx) => (
@@ -951,7 +1038,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
                       <div>
                         <div className="font-bold text-slate-800">{item.label}</div>
                         <div className="text-[10px] text-slate-500">
-                          Fonte: {item.source} • Regra: {item.inclusionRule}
+                          {item.source} • {item.inclusionRule}
                         </div>
                       </div>
                       <div className="text-right shrink-0">
@@ -974,7 +1061,117 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Barra Superior Compacta: Planos Salvos + Botão Fixo de Fornecedores & Frota */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={activePlanId || ""}
+            onChange={(e) => {
+              if (e.target.value) loadPlanDetails(e.target.value);
+            }}
+            className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 max-w-xs"
+          >
+            <option value="">
+              {plans.length === 0
+                ? "Novo Plano (ainda não salvo)"
+                : "Carregar Plano Salvo..."}
+            </option>
+            {plans.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title} ({p.passengersCount} pax)
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={handleResetNewPlan}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Novo Plano</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={loadInitialData}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+            title="Atualizar dados"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          </button>
+        </div>
+
+        {/* Botão SEMPRE VISÍVEL para gerenciar Fornecedores e Veículos */}
+        <button
+          type="button"
+          onClick={() => {
+            setProvidersModalTab("PROVIDERS");
+            setShowProvidersModal(true);
+          }}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 text-indigo-900 text-xs font-extrabold transition"
+        >
+          <Building2 className="w-4 h-4 text-indigo-600" />
+          <span>
+            Cadastrar / Gerenciar Fornecedores ({providers.length}) &amp; Veículos (
+            {vehicles.length})
+          </span>
+        </button>
+      </div>
+
+      {/* Stepper Guiado em 5 Etapas */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-3 shadow-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          {wizardSteps.map((s) => {
+            const isCurrent = step === s.num;
+            return (
+              <button
+                key={s.num}
+                type="button"
+                onClick={() => setStep(s.num)}
+                className={`text-left rounded-xl p-3 border transition flex items-start gap-2.5 ${
+                  isCurrent
+                    ? "bg-[#0B0F19] text-white border-[#0B0F19] shadow-sm"
+                    : s.done
+                    ? "bg-emerald-50/70 text-slate-900 border-emerald-200 hover:border-emerald-400"
+                    : "bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300"
+                }`}
+              >
+                <div
+                  className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-black shrink-0 mt-0.5 ${
+                    isCurrent
+                      ? "bg-indigo-500 text-white"
+                      : s.done
+                      ? "bg-emerald-600 text-white"
+                      : "bg-slate-200 text-slate-600"
+                  }`}
+                >
+                  {s.done && !isCurrent ? <Check className="w-3.5 h-3.5" /> : s.num}
+                </div>
+                <div className="min-w-0">
+                  <div
+                    className={`text-xs font-extrabold truncate ${
+                      isCurrent ? "text-white" : "text-slate-900"
+                    }`}
+                  >
+                    {s.title}
+                  </div>
+                  <div
+                    className={`text-[10px] truncate mt-0.5 ${
+                      isCurrent ? "text-slate-300" : "text-slate-500"
+                    }`}
+                  >
+                    {s.subtitle}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Feedback & Erros */}
       {feedback && (
         <div className="rounded-xl bg-emerald-50 border border-emerald-300 px-4 py-3 text-xs font-bold text-emerald-900 flex items-center justify-between gap-3">
@@ -1007,679 +1204,436 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
         </div>
       )}
 
-      {/* Barra Superior: Seleção de Plano + Abas do Módulo */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={activePlanId || ""}
-            onChange={(e) => {
-              if (e.target.value) loadPlanDetails(e.target.value);
-            }}
-            className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 max-w-xs"
-          >
-            <option value="">
-              {plans.length === 0
-                ? "Nenhum plano salvo ainda"
-                : "Selecionar Plano Logístico Salvo..."}
-            </option>
-            {plans.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title} ({p.passengersCount} pax) • {p.status}
-              </option>
-            ))}
-          </select>
+      {/* ===================================================================== */}
+      {/* ETAPA 1: DADOS DO EVENTO, BANDA & INSTRUMENTOS                        */}
+      {/* ===================================================================== */}
+      {step === 1 && (
+        <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-xs space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <span className="text-[10px] font-mono font-extrabold uppercase tracking-wider text-indigo-600">
+                Passo 1 de 5
+              </span>
+              <h2 className="text-lg font-extrabold text-slate-950">
+                Quem vai viajar, para qual evento e com quais equipamentos?
+              </h2>
+              <p className="text-xs text-slate-500">
+                Preencha os dados básicos da banda/grupo. Ao avançar, salvamos o plano e já localizamos automaticamente os aeroportos próximos.
+              </p>
+            </div>
+            {assistedQuoteId && (
+              <span className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-mono text-[11px] font-bold">
+                Cotação vinculada: {assistedQuoteId}
+              </span>
+            )}
+          </div>
 
-          <button
-            type="button"
-            onClick={handleResetNewPlan}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Novo Plano</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={loadInitialData}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Atualizar</span>
-          </button>
-        </div>
-
-        {/* Navegação das 3 Abas */}
-        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setActiveTab("SIMULATOR")}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold transition ${
-              activeTab === "SIMULATOR"
-                ? "bg-[#0B0F19] text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Route className="w-3.5 h-3.5" />
-            <span>1. Simulador &amp; Cenários A–G</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("PROVIDERS")}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold transition ${
-              activeTab === "PROVIDERS"
-                ? "bg-[#0B0F19] text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Truck className="w-3.5 h-3.5" />
-            <span>2. Fornecedores &amp; Veículos ({providers.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("QUOTES")}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold transition ${
-              activeTab === "QUOTES"
-                ? "bg-[#0B0F19] text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <FileCheck2 className="w-3.5 h-3.5" />
-            <span>3. Cotações Terrestres ({quotes.length})</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ======================== ABA 1: SIMULADOR & CENÁRIOS A-G ======================== */}
-      {activeTab === "SIMULATOR" && (
-        <div className="space-y-6">
-          {/* KPIs Rápidos da Demanda Atual */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="rounded-2xl bg-white border border-slate-200 p-4">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Grupo &amp; Carga Total
-              </div>
-              <div className="text-lg font-extrabold text-slate-900 mt-1 flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-indigo-600" />
-                <span>{passengersCount} pax</span>
-              </div>
-              <div className="text-[11px] text-slate-500 font-mono">
-                {checkedBagsCount + specialBagsCount} malas • {cargoTotals.instrumentsCount} instr. ({cargoTotals.totalVolumeM3} m³ / {cargoTotals.totalWeightKg} kg)
-              </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Nome do Show / Evento
+              </label>
+              <input
+                value={eventName}
+                onChange={(e) => setEventName(e.target.value)}
+                placeholder="Ex.: Festa do Peão de Barretos"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Banda / Produtor Responsável
+              </label>
+              <input
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="Ex.: Banda Horizonte / João"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                WhatsApp do Produtor
+              </label>
+              <input
+                value={customerWhatsapp}
+                onChange={(e) => setCustomerWhatsapp(e.target.value)}
+                placeholder="(11) 99999-9999"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5"
+              />
             </div>
 
-            <div className="rounded-2xl bg-white border border-slate-200 p-4">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Melhor Cenário Confirmado
-              </div>
-              <div className="text-lg font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
-                {optimization?.recommendedConfirmed
-                  ? formatBRL(optimization.recommendedConfirmed.totalCostBrl)
-                  : "Sem confirmado"}
-              </div>
-              <div className="text-[11px] text-slate-500">
-                {optimization?.recommendedConfirmed
-                  ? `Cenário ${optimization.recommendedConfirmed.scenarioCode} (${formatBRL(
-                      optimization.recommendedConfirmed.costPerPassengerBrl
-                    )}/pax)`
-                  : "Registre cotações confirmadas para recomendar"}
-              </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Cidade de Origem (Saída) *
+              </label>
+              <input
+                value={originCity}
+                onChange={(e) => setOriginCity(e.target.value)}
+                placeholder="Ex.: São Paulo, SP"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5"
+              />
             </div>
-
-            <div className="rounded-2xl bg-white border border-slate-200 p-4">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Voos + Cotações Terrestres
-              </div>
-              <div className="text-lg font-extrabold text-slate-900 mt-1">
-                {airOptionsSnapshot.length} aéreo(s) • {quotes.length} terrestre(s)
-              </div>
-              <div className="text-[11px] text-slate-500">
-                Margem Sing Terrestre: <strong>{groundMarginPercent}%</strong>
-              </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Cidade / UF do Evento *
+              </label>
+              <input
+                value={eventCity}
+                onChange={(e) => setEventCity(e.target.value)}
+                placeholder="Ex.: Barretos, SP ou Gramado, RS"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5"
+              />
             </div>
-
-            <div className="rounded-2xl bg-white border border-slate-200 p-4">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Cenários Avaliados (A–G)
-              </div>
-              <div className="text-lg font-extrabold text-slate-900 mt-1">
-                {optimization?.allScenarios.length || 0} cenários
-              </div>
-              <div className="text-[11px] text-slate-500">
-                {optimization?.confirmedScenarios.length || 0} conf. •{" "}
-                {optimization?.quotedScenarios.length || 0} cot. •{" "}
-                {optimization?.pendingScenarios.length || 0} pend.
-              </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Local / Arena do Evento (Opcional)
+              </label>
+              <input
+                value={eventAddress}
+                onChange={(e) => setEventAddress(e.target.value)}
+                placeholder="Ex.: Parque do Peão"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5"
+              />
             </div>
           </div>
 
-          {/* Formulário Principal do Plano Logístico */}
-          <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-              <div>
-                <h2 className="text-base font-extrabold text-slate-950">
-                  Configuração da Viagem, Evento, Passageiros &amp; Instrumentos
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Informe origem, cidade/endereço do evento, prazo máximo de chegada, raio de aeroportos alternativos e carga separada de passageiros.
-                </p>
-              </div>
-              {assistedQuoteId && (
-                <span className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-mono text-[11px] font-bold">
-                  Vinculado à Cotação Assistida: {assistedQuoteId}
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Viagem</label>
+              <select
+                value={tripType}
+                onChange={(e) => setTripType(e.target.value as "ROUND_TRIP" | "ONE_WAY")}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 bg-white"
+              >
+                <option value="ROUND_TRIP">Ida e Volta</option>
+                <option value="ONE_WAY">Somente Ida</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Data Ida</label>
+              <input
+                type="date"
+                value={departureDate}
+                onChange={(e) => setDepartureDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Data Volta</label>
+              <input
+                type="date"
+                disabled={tripType === "ONE_WAY"}
+                value={returnDate}
+                onChange={(e) => setReturnDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 disabled:bg-slate-100"
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="block font-bold text-slate-700 mb-1">
+                Horário Limite de Chegada no Evento (Opcional)
+              </label>
+              <input
+                type="datetime-local"
+                value={eventArrivalDeadline}
+                onChange={(e) => setEventArrivalDeadline(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs pt-2 border-t border-slate-100">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Total de Passageiros
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={passengersCount}
+                onChange={(e) =>
+                  setPassengersCount(Math.max(1, Number(e.target.value) || 1))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-extrabold text-sm"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Malas Despachadas
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={checkedBagsCount}
+                onChange={(e) =>
+                  setCheckedBagsCount(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Bagagens Especiais
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={specialBagsCount}
+                onChange={(e) =>
+                  setSpecialBagsCount(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Raio Aeroportos (km)
+              </label>
+              <input
+                type="number"
+                min={50}
+                max={400}
+                step={25}
+                value={airportSearchRadiusKm}
+                onChange={(e) =>
+                  setAirportSearchRadiusKm(
+                    Math.max(50, Math.min(400, Number(e.target.value) || 200))
+                  )
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Margem Sing Terrestre (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                value={groundMarginPercent}
+                onChange={(e) =>
+                  setGroundMarginPercent(
+                    Math.max(0, Math.min(50, Number(e.target.value) || 0))
+                  )
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-bold"
+              />
+            </div>
+          </div>
+
+          {/* Instrumentos Musicais */}
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Music className="w-4 h-4 text-purple-600" />
+                <span className="text-xs font-extrabold text-slate-900">
+                  Instrumentos &amp; Equipamentos ({cargoTotals.instrumentsCount} un. •{" "}
+                  {cargoTotals.totalVolumeM3} m³ • {cargoTotals.totalWeightKg} kg)
                 </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5 text-xs">
-              <div className="md:col-span-2">
-                <label className="block font-bold text-slate-700 mb-1">
-                  Nome do Show / Evento / Turnê
-                </label>
-                <input
-                  value={eventName}
-                  onChange={(e) => setEventName(e.target.value)}
-                  placeholder="Ex.: Festa do Peão de Barretos — Banda XYZ"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
               </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Cliente / Produtor Responsável
-                </label>
-                <input
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Nome da banda ou produtor"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  WhatsApp do Produtor
-                </label>
-                <input
-                  value={customerWhatsapp}
-                  onChange={(e) => setCustomerWhatsapp(e.target.value)}
-                  placeholder="(11) 99999-9999"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Cidade de Origem *
-                </label>
-                <input
-                  value={originCity}
-                  onChange={(e) => setOriginCity(e.target.value)}
-                  placeholder="Ex.: São Paulo, SP"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Endereço de Origem (Opcional)
-                </label>
-                <input
-                  value={originAddress}
-                  onChange={(e) => setOriginAddress(e.target.value)}
-                  placeholder="Bairro, estúdio ou ponto de encontro"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Cidade / UF do Evento *
-                </label>
-                <input
-                  value={eventCity}
-                  onChange={(e) => setEventCity(e.target.value)}
-                  placeholder="Ex.: Barretos, SP ou Gramado, RS"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Endereço do Evento / Arena (Opcional)
-                </label>
-                <input
-                  value={eventAddress}
-                  onChange={(e) => setEventAddress(e.target.value)}
-                  placeholder="Ex.: Parque do Peão"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Tipo</label>
-                <select
-                  value={tripType}
-                  onChange={(e) => setTripType(e.target.value as "ROUND_TRIP" | "ONE_WAY")}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-                >
-                  <option value="ROUND_TRIP">Ida e Volta</option>
-                  <option value="ONE_WAY">Somente Ida</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Data Ida</label>
-                <input
-                  type="date"
-                  value={departureDate}
-                  onChange={(e) => setDepartureDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Data Volta</label>
-                <input
-                  type="date"
-                  disabled={tripType === "ONE_WAY"}
-                  value={returnDate}
-                  onChange={(e) => setReturnDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs disabled:bg-slate-100"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Prazo Máximo Chegada no Evento
-                </label>
-                <input
-                  type="datetime-local"
-                  value={eventArrivalDeadline}
-                  onChange={(e) => setEventArrivalDeadline(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Passageiros (Banda + Equipe)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={500}
-                  value={passengersCount}
-                  onChange={(e) => setPassengersCount(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Malas Despachadas / Especiais
-                </label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <input
-                    type="number"
-                    min={0}
-                    value={checkedBagsCount}
-                    onChange={(e) => setCheckedBagsCount(Math.max(0, Number(e.target.value) || 0))}
-                    title="Malas despachadas"
-                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-mono"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    value={specialBagsCount}
-                    onChange={(e) => setSpecialBagsCount(Math.max(0, Number(e.target.value) || 0))}
-                    title="Bagagens especiais"
-                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-mono"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Raio Aeroportos ({airportSearchRadiusKm} km) / Buffer ({connectionBufferMinutes}m)
-                </label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <input
-                    type="number"
-                    min={50}
-                    max={400}
-                    step={25}
-                    value={airportSearchRadiusKm}
-                    onChange={(e) =>
-                      setAirportSearchRadiusKm(Math.max(50, Math.min(400, Number(e.target.value) || 200)))
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-mono"
-                  />
-                  <input
-                    type="number"
-                    min={30}
-                    max={240}
-                    step={15}
-                    value={connectionBufferMinutes}
-                    onChange={(e) =>
-                      setConnectionBufferMinutes(Math.max(30, Number(e.target.value) || 90))
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-mono"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Margem Sing Terrestre (%)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  step={1}
-                  value={groundMarginPercent}
-                  onChange={(e) =>
-                    setGroundMarginPercent(Math.max(0, Math.min(50, Number(e.target.value) || 0)))
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleAddInstrumentPreset({
+                      name: "Kit Bateria Completo (Hardcases)",
+                      quantity: 1,
+                      unitWeightKg: 65,
+                      unitVolumeM3: 1.4,
+                      fragile: true,
+                    })
                   }
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-bold"
-                />
-              </div>
-            </div>
-
-            {/* Seção de Instrumentos Musicais e Equipamentos */}
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Music className="w-4 h-4 text-purple-600" />
-                  <span className="text-xs font-extrabold text-slate-900">
-                    Instrumentos &amp; Equipamentos de Palco (Validação Separada de m³ e kg)
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAddInstrumentPreset({
-                        name: "Kit Bateria Completo (Hardcases)",
-                        quantity: 1,
-                        unitWeightKg: 65,
-                        unitVolumeM3: 1.4,
-                        fragile: true,
-                      })
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:border-purple-400 text-[11px] font-bold text-slate-700"
-                  >
-                    + Bateria (1.4 m³)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAddInstrumentPreset({
-                        name: "Case Teclado / Rack Mesa de Som",
-                        quantity: 2,
-                        unitWeightKg: 35,
-                        unitVolumeM3: 0.8,
-                        fragile: true,
-                      })
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:border-purple-400 text-[11px] font-bold text-slate-700"
-                  >
-                    + Cases / Racks (2x 0.8 m³)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAddInstrumentPreset({
-                        name: "Guitarras / Baixos + Amplificadores",
-                        quantity: 4,
-                        unitWeightKg: 24,
-                        unitVolumeM3: 0.45,
-                        fragile: true,
-                      })
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:border-purple-400 text-[11px] font-bold text-slate-700"
-                  >
-                    + Cordas/Amps (4x 0.45 m³)
-                  </button>
-                </div>
-              </div>
-
-              {instruments.length === 0 ? (
-                <p className="text-[11px] text-slate-500">
-                  Nenhum instrumento adicionado. Adicione itens acima para que o motor valide separadamente a capacidade de bagageiro/carga e acione automaticamente veículo de apoio (Cenário G) quando necessário.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {instruments.map((inst) => (
-                    <div
-                      key={inst.id}
-                      className="grid grid-cols-12 gap-2 items-center bg-white rounded-lg border border-slate-200 p-2 text-xs"
-                    >
-                      <input
-                        value={inst.name}
-                        onChange={(e) =>
-                          setInstruments((prev) =>
-                            prev.map((x) =>
-                              x.id === inst.id ? { ...x, name: e.target.value } : x
-                            )
-                          )
-                        }
-                        className="col-span-5 rounded border border-slate-200 px-2 py-1 text-xs"
-                      />
-                      <input
-                        type="number"
-                        min={1}
-                        value={inst.quantity}
-                        onChange={(e) =>
-                          setInstruments((prev) =>
-                            prev.map((x) =>
-                              x.id === inst.id
-                                ? { ...x, quantity: Math.max(1, Number(e.target.value) || 1) }
-                                : x
-                            )
-                          )
-                        }
-                        title="Quantidade"
-                        className="col-span-2 rounded border border-slate-200 px-2 py-1 text-xs font-mono"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        step={0.5}
-                        value={inst.unitWeightKg}
-                        onChange={(e) =>
-                          setInstruments((prev) =>
-                            prev.map((x) =>
-                              x.id === inst.id
-                                ? { ...x, unitWeightKg: Math.max(0, Number(e.target.value) || 0) }
-                                : x
-                            )
-                          )
-                        }
-                        title="Peso unitário (kg)"
-                        className="col-span-2 rounded border border-slate-200 px-2 py-1 text-xs font-mono"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        step={0.05}
-                        value={inst.unitVolumeM3}
-                        onChange={(e) =>
-                          setInstruments((prev) =>
-                            prev.map((x) =>
-                              x.id === inst.id
-                                ? { ...x, unitVolumeM3: Math.max(0, Number(e.target.value) || 0) }
-                                : x
-                            )
-                          )
-                        }
-                        title="Volume unitário (m³)"
-                        className="col-span-2 rounded border border-slate-200 px-2 py-1 text-xs font-mono"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setInstruments((prev) => prev.filter((x) => x.id !== inst.id))
-                        }
-                        className="col-span-1 flex justify-center text-rose-500 hover:text-rose-700"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Botões de Ação do Plano */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => handleSavePlan()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-extrabold transition shadow-xs"
+                  className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:border-purple-400 text-[11px] font-bold text-slate-700"
                 >
-                  <Save className="w-4 h-4" />
-                  <span>{saving ? "Salvando..." : "Salvar Plano & Recalcular Cenários"}</span>
+                  + Bateria
                 </button>
-
                 <button
                   type="button"
-                  disabled={geoLoading}
-                  onClick={handleAnalyzeGeo}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B0F19] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-extrabold transition"
+                  onClick={() =>
+                    handleAddInstrumentPreset({
+                      name: "Case Teclado / Rack Som",
+                      quantity: 2,
+                      unitWeightKg: 35,
+                      unitVolumeM3: 0.8,
+                      fragile: true,
+                    })
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:border-purple-400 text-[11px] font-bold text-slate-700"
                 >
-                  <Compass className="w-4 h-4 text-emerald-400" />
-                  <span>
-                    {geoLoading
-                      ? "Geocodificando..."
-                      : "Analisar Geografia & Aeroportos Alternativos"}
-                  </span>
+                  + Cases / Racks
                 </button>
-
                 <button
                   type="button"
-                  onClick={() => setManualAirOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800"
+                  onClick={() =>
+                    handleAddInstrumentPreset({
+                      name: "Guitarras / Amplificadores",
+                      quantity: 4,
+                      unitWeightKg: 24,
+                      unitVolumeM3: 0.45,
+                      fragile: true,
+                    })
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:border-purple-400 text-[11px] font-bold text-slate-700"
                 >
-                  <Plane className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>+ Tarifa Aérea Negociada / Grupo</span>
+                  + Guitarras / Amps
                 </button>
               </div>
             </div>
 
-            {/* Form inline para Tarifa Aérea Manual/Grupo */}
-            {manualAirOpen && (
-              <div className="rounded-xl bg-indigo-50/70 border border-indigo-200 p-4 space-y-3">
-                <div className="text-xs font-extrabold text-indigo-950">
-                  Adicionar Opção Aérea (Bloqueio de Grupo / Tarifa Confirmada)
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-xs">
-                  <input
-                    value={manualAirAirline}
-                    onChange={(e) => setManualAirAirline(e.target.value)}
-                    placeholder="Cia Aérea"
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
-                  />
-                  <input
-                    value={manualAirCode}
-                    onChange={(e) => setManualAirCode(e.target.value)}
-                    placeholder="Voo (ex.: LA3418)"
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
-                  />
-                  <input
-                    value={manualAirOrigin}
-                    onChange={(e) => setManualAirOrigin(e.target.value.toUpperCase())}
-                    placeholder="Origem IATA"
-                    maxLength={3}
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
-                  />
-                  <input
-                    value={manualAirDest}
-                    onChange={(e) => setManualAirDest(e.target.value.toUpperCase())}
-                    placeholder="Destino IATA"
-                    maxLength={3}
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
-                  />
-                  <input
-                    type="time"
-                    value={manualAirDepTime}
-                    onChange={(e) => setManualAirDepTime(e.target.value)}
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
-                  />
-                  <input
-                    type="time"
-                    value={manualAirArrTime}
-                    onChange={(e) => setManualAirArrTime(e.target.value)}
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
-                  />
-                  <input
-                    type="number"
-                    value={manualAirPrice}
-                    onChange={(e) => setManualAirPrice(e.target.value)}
-                    placeholder="Total Grupo (R$)"
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono font-bold"
-                  />
-                  <select
-                    value={manualAirStatus}
-                    onChange={(e) => setManualAirStatus(e.target.value as PriceClassification)}
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
-                  >
-                    <option value="CONFIRMED">Confirmado</option>
-                    <option value="QUOTED">Cotado</option>
-                    <option value="ESTIMATED">Estimado</option>
-                  </select>
-                </div>
-                <div className="flex items-center justify-between">
-                  <label className="inline-flex items-center gap-2 text-xs text-indigo-950 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={manualAirAlt}
-                      onChange={(e) => setManualAirAlt(e.target.checked)}
-                    />
-                    <span>Tratar como Aeroporto Alternativo (Cenário B)</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleAddManualAirOption}
-                    className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-extrabold hover:bg-indigo-700"
-                  >
-                    Adicionar Voo &amp; Recalcular
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Lista de Voos Anexados ao Plano */}
-            {airOptionsSnapshot.length > 0 && (
+            {instruments.length > 0 && (
               <div className="space-y-2">
-                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                  Opções Aéreas Carregadas no Plano ({airOptionsSnapshot.length})
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {airOptionsSnapshot.map((a) => (
-                    <div
-                      key={a.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs flex items-start justify-between gap-2"
+                {instruments.map((inst) => (
+                  <div
+                    key={inst.id}
+                    className="grid grid-cols-12 gap-2 items-center bg-white rounded-lg border border-slate-200 p-2 text-xs"
+                  >
+                    <input
+                      value={inst.name}
+                      onChange={(e) =>
+                        setInstruments((prev) =>
+                          prev.map((x) =>
+                            x.id === inst.id ? { ...x, name: e.target.value } : x
+                          )
+                        )
+                      }
+                      className="col-span-5 rounded border border-slate-200 px-2 py-1"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      value={inst.quantity}
+                      onChange={(e) =>
+                        setInstruments((prev) =>
+                          prev.map((x) =>
+                            x.id === inst.id
+                              ? { ...x, quantity: Math.max(1, Number(e.target.value) || 1) }
+                              : x
+                          )
+                        )
+                      }
+                      title="Qtd"
+                      className="col-span-2 rounded border border-slate-200 px-2 py-1 font-mono"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={inst.unitWeightKg}
+                      onChange={(e) =>
+                        setInstruments((prev) =>
+                          prev.map((x) =>
+                            x.id === inst.id
+                              ? {
+                                  ...x,
+                                  unitWeightKg: Math.max(0, Number(e.target.value) || 0),
+                                }
+                              : x
+                          )
+                        )
+                      }
+                      title="Peso (kg)"
+                      className="col-span-2 rounded border border-slate-200 px-2 py-1 font-mono"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.05}
+                      value={inst.unitVolumeM3}
+                      onChange={(e) =>
+                        setInstruments((prev) =>
+                          prev.map((x) =>
+                            x.id === inst.id
+                              ? {
+                                  ...x,
+                                  unitVolumeM3: Math.max(0, Number(e.target.value) || 0),
+                                }
+                              : x
+                          )
+                        )
+                      }
+                      title="Volume (m³)"
+                      className="col-span-2 rounded border border-slate-200 px-2 py-1 font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setInstruments((prev) => prev.filter((x) => x.id !== inst.id))
+                      }
+                      className="col-span-1 flex justify-center text-rose-500 hover:text-rose-700"
                     >
-                      <div>
-                        <div className="font-extrabold text-slate-900">
-                          {a.airline} {a.flightCode} • {a.originIata}→{a.destinationIata}
-                        </div>
-                        <div className="text-[11px] text-slate-600 font-mono">
-                          Total grupo: <strong>{formatBRL(a.totalGroupPriceBrl)}</strong> •{" "}
-                          {PRICE_CLASSIFICATION_META[a.priceStatus].label}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {a.source} {a.isAlternativeAirport ? "• Aero Alternativo" : ""}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveAirOption(a.id)}
-                        className="text-rose-500 hover:text-rose-700"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>
 
-          {/* Mapa Interativo de Rotas & Aeroportos Alternativos */}
+          {/* Rodapé Etapa 1 */}
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              disabled={saving || geoLoading}
+              onClick={handleAdvanceFromStep1}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-extrabold transition shadow-sm"
+            >
+              <span>
+                {saving || geoLoading
+                  ? "Salvando e analisando mapa..."
+                  : "Salvar e Avançar para Etapa 2: Mapa & Aeroportos"}
+              </span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* ETAPA 2: MAPA & AEROPORTOS ALTERNATIVOS                               */}
+      {/* ===================================================================== */}
+      {step === 2 && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="text-[10px] font-mono font-extrabold uppercase tracking-wider text-indigo-600">
+                Passo 2 de 5
+              </span>
+              <h2 className="text-lg font-extrabold text-slate-950">
+                Mapa Logístico &amp; Aeroportos Próximos ao Evento
+              </h2>
+              <p className="text-xs text-slate-500">
+                Veja os aeroportos dentro do raio de {airportSearchRadiusKm} km. Você pode clicar em{" "}
+                <strong>Buscar Voos</strong> em um aeroporto ou avançar para cotar o transporte terrestre.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={50}
+                max={400}
+                step={25}
+                value={airportSearchRadiusKm}
+                onChange={(e) =>
+                  setAirportSearchRadiusKm(
+                    Math.max(50, Math.min(400, Number(e.target.value) || 200))
+                  )
+                }
+                className="w-20 rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-mono font-bold"
+              />
+              <button
+                type="button"
+                disabled={geoLoading}
+                onClick={() => handleAnalyzeGeo(false)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B0F19] hover:bg-slate-800 text-white text-xs font-bold"
+              >
+                <Compass className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{geoLoading ? "Buscando..." : "Reanalisar Raio (km)"}</span>
+              </button>
+            </div>
+          </div>
+
           <LogisticsRouteMap
             originPoint={geoData?.originPoint || null}
             eventPoint={geoData?.eventPoint || null}
@@ -1689,11 +1643,963 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
             airportRoutes={geoData?.airportRoutes || []}
             directRoadRoute={geoData?.directRoadRoute || null}
             onImportAirForAirport={handleImportAirFromGateway}
-            onPrefillGroundQuote={prefillQuoteFromMap}
+            onPrefillGroundQuote={(p) => prefillQuoteFromRoute({ ...p, goToStep4: true })}
             importingIata={importingIata}
           />
 
-          {/* Modal / Caixa de Proposta Multimodal WhatsApp */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Voltar à Etapa 1</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep(3)}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm"
+            >
+              <span>Avançar para Etapa 3: Voos (Aéreo)</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* ETAPA 3: VOOS (AÉREO — MOTOR SING OU TARIFA NEGOCIADA DE GRUPO)       */}
+      {/* ===================================================================== */}
+      {step === 3 && (
+        <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-xs space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <span className="text-[10px] font-mono font-extrabold uppercase tracking-wider text-indigo-600">
+                Passo 3 de 5
+              </span>
+              <h2 className="text-lg font-extrabold text-slate-950">
+                Opções de Voos (Aéreo) — Opcional se for 100% Rodoviário
+              </h2>
+              <p className="text-xs text-slate-500">
+                Importe voos do motor aéreo Sing ou lance uma tarifa de grupo negociada diretamente com a cia aérea.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStep(4)}
+              className="text-xs font-bold text-slate-500 hover:text-indigo-700 underline"
+            >
+              Pular aéreo (viagem 100% terrestre) →
+            </button>
+          </div>
+
+          {/* Botões 1-clique para importar voos dos aeroportos achados na Etapa 2 */}
+          {geoData && geoData.destinationAirports.length > 0 && (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
+              <div className="text-xs font-extrabold text-slate-900">
+                Importar Voos do Motor Aéreo Sing (1 clique):
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {geoData.destinationAirports.slice(0, 4).map((ap, idx) => {
+                  const origIata = geoData.originAirports[0]?.iata || "GRU";
+                  return (
+                    <button
+                      key={ap.iata}
+                      type="button"
+                      disabled={importingIata === ap.iata}
+                      onClick={() =>
+                        handleImportAirFromGateway(
+                          origIata,
+                          ap.iata,
+                          idx > 0 || ap.straightLineKm > 45
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold"
+                    >
+                      <Plane className="w-3.5 h-3.5" />
+                      <span>
+                        {importingIata === ap.iata
+                          ? `Buscando ${origIata}→${ap.iata}...`
+                          : `Buscar ${origIata} → ${ap.iata} (${ap.city})`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Adicionar Tarifa Aérea Manual / Bloqueio de Grupo */}
+          <div className="rounded-xl bg-indigo-50/60 border border-indigo-200 p-4 space-y-3">
+            <div className="text-xs font-extrabold text-indigo-950">
+              Ou lançar Tarifa Aérea Negociada / Bloqueio de Grupo ({passengersCount} pax):
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-xs">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  Cia Aérea
+                </label>
+                <input
+                  value={manualAirAirline}
+                  onChange={(e) => setManualAirAirline(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  Código Voo
+                </label>
+                <input
+                  value={manualAirCode}
+                  onChange={(e) => setManualAirCode(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  Origem → Destino IATA
+                </label>
+                <div className="grid grid-cols-2 gap-1">
+                  <input
+                    value={manualAirOrigin}
+                    onChange={(e) => setManualAirOrigin(e.target.value.toUpperCase())}
+                    maxLength={3}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 font-mono text-center"
+                  />
+                  <input
+                    value={manualAirDest}
+                    onChange={(e) => setManualAirDest(e.target.value.toUpperCase())}
+                    maxLength={3}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 font-mono text-center"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  Total do Grupo (R$)
+                </label>
+                <input
+                  type="number"
+                  value={manualAirPrice}
+                  onChange={(e) => setManualAirPrice(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  Decolagem
+                </label>
+                <input
+                  type="time"
+                  value={manualAirDepTime}
+                  onChange={(e) => setManualAirDepTime(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  Pouso
+                </label>
+                <input
+                  type="time"
+                  value={manualAirArrTime}
+                  onChange={(e) => setManualAirArrTime(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  Status Tarifa
+                </label>
+                <select
+                  value={manualAirStatus}
+                  onChange={(e) => setManualAirStatus(e.target.value as PriceClassification)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2"
+                >
+                  <option value="CONFIRMED">Confirmado</option>
+                  <option value="QUOTED">Cotado</option>
+                  <option value="ESTIMATED">Estimado</option>
+                </select>
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={handleAddManualAirOption}
+                  className="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold"
+                >
+                  + Adicionar Voo
+                </button>
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-indigo-950 font-semibold">
+              <input
+                type="checkbox"
+                checked={manualAirAlt}
+                onChange={(e) => setManualAirAlt(e.target.checked)}
+              />
+              <span>Aeroporto alternativo próximo ao evento (Cenário F)</span>
+            </label>
+          </div>
+
+          {/* Lista de Voos Anexados */}
+          <div className="space-y-2">
+            <div className="text-xs font-extrabold text-slate-800">
+              Voos carregados neste plano ({airOptionsSnapshot.length}):
+            </div>
+            {airOptionsSnapshot.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+                Nenhum voo adicionado ainda. Se a banda for 100% de ônibus/van desde {originCity}, basta avançar para a Etapa 4.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {airOptionsSnapshot.map((a) => (
+                  <div
+                    key={a.id}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs flex items-start justify-between gap-2"
+                  >
+                    <div>
+                      <div className="font-extrabold text-slate-900">
+                        {a.airline} {a.flightCode} • {a.originIata}→{a.destinationIata}
+                      </div>
+                      <div className="text-[11px] text-slate-600 font-mono">
+                        <strong>{formatBRL(a.totalGroupPriceBrl)}</strong> •{" "}
+                        {PRICE_CLASSIFICATION_META[a.priceStatus].label}
+                      </div>
+                      <div className="text-[10px] text-slate-400">{a.source}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAirOption(a.id)}
+                      className="text-rose-500 hover:text-rose-700"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Voltar à Etapa 2</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep(4)}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm"
+            >
+              <span>Avançar para Etapa 4: Terrestre &amp; Fornecedores</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* ETAPA 4: TRANSPORTE TERRESTRE & FORNECEDORES (TUDO NO MESMO LUGAR!)   */}
+      {/* ===================================================================== */}
+      {step === 4 && (
+        <div className="space-y-5">
+          <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-[10px] font-mono font-extrabold uppercase tracking-wider text-indigo-600">
+                  Passo 4 de 5
+                </span>
+                <h2 className="text-lg font-extrabold text-slate-950">
+                  Fornecedores Terrestres &amp; Cotações (Van, Ônibus, Transfer, Carro)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Escolha um fornecedor já cadastrado (ou cadastre um novo aqui mesmo) e registre os valores recebidos para comparar.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowInlineNewProvider((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition"
+              >
+                <Plus className="w-4 h-4" />
+                <span>
+                  {showInlineNewProvider
+                    ? "Fechar Cadastro de Fornecedor"
+                    : "Cadastrar Novo Fornecedor Aqui"}
+                </span>
+              </button>
+            </div>
+
+            {/* Alerta amigável quando não existe fornecedor cadastrado ainda */}
+            {providers.length === 0 && !showInlineNewProvider && (
+              <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2 text-amber-950 font-semibold">
+                  <Building2 className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>
+                    Você ainda não tem nenhum fornecedor terrestre cadastrado. Cadastre seu primeiro parceiro de vans/ônibus em 10 segundos:
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowInlineNewProvider(true)}
+                  className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold"
+                >
+                  + Cadastrar 1º Fornecedor
+                </button>
+              </div>
+            )}
+
+            {/* Formulário INLINE de Cadastro Rápido de Fornecedor (sem sair da Etapa 4!) */}
+            {showInlineNewProvider && (
+              <form
+                onSubmit={handleSaveProvider}
+                className="rounded-xl bg-indigo-50/70 border border-indigo-300 p-4 space-y-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold text-indigo-950 flex items-center gap-1.5">
+                    <Building2 className="w-4 h-4 text-indigo-600" />
+                    <span>Cadastro Rápido de Fornecedor Terrestre</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineNewProvider(false)}
+                    className="text-slate-500 hover:text-slate-800"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+                  <input
+                    required
+                    value={provName}
+                    onChange={(e) => setProvName(e.target.value)}
+                    placeholder="Nome da Empresa / Locadora *"
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-2"
+                  />
+                  <input
+                    value={provContact}
+                    onChange={(e) => setProvContact(e.target.value)}
+                    placeholder="Contato (ex.: Carlos)"
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-2"
+                  />
+                  <input
+                    value={provWhatsapp}
+                    onChange={(e) => setProvWhatsapp(e.target.value)}
+                    placeholder="WhatsApp do Fornecedor"
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-2"
+                  />
+                  <input
+                    value={provRegions}
+                    onChange={(e) => setProvRegions(e.target.value)}
+                    placeholder="Regiões (ex.: SP, MG, RJ)"
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-2"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(Object.keys(GROUND_MODALITY_META) as GroundModality[]).map((mod) => {
+                      const checked = provModalities.includes(mod);
+                      return (
+                        <label
+                          key={mod}
+                          className={`cursor-pointer px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                            checked
+                              ? "bg-indigo-600 border-indigo-600 text-white"
+                              : "bg-white border-slate-300 text-slate-600"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="sr-only"
+                            checked={checked}
+                            onChange={() =>
+                              setProvModalities((prev) =>
+                                prev.includes(mod)
+                                  ? prev.filter((x) => x !== mod)
+                                  : [...prev, mod]
+                              )
+                            }
+                          />
+                          {GROUND_MODALITY_META[mod].shortLabel}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold"
+                  >
+                    Salvar Fornecedor e Usar Agora
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Atalhos 1-Clique dos Trechos Calculados no Mapa (Etapa 2) */}
+            {geoData && (
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+                <div className="text-[11px] font-extrabold text-slate-600">
+                  Preencher trecho automaticamente com a distância do Mapa:
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {geoData.airportRoutes.map((r) => (
+                    <button
+                      key={r.iata}
+                      type="button"
+                      onClick={() =>
+                        prefillQuoteFromRoute({
+                          originLabel: `Aeroporto ${r.iata} (${r.airportCity})`,
+                          destinationLabel: geoData.eventPoint?.label || eventCity,
+                          originIata: r.iata,
+                          distanceKm: r.distanceKm,
+                          durationMinutes: r.durationMinutes,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-indigo-500 text-xs font-bold text-slate-800"
+                    >
+                      <Car className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>
+                        Transfer {r.iata} → Evento ({r.distanceKm} km)
+                      </span>
+                    </button>
+                  ))}
+                  {geoData.directRoadRoute && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        prefillQuoteFromRoute({
+                          originLabel: geoData.originPoint?.label || originCity,
+                          destinationLabel: geoData.eventPoint?.label || eventCity,
+                          originIata: "",
+                          distanceKm: geoData.directRoadRoute!.distanceKm,
+                          durationMinutes: geoData.directRoadRoute!.durationMinutes,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-emerald-500 text-xs font-bold text-slate-800"
+                    >
+                      <Bus className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>
+                        Rodoviário Direto {originCity.split(",")[0]} → Evento (
+                        {geoData.directRoadRoute.distanceKm} km)
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Formulário de Cotação Terrestre */}
+            <form
+              onSubmit={handleSaveGroundQuote}
+              className="lg:col-span-7 rounded-2xl bg-white border border-slate-200 p-5 space-y-4 text-xs shadow-xs"
+            >
+              <div className="font-extrabold text-sm text-slate-950">
+                {editingQuoteId
+                  ? `Revisando Cotação (${editingQuoteId})`
+                  : "Lançar Orçamento Recebido do Fornecedor"}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Fornecedor Cadastrado
+                  </label>
+                  <select
+                    value={qProviderId}
+                    onChange={(e) => {
+                      const pid = e.target.value;
+                      setQProviderId(pid);
+                      const found = providers.find((p) => p.id === pid);
+                      if (found) setQProviderName(found.name);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
+                  >
+                    <option value="">Selecionar ou digitar ao lado...</option>
+                    {providers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Nome do Fornecedor *
+                  </label>
+                  <input
+                    required
+                    value={qProviderName}
+                    onChange={(e) => setQProviderName(e.target.value)}
+                    placeholder="Ex.: TransBanda Fretamentos"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Veículo ({vehicles.length} no catálogo)
+                  </label>
+                  <select
+                    value={qVehicleTypeId}
+                    onChange={(e) => {
+                      const vid = e.target.value;
+                      setQVehicleTypeId(vid);
+                      const found = vehicles.find((v) => v.id === vid);
+                      if (found) {
+                        setQVehicleName(found.name);
+                        setQModality(found.modality);
+                      }
+                    }}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
+                  >
+                    <option value="">Selecionar veículo...</option>
+                    {vehicles.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} ({v.passengerCapacity} pax / {v.cargoVolumeM3} m³)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Modalidade</label>
+                  <select
+                    value={qModality}
+                    onChange={(e) => setQModality(e.target.value as GroundModality)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
+                  >
+                    {(Object.keys(GROUND_MODALITY_META) as GroundModality[]).map((mod) => (
+                      <option key={mod} value={mod}>
+                        {GROUND_MODALITY_META[mod].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Saída do Trecho *
+                  </label>
+                  <input
+                    required
+                    value={qOriginLabel}
+                    onChange={(e) => setQOriginLabel(e.target.value)}
+                    placeholder="Ex.: Aeroporto RAO ou São Paulo"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Destino do Trecho *
+                  </label>
+                  <input
+                    required
+                    value={qDestinationLabel}
+                    onChange={(e) => setQDestinationLabel(e.target.value)}
+                    placeholder="Ex.: Parque do Peão, Barretos"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    IATA do Aeroporto (deixe vazio se for rodoviário direto)
+                  </label>
+                  <input
+                    value={qOriginIata}
+                    onChange={(e) => setQOriginIata(e.target.value.toUpperCase())}
+                    maxLength={3}
+                    placeholder="Ex.: RAO"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Km</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={qDistanceKm}
+                      onChange={(e) => setQDistanceKm(Number(e.target.value) || 0)}
+                      className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Minutos</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={qDurationMin}
+                      onChange={(e) => setQDurationMin(Number(e.target.value) || 0)}
+                      className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Como o Fornecedor Cobra?
+                  </label>
+                  <select
+                    value={qPricingModel}
+                    onChange={(e) => setQPricingModel(e.target.value as GroundPricingModel)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
+                  >
+                    {(Object.keys(PRICING_MODEL_LABELS) as GroundPricingModel[]).map(
+                      (pm) => (
+                        <option key={pm} value={pm}>
+                          {PRICING_MODEL_LABELS[pm]}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {qPricingModel === "FIXED_PACKAGE"
+                      ? "Valor do Pacote (R$) *"
+                      : "Valor Unitário (R$) *"}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={qPricingModel === "FIXED_PACKAGE" ? qBasePrice : qUnitPrice}
+                    onChange={(e) => {
+                      const val = Number(e.target.value) || 0;
+                      if (qPricingModel === "FIXED_PACKAGE") setQBasePrice(val);
+                      else setQUnitPrice(val);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-extrabold text-sm"
+                  />
+                </div>
+
+                {/* O que já está incluso (anti-dupla-contagem) */}
+                <div className="col-span-2 rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                    O que JÁ está incluso nesse valor? (evita cobrança duplicada)
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <label className="inline-flex items-center gap-1.5 font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={qIncludesRoundTrip}
+                        onChange={(e) => setQIncludesRoundTrip(e.target.checked)}
+                      />
+                      <span>Ida e Volta</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={qIncludesFuel}
+                        onChange={(e) => setQIncludesFuel(e.target.checked)}
+                      />
+                      <span>Combustível</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={qIncludesTolls}
+                        onChange={(e) => setQIncludesTolls(e.target.checked)}
+                      />
+                      <span>Pedágios</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={qIncludesParking}
+                        onChange={(e) => setQIncludesParking(e.target.checked)}
+                      />
+                      <span>Estacionamento</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={qIncludesDriver}
+                        onChange={(e) => setQIncludesDriver(e.target.checked)}
+                      />
+                      <span>Motorista</span>
+                    </label>
+                  </div>
+
+                  {/* Extras só aparecem se NÃO estiverem inclusos */}
+                  {(!qIncludesFuel || !qIncludesTolls || !qIncludesParking) && (
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200">
+                      {!qIncludesFuel && (
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600">
+                            Combustível extra (R$)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={qFuelCost}
+                            onChange={(e) => setQFuelCost(Number(e.target.value) || 0)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono"
+                          />
+                        </div>
+                      )}
+                      {!qIncludesTolls && (
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600">
+                            Pedágios extras (R$)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={qTollCost}
+                            onChange={(e) => setQTollCost(Number(e.target.value) || 0)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono"
+                          />
+                        </div>
+                      )}
+                      {!qIncludesParking && (
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600">
+                            Estacionamento (R$)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={qParkingCost}
+                            onChange={(e) => setQParkingCost(Number(e.target.value) || 0)}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Situação da Cotação
+                  </label>
+                  <select
+                    value={qPriceStatus}
+                    onChange={(e) =>
+                      setQPriceStatus(e.target.value as PriceClassification)
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-bold"
+                  >
+                    <option value="CONFIRMED">Confirmado (Preço + Frota OK)</option>
+                    <option value="QUOTED">Cotado (Aguardando confirmação)</option>
+                    <option value="ESTIMATED">Estimado (Referência interna)</option>
+                    <option value="PENDING">Pendente (Sem retorno)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Válida até
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={qValidUntil}
+                    onChange={(e) => setQValidUntil(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold"
+                >
+                  {saving ? "Salvando..." : "+ Salvar Cotação Terrestre"}
+                </button>
+                {editingQuoteId && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingQuoteId(null)}
+                    className="px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700"
+                  >
+                    Cancelar
+                  </button>
+                )}
+              </div>
+            </form>
+
+            {/* Cotações já lançadas */}
+            <div className="lg:col-span-5 rounded-2xl bg-white border border-slate-200 p-5 space-y-3 shadow-xs">
+              <div className="font-extrabold text-sm text-slate-950">
+                Cotações Terrestres neste Plano ({quotes.length})
+              </div>
+              {quotes.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">
+                  Nenhuma cotação terrestre lançada ainda. Salve ao menos 1 orçamento ao lado para ver a comparação na Etapa 5!
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
+                  {quotes.map((q) => {
+                    const expired =
+                      Boolean(q.validUntil) &&
+                      new Date(q.validUntil!).getTime() < Date.now();
+                    const meta = PRICE_CLASSIFICATION_META[q.priceStatus];
+                    return (
+                      <div
+                        key={q.id}
+                        className={`rounded-xl border p-3 text-xs space-y-1.5 ${
+                          expired
+                            ? "bg-amber-50 border-amber-300"
+                            : "bg-slate-50 border-slate-200"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-extrabold text-slate-900">
+                                {q.providerName}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${meta.badgeClass}`}
+                              >
+                                {meta.label}
+                              </span>
+                              {expired && (
+                                <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">
+                                  VENCIDA
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] font-semibold text-slate-700 mt-0.5">
+                              {q.originLabel} → {q.destinationLabel}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {q.vehicleName || GROUND_MODALITY_META[q.modality]?.shortLabel} •{" "}
+                              {q.distanceKm} km
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="font-mono font-black text-slate-950">
+                              {formatBRL(q.totalCalculatedBrl)}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingQuoteId(q.id);
+                                setQProviderId(q.providerId || "");
+                                setQProviderName(q.providerName);
+                                setQVehicleTypeId(q.vehicleTypeId || "");
+                                setQVehicleName(q.vehicleName);
+                                setQModality(q.modality);
+                                setQOriginLabel(q.originLabel);
+                                setQDestinationLabel(q.destinationLabel);
+                                setQOriginIata(q.originIata || "");
+                                setQDistanceKm(q.distanceKm);
+                                setQDurationMin(q.durationMinutes);
+                                setQPricingModel(q.pricingModel);
+                                setQVehiclesQty(q.vehiclesQuantity);
+                                setQDaysCount(q.daysCount);
+                                setQUnitPrice(q.unitPriceBrl);
+                                setQBasePrice(q.basePriceBrl);
+                                setQFuelCost(q.fuelCostBrl);
+                                setQTollCost(q.tollCostBrl);
+                                setQParkingCost(q.parkingCostBrl);
+                                setQTaxesCost(q.taxesFeesBrl);
+                                setQIncludesFuel(q.includesFuel);
+                                setQIncludesTolls(q.includesTolls);
+                                setQIncludesParking(q.includesParking);
+                                setQIncludesDriver(q.includesDriver);
+                                setQIncludesRoundTrip(q.includesRoundTrip);
+                                setQPriceStatus(q.priceStatus);
+                                setQAvailDeclared(q.availabilityDeclared);
+                                setQValidUntil(
+                                  q.validUntil ? q.validUntil.slice(0, 16) : ""
+                                );
+                                setQConditions(q.conditionsNotes);
+                              }}
+                              className="text-[10px] font-bold text-indigo-700 hover:underline"
+                            >
+                              Editar / Revisar
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setStep(3)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Voltar à Etapa 3</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep(5)}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm"
+            >
+              <span>Ver Resultado: Comparar Cenários &amp; Proposta</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* ETAPA 5: COMPARADOR DE CENÁRIOS A–G & PROPOSTA WHATSAPP               */}
+      {/* ===================================================================== */}
+      {step === 5 && (
+        <div className="space-y-5">
+          {/* Veredito no Topo */}
+          <div className="rounded-2xl bg-[#0B0F19] text-white p-6 shadow-md flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <span className="text-[10px] font-mono font-extrabold uppercase tracking-wider text-emerald-400">
+                Passo 5 de 5 • Resultado da Inteligência Logística
+              </span>
+              <h2 className="text-xl font-extrabold">
+                {optimization?.recommendedConfirmed
+                  ? `Recomendação Confirmada: Cenário ${optimization.recommendedConfirmed.scenarioCode}`
+                  : "Comparativo de Cenários (Faltam Cotações Confirmadas)"}
+              </h2>
+              <p className="text-xs text-slate-300">
+                {optimization?.recommendedConfirmed
+                  ? `${optimization.recommendedConfirmed.title} — ${formatBRL(
+                      optimization.recommendedConfirmed.totalCostBrl
+                    )} total (${formatBRL(
+                      optimization.recommendedConfirmed.costPerPassengerBrl
+                    )}/passageiro).`
+                  : "Adicione cotações terrestres confirmadas na Etapa 4 para liberar a recomendação oficial garantida."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setStep(4)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Ajustar Cotações (Etapa 4)</span>
+              </button>
+              {optimization?.recommendedConfirmed && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectScenario(optimization.recommendedConfirmed!)}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Gerar Proposta WhatsApp do Recomendado</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Caixa da Proposta WhatsApp Pronta */}
           {proposalWhatsApp && (
             <div className="rounded-2xl bg-emerald-950 text-white p-5 space-y-3 shadow-md">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1718,13 +2624,14 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
                     ) : (
                       <ClipboardCopy className="w-3.5 h-3.5" />
                     )}
-                    <span>{copiedProposal ? "Copiado!" : "Copiar Proposta"}</span>
+                    <span>{copiedProposal ? "Copiado!" : "Copiar Texto"}</span>
                   </button>
                   {customerWhatsapp && (
                     <a
-                      href={`https://wa.me/55${customerWhatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(
-                        proposalWhatsApp
-                      )}`}
+                      href={`https://wa.me/55${customerWhatsapp.replace(
+                        /\D/g,
+                        ""
+                      )}?text=${encodeURIComponent(proposalWhatsApp)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold"
@@ -1741,15 +2648,32 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
             </div>
           )}
 
-          {/* Comparador de Cenários A–G Agrupado por Confiabilidade */}
-          {optimization && (
+          {/* Lista de Cenários Agrupada */}
+          {!optimization || optimization.allScenarios.length === 0 ? (
+            <div className="rounded-2xl bg-white border border-dashed border-slate-300 p-10 text-center space-y-3">
+              <Route className="w-8 h-8 text-slate-300 mx-auto" />
+              <div className="text-sm font-extrabold text-slate-800">
+                Ainda não há cenários calculados para este plano
+              </div>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Adicione pelo menos 1 voo (Etapa 3) ou 1 cotação terrestre (Etapa 4) para o motor gerar e rankear os cenários A–G.
+              </p>
+              <button
+                type="button"
+                onClick={() => setStep(4)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-extrabold"
+              >
+                <span>Ir para Etapa 4 (Lançar Cotação)</span>
+              </button>
+            </div>
+          ) : (
             <div className="space-y-6">
               {optimization.confirmedScenarios.length > 0 && (
                 <section className="space-y-3">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4" />
                     <span>
-                      Cenários Confirmados ({optimization.confirmedScenarios.length}) — Elegíveis à Recomendação
+                      Cenários Confirmados ({optimization.confirmedScenarios.length})
                     </span>
                   </h3>
                   <div className="space-y-3">
@@ -1761,7 +2685,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
               {optimization.quotedScenarios.length > 0 && (
                 <section className="space-y-3">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-blue-700">
-                    Cenários Cotados ({optimization.quotedScenarios.length}) — Sujeitos à Confirmação de Reserva
+                    Cenários Cotados ({optimization.quotedScenarios.length})
                   </h3>
                   <div className="space-y-3">
                     {optimization.quotedScenarios.map(renderScenarioCard)}
@@ -1772,7 +2696,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
               {optimization.estimatedScenarios.length > 0 && (
                 <section className="space-y-3">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-800">
-                    Cenários Estimados ({optimization.estimatedScenarios.length}) — Referência Interna (Não Garantidos)
+                    Cenários Estimados ({optimization.estimatedScenarios.length})
                   </h3>
                   <div className="space-y-3">
                     {optimization.estimatedScenarios.map(renderScenarioCard)}
@@ -1783,7 +2707,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
               {optimization.pendingScenarios.length > 0 && (
                 <section className="space-y-3">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
-                    Cenários Pendentes de Cotação ({optimization.pendingScenarios.length}) — Nunca Assumidos como R$ 0
+                    Cenários Pendentes ({optimization.pendingScenarios.length}) — Nunca R$ 0
                   </h3>
                   <div className="space-y-3">
                     {optimization.pendingScenarios.map(renderScenarioCard)}
@@ -1794,7 +2718,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
               {optimization.infeasibleScenarios.length > 0 && (
                 <section className="space-y-3">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-rose-700">
-                    Cenários Inviáveis ({optimization.infeasibleScenarios.length}) — Prazo ou Capacidade Incompatível
+                    Cenários Inviáveis ({optimization.infeasibleScenarios.length})
                   </h3>
                   <div className="space-y-3">
                     {optimization.infeasibleScenarios.map(renderScenarioCard)}
@@ -1806,754 +2730,281 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
         </div>
       )}
 
-      {/* ======================== ABA 2: FORNECEDORES & VEÍCULOS ======================== */}
-      {activeTab === "PROVIDERS" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Fornecedores Terrestres */}
-          <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-950">
-              Fornecedores Terrestres (Fretamento, Vans, Transfers &amp; Locadoras)
-            </h3>
-
-            <form onSubmit={handleSaveProvider} className="space-y-3 text-xs">
-              <input
-                required
-                value={provName}
-                onChange={(e) => setProvName(e.target.value)}
-                placeholder="Nome da Empresa / Locadora *"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2"
-              />
-              <div className="flex flex-wrap gap-2">
-                {(Object.keys(GROUND_MODALITY_META) as GroundModality[]).map((mod) => {
-                  const checked = provModalities.includes(mod);
-                  return (
-                    <label
-                      key={mod}
-                      className={`cursor-pointer px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${
-                        checked
-                          ? "bg-indigo-50 border-indigo-400 text-indigo-800"
-                          : "bg-white border-slate-300 text-slate-600"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        className="sr-only"
-                        checked={checked}
-                        onChange={() =>
-                          setProvModalities((prev) =>
-                            prev.includes(mod)
-                              ? prev.filter((x) => x !== mod)
-                              : [...prev, mod]
-                          )
-                        }
-                      />
-                      {GROUND_MODALITY_META[mod].shortLabel}
-                    </label>
-                  );
-                })}
+      {/* ===================================================================== */}
+      {/* MODAL FIXO DE GESTÃO DE FORNECEDORES & CATÁLOGO DE VEÍCULOS           */}
+      {/* ===================================================================== */}
+      {showProvidersModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+            <div className="bg-[#0B0F19] text-white px-5 py-4 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-extrabold">
+                  Base de Fornecedores Terrestres &amp; Catálogo de Veículos
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Cadastre suas locadoras, empresas de vans e ônibus fretados uma vez e reutilize em todos os eventos.
+                </p>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  value={provRegions}
-                  onChange={(e) => setProvRegions(e.target.value)}
-                  placeholder="Regiões (ex.: SP, RJ, MG)"
-                  className="rounded-xl border border-slate-300 px-3 py-2"
-                />
-                <input
-                  value={provContact}
-                  onChange={(e) => setProvContact(e.target.value)}
-                  placeholder="Nome do Contato"
-                  className="rounded-xl border border-slate-300 px-3 py-2"
-                />
-                <input
-                  value={provWhatsapp}
-                  onChange={(e) => setProvWhatsapp(e.target.value)}
-                  placeholder="WhatsApp"
-                  className="rounded-xl border border-slate-300 px-3 py-2"
-                />
-                <input
-                  value={provEmail}
-                  onChange={(e) => setProvEmail(e.target.value)}
-                  placeholder="E-mail"
-                  className="rounded-xl border border-slate-300 px-3 py-2"
-                />
-              </div>
-              <textarea
-                rows={2}
-                value={provConditions}
-                onChange={(e) => setProvConditions(e.target.value)}
-                placeholder="Condições padrão de contratação"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2"
-              />
               <button
-                type="submit"
-                disabled={saving}
-                className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold"
+                type="button"
+                onClick={() => setShowProvidersModal(false)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
               >
-                Cadastrar Fornecedor Terrestre
+                <X className="w-4 h-4" />
               </button>
-            </form>
+            </div>
 
-            <div className="space-y-2 pt-2 border-t border-slate-100 max-h-80 overflow-y-auto">
-              {providers.length === 0 ? (
-                <div className="text-xs text-slate-500">
-                  Nenhum fornecedor terrestre cadastrado ainda.
+            <div className="px-5 pt-3 border-b border-slate-200 flex gap-2 bg-slate-50">
+              <button
+                type="button"
+                onClick={() => setProvidersModalTab("PROVIDERS")}
+                className={`px-4 py-2 text-xs font-extrabold border-b-2 transition ${
+                  providersModalTab === "PROVIDERS"
+                    ? "border-indigo-600 text-indigo-700"
+                    : "border-transparent text-slate-500"
+                }`}
+              >
+                Fornecedores ({providers.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setProvidersModalTab("VEHICLES")}
+                className={`px-4 py-2 text-xs font-extrabold border-b-2 transition ${
+                  providersModalTab === "VEHICLES"
+                    ? "border-indigo-600 text-indigo-700"
+                    : "border-transparent text-slate-500"
+                }`}
+              >
+                Catálogo de Veículos ({vehicles.length})
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-5 text-xs">
+              {providersModalTab === "PROVIDERS" ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <form onSubmit={handleSaveProvider} className="space-y-3">
+                    <div className="font-extrabold text-slate-900">
+                      Novo Fornecedor Terrestre
+                    </div>
+                    <input
+                      required
+                      value={provName}
+                      onChange={(e) => setProvName(e.target.value)}
+                      placeholder="Nome da Empresa / Locadora *"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {(Object.keys(GROUND_MODALITY_META) as GroundModality[]).map(
+                        (mod) => {
+                          const checked = provModalities.includes(mod);
+                          return (
+                            <label
+                              key={mod}
+                              className={`cursor-pointer px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${
+                                checked
+                                  ? "bg-indigo-50 border-indigo-400 text-indigo-800"
+                                  : "bg-white border-slate-300 text-slate-600"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                className="sr-only"
+                                checked={checked}
+                                onChange={() =>
+                                  setProvModalities((prev) =>
+                                    prev.includes(mod)
+                                      ? prev.filter((x) => x !== mod)
+                                      : [...prev, mod]
+                                  )
+                                }
+                              />
+                              {GROUND_MODALITY_META[mod].shortLabel}
+                            </label>
+                          );
+                        }
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        value={provRegions}
+                        onChange={(e) => setProvRegions(e.target.value)}
+                        placeholder="Regiões (ex.: SP, RJ, MG)"
+                        className="rounded-xl border border-slate-300 px-3 py-2"
+                      />
+                      <input
+                        value={provContact}
+                        onChange={(e) => setProvContact(e.target.value)}
+                        placeholder="Pessoa de Contato"
+                        className="rounded-xl border border-slate-300 px-3 py-2"
+                      />
+                      <input
+                        value={provWhatsapp}
+                        onChange={(e) => setProvWhatsapp(e.target.value)}
+                        placeholder="WhatsApp"
+                        className="rounded-xl border border-slate-300 px-3 py-2"
+                      />
+                      <input
+                        value={provEmail}
+                        onChange={(e) => setProvEmail(e.target.value)}
+                        placeholder="E-mail"
+                        className="rounded-xl border border-slate-300 px-3 py-2"
+                      />
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={provConditions}
+                      onChange={(e) => setProvConditions(e.target.value)}
+                      placeholder="Condições padrão"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                    />
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold"
+                    >
+                      Cadastrar Fornecedor
+                    </button>
+                  </form>
+
+                  <div className="space-y-2">
+                    <div className="font-extrabold text-slate-900">
+                      Fornecedores Cadastrados ({providers.length})
+                    </div>
+                    {providers.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-slate-500">
+                        Nenhum fornecedor cadastrado ainda.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-80 overflow-y-auto">
+                        {providers.map((p) => (
+                          <div
+                            key={p.id}
+                            className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1"
+                          >
+                            <div className="font-extrabold text-slate-900">{p.name}</div>
+                            <div className="text-[11px] text-slate-600">
+                              {p.modalities
+                                .map((m) => GROUND_MODALITY_META[m]?.shortLabel)
+                                .join(" • ")}{" "}
+                              | {p.regionsServed.join(", ") || "Nacional"}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono">
+                              {p.contactName} • {p.whatsapp}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : (
-                providers.map((p) => (
-                  <div
-                    key={p.id}
-                    className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-1"
-                  >
-                    <div className="font-extrabold text-slate-900">{p.name}</div>
-                    <div className="text-[11px] text-slate-600">
-                      {p.modalities.map((m) => GROUND_MODALITY_META[m]?.shortLabel).join(" • ")} | Regiões:{" "}
-                      {p.regionsServed.join(", ") || "Nacional"}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <form onSubmit={handleSaveVehicle} className="space-y-3">
+                    <div className="font-extrabold text-slate-900">
+                      Adicionar Tipo de Veículo
                     </div>
-                    <div className="text-[11px] text-slate-500 font-mono">
-                      {p.contactName} • {p.whatsapp} • {p.email}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          {/* Catálogo de Veículos (Capacidade de Passageiros vs Carga) */}
-          <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-950">
-              Catálogo de Veículos &amp; Capacidade Separada (Assentos × Bagagem × Carga)
-            </h3>
-
-            <form onSubmit={handleSaveVehicle} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  required
-                  value={vehName}
-                  onChange={(e) => setVehName(e.target.value)}
-                  placeholder="Nome do Veículo (ex.: Sprinter Extra Longa)"
-                  className="rounded-xl border border-slate-300 px-3 py-2"
-                />
-                <select
-                  value={vehModality}
-                  onChange={(e) => setVehModality(e.target.value as GroundModality)}
-                  className="rounded-xl border border-slate-300 px-3 py-2 bg-white"
-                >
-                  {(Object.keys(GROUND_MODALITY_META) as GroundModality[]).map((mod) => (
-                    <option key={mod} value={mod}>
-                      {GROUND_MODALITY_META[mod].label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-5 gap-2">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500">Assentos</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={vehPaxCap}
-                    onChange={(e) => setVehPaxCap(Number(e.target.value) || 1)}
-                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500">Malas</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={vehBagsCap}
-                    onChange={(e) => setVehBagsCap(Number(e.target.value) || 0)}
-                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500">Vol. m³</label>
-                  <input
-                    type="number"
-                    step={0.1}
-                    min={0}
-                    value={vehVolM3}
-                    onChange={(e) => setVehVolM3(Number(e.target.value) || 0)}
-                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500">Carga kg</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={vehWeightKg}
-                    onChange={(e) => setVehWeightKg(Number(e.target.value) || 0)}
-                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500">km/L</label>
-                  <input
-                    type="number"
-                    step={0.5}
-                    min={1}
-                    value={vehFuelKmL}
-                    onChange={(e) => setVehFuelKmL(Number(e.target.value) || 1)}
-                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
-                  />
-                </div>
-              </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold"
-              >
-                Adicionar Tipo de Veículo
-              </button>
-            </form>
-
-            <div className="space-y-2 pt-2 border-t border-slate-100 max-h-80 overflow-y-auto">
-              {vehicles.map((v) => (
-                <div
-                  key={v.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <div className="font-extrabold text-slate-900">{v.name}</div>
-                    <div className="text-[10px] text-slate-500">
-                      {GROUND_MODALITY_META[v.modality]?.label}
-                    </div>
-                  </div>
-                  <div className="text-right font-mono text-[11px] text-slate-700">
-                    <div>
-                      <strong>{v.passengerCapacity}</strong> pax •{" "}
-                      <strong>{v.checkedBagsCapacity}</strong> malas
-                    </div>
-                    <div className="text-[10px] text-slate-500">
-                      {v.cargoVolumeM3} m³ • {v.cargoWeightKg} kg
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ======================== ABA 3: COTAÇÕES TERRESTRES ======================== */}
-      {activeTab === "QUOTES" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Formulário de Registro / Revisão de Cotação Terrestre */}
-          <form
-            onSubmit={handleSaveGroundQuote}
-            className="lg:col-span-6 rounded-2xl bg-white border border-slate-200 p-5 space-y-4 text-xs"
-          >
-            <div>
-              <h3 className="text-sm font-extrabold text-slate-950">
-                {editingQuoteId
-                  ? `Revisar Cotação Terrestre (${editingQuoteId})`
-                  : "Registrar Cotação Terrestre (Manual / Híbrida)"}
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Marque exatamente o que já está incluso no valor do fornecedor para evitar dupla contagem automática.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Fornecedor Cadastrado
-                </label>
-                <select
-                  value={qProviderId}
-                  onChange={(e) => {
-                    const pid = e.target.value;
-                    setQProviderId(pid);
-                    const found = providers.find((p) => p.id === pid);
-                    if (found) setQProviderName(found.name);
-                  }}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
-                >
-                  <option value="">Selecionar ou digitar ao lado...</option>
-                  {providers.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Nome do Fornecedor *
-                </label>
-                <input
-                  required
-                  value={qProviderName}
-                  onChange={(e) => setQProviderName(e.target.value)}
-                  placeholder="Ex.: TransBanda Fretamentos"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Tipo de Veículo (Catálogo)
-                </label>
-                <select
-                  value={qVehicleTypeId}
-                  onChange={(e) => {
-                    const vid = e.target.value;
-                    setQVehicleTypeId(vid);
-                    const found = vehicles.find((v) => v.id === vid);
-                    if (found) {
-                      setQVehicleName(found.name);
-                      setQModality(found.modality);
-                    }
-                  }}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
-                >
-                  <option value="">Selecionar veículo...</option>
-                  {vehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} ({v.passengerCapacity} pax / {v.cargoVolumeM3} m³)
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Modalidade</label>
-                <select
-                  value={qModality}
-                  onChange={(e) => setQModality(e.target.value as GroundModality)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
-                >
-                  {(Object.keys(GROUND_MODALITY_META) as GroundModality[]).map((mod) => (
-                    <option key={mod} value={mod}>
-                      {GROUND_MODALITY_META[mod].label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Origem do Trecho *
-                </label>
-                <input
-                  required
-                  value={qOriginLabel}
-                  onChange={(e) => setQOriginLabel(e.target.value)}
-                  placeholder="Ex.: Aeroporto RAO ou São Paulo"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Destino do Trecho *
-                </label>
-                <input
-                  required
-                  value={qDestinationLabel}
-                  onChange={(e) => setQDestinationLabel(e.target.value)}
-                  placeholder="Ex.: Parque do Peão, Barretos"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  IATA Origem (se sair de aeroporto)
-                </label>
-                <input
-                  value={qOriginIata}
-                  onChange={(e) => setQOriginIata(e.target.value.toUpperCase())}
-                  maxLength={3}
-                  placeholder="Ex.: RAO (deixe vazio p/ rodoviário direto)"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Dist. (km)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={qDistanceKm}
-                    onChange={(e) => setQDistanceKm(Number(e.target.value) || 0)}
-                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Tempo (min)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={qDurationMin}
-                    onChange={(e) => setQDurationMin(Number(e.target.value) || 0)}
-                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Modelo de Precificação
-                </label>
-                <select
-                  value={qPricingModel}
-                  onChange={(e) => setQPricingModel(e.target.value as GroundPricingModel)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
-                >
-                  {(Object.keys(PRICING_MODEL_LABELS) as GroundPricingModel[]).map((pm) => (
-                    <option key={pm} value={pm}>
-                      {PRICING_MODEL_LABELS[pm]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Qtd Veículos</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={qVehiclesQty}
-                    onChange={(e) => setQVehiclesQty(Math.max(1, Number(e.target.value) || 1))}
-                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Diárias</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={qDaysCount}
-                    onChange={(e) => setQDaysCount(Math.max(1, Number(e.target.value) || 1))}
-                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Valor Base / Pacote (R$)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={qBasePrice}
-                  onChange={(e) => setQBasePrice(Number(e.target.value) || 0)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Valor Unitário (km/dia/pax/trecho R$)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={qUnitPrice}
-                  onChange={(e) => setQUnitPrice(Number(e.target.value) || 0)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
-                />
-              </div>
-
-              <div className="col-span-2 grid grid-cols-4 gap-2">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500">Combustível</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    value={qFuelCost}
-                    onChange={(e) => setQFuelCost(Number(e.target.value) || 0)}
-                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500">Pedágios</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    value={qTollCost}
-                    onChange={(e) => setQTollCost(Number(e.target.value) || 0)}
-                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500">Estac.</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    value={qParkingCost}
-                    onChange={(e) => setQParkingCost(Number(e.target.value) || 0)}
-                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500">Taxas</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    value={qTaxesCost}
-                    onChange={(e) => setQTaxesCost(Number(e.target.value) || 0)}
-                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
-                  />
-                </div>
-              </div>
-
-              {/* Regras Anti-Dupla-Contagem */}
-              <div className="col-span-2 rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
-                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-                  Itens Já Inclusos no Valor Acima (Evita Dupla Contagem)
-                </div>
-                <div className="flex flex-wrap gap-3">
-                  <label className="inline-flex items-center gap-1.5 font-semibold">
                     <input
-                      type="checkbox"
-                      checked={qIncludesRoundTrip}
-                      onChange={(e) => setQIncludesRoundTrip(e.target.checked)}
+                      required
+                      value={vehName}
+                      onChange={(e) => setVehName(e.target.value)}
+                      placeholder="Nome (ex.: Sprinter Extra Longa)"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2"
                     />
-                    <span>Ida e Volta inclusas</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={qIncludesFuel}
-                      onChange={(e) => setQIncludesFuel(e.target.checked)}
-                    />
-                    <span>Combustível incluso</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={qIncludesTolls}
-                      onChange={(e) => setQIncludesTolls(e.target.checked)}
-                    />
-                    <span>Pedágios inclusos</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={qIncludesParking}
-                      onChange={(e) => setQIncludesParking(e.target.checked)}
-                    />
-                    <span>Estacionamento incluso</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={qIncludesDriver}
-                      onChange={(e) => setQIncludesDriver(e.target.checked)}
-                    />
-                    <span>Motorista incluso</span>
-                  </label>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Classificação do Preço *
-                </label>
-                <select
-                  value={qPriceStatus}
-                  onChange={(e) => setQPriceStatus(e.target.value as PriceClassification)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white font-bold"
-                >
-                  <option value="CONFIRMED">Confirmado (Preço + Disponibilidade)</option>
-                  <option value="QUOTED">Cotado (Aguardando confirmação)</option>
-                  <option value="ESTIMATED">Estimado (Referência interna)</option>
-                  <option value="PENDING">Pendente (Sem retorno)</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Validade da Cotação
-                </label>
-                <input
-                  type="datetime-local"
-                  value={qValidUntil}
-                  onChange={(e) => setQValidUntil(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2"
-                />
-              </div>
-
-              <div className="col-span-2 flex items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={qAvailDeclared}
-                    onChange={(e) => setQAvailDeclared(e.target.checked)}
-                  />
-                  <span>Fornecedor confirmou disponibilidade de frota</span>
-                </label>
-                <input
-                  value={qSourceChannel}
-                  onChange={(e) => setQSourceChannel(e.target.value)}
-                  placeholder="Canal (WhatsApp, E-mail)"
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 w-36"
-                />
-              </div>
-
-              <div className="col-span-2">
-                <textarea
-                  rows={2}
-                  value={qConditions}
-                  onChange={(e) => setQConditions(e.target.value)}
-                  placeholder="Condições, franquia de km, cancelamento, observações..."
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold"
-              >
-                {saving ? "Salvando..." : "Salvar Cotação & Recalcular Cenários"}
-              </button>
-              {editingQuoteId && (
-                <button
-                  type="button"
-                  onClick={() => setEditingQuoteId(null)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 font-bold text-slate-700"
-                >
-                  Cancelar Revisão
-                </button>
-              )}
-            </div>
-          </form>
-
-          {/* Lista de Cotações do Plano Ativo */}
-          <div className="lg:col-span-6 rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-950">
-              Cotações Terrestres Registradas no Plano ({quotes.length})
-            </h3>
-            {quotes.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">
-                Nenhuma cotação terrestre vinculada a este plano. Registre ao lado para desbloquear cenários <strong>Confirmados</strong> e <strong>Cotados</strong>.
-              </div>
-            ) : (
-              <div className="space-y-3 max-h-[680px] overflow-y-auto pr-1">
-                {quotes.map((q) => {
-                  const expired =
-                    Boolean(q.validUntil) &&
-                    new Date(q.validUntil!).getTime() < Date.now();
-                  const meta = PRICE_CLASSIFICATION_META[q.priceStatus];
-                  return (
-                    <div
-                      key={q.id}
-                      className={`rounded-xl border p-3.5 text-xs space-y-2 ${
-                        expired
-                          ? "bg-amber-50/70 border-amber-300"
-                          : "bg-slate-50 border-slate-200"
-                      }`}
+                    <select
+                      value={vehModality}
+                      onChange={(e) => setVehModality(e.target.value as GroundModality)}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-extrabold text-slate-900">
-                              {q.providerName}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${meta.badgeClass}`}
-                            >
-                              {meta.label}
-                            </span>
-                            <span className="font-mono text-[10px] text-slate-500">
-                              rev. {q.revisionNumber}
-                            </span>
-                            {expired && (
-                              <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">
-                                VENCIDA
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-700 font-semibold mt-0.5">
-                            {q.originLabel} → {q.destinationLabel}{" "}
-                            {q.originIata ? `(Aero ${q.originIata})` : ""}
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            {GROUND_MODALITY_META[q.modality]?.label} • {q.vehicleName || "Veículo padrão"} • {q.distanceKm} km ({formatDuration(q.durationMinutes)})
-                          </div>
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <div className="font-mono tabular-nums text-sm font-black text-slate-950">
-                            {formatBRL(q.totalCalculatedBrl)}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingQuoteId(q.id);
-                              setQProviderId(q.providerId || "");
-                              setQProviderName(q.providerName);
-                              setQVehicleTypeId(q.vehicleTypeId || "");
-                              setQVehicleName(q.vehicleName);
-                              setQModality(q.modality);
-                              setQOriginLabel(q.originLabel);
-                              setQDestinationLabel(q.destinationLabel);
-                              setQOriginIata(q.originIata || "");
-                              setQDistanceKm(q.distanceKm);
-                              setQDurationMin(q.durationMinutes);
-                              setQPricingModel(q.pricingModel);
-                              setQVehiclesQty(q.vehiclesQuantity);
-                              setQDaysCount(q.daysCount);
-                              setQUnitPrice(q.unitPriceBrl);
-                              setQBasePrice(q.basePriceBrl);
-                              setQFuelCost(q.fuelCostBrl);
-                              setQTollCost(q.tollCostBrl);
-                              setQParkingCost(q.parkingCostBrl);
-                              setQTaxesCost(q.taxesFeesBrl);
-                              setQIncludesFuel(q.includesFuel);
-                              setQIncludesTolls(q.includesTolls);
-                              setQIncludesParking(q.includesParking);
-                              setQIncludesDriver(q.includesDriver);
-                              setQIncludesRoundTrip(q.includesRoundTrip);
-                              setQPriceStatus(q.priceStatus);
-                              setQAvailDeclared(q.availabilityDeclared);
-                              setQValidUntil(q.validUntil ? q.validUntil.slice(0, 16) : "");
-                              setQConditions(q.conditionsNotes);
-                            }}
-                            className="mt-1 text-[10px] font-bold text-indigo-700 hover:underline"
-                          >
-                            Revisar Cotação
-                          </button>
-                        </div>
+                      {(Object.keys(GROUND_MODALITY_META) as GroundModality[]).map(
+                        (mod) => (
+                          <option key={mod} value={mod}>
+                            {GROUND_MODALITY_META[mod].label}
+                          </option>
+                        )
+                      )}
+                    </select>
+                    <div className="grid grid-cols-4 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500">
+                          Assentos
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={vehPaxCap}
+                          onChange={(e) => setVehPaxCap(Number(e.target.value) || 1)}
+                          className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
+                        />
                       </div>
-
-                      <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-600">
-                        {q.includesRoundTrip && (
-                          <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200">
-                            Ida/Volta inclusa
-                          </span>
-                        )}
-                        {q.includesFuel && (
-                          <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200">
-                            Combustível incluso
-                          </span>
-                        )}
-                        {q.includesTolls && (
-                          <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200">
-                            Pedágio incluso
-                          </span>
-                        )}
-                        {q.validUntil && (
-                          <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-mono">
-                            Válida até: {new Date(q.validUntil).toLocaleString("pt-BR")}
-                          </span>
-                        )}
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500">
+                          Malas
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={vehBagsCap}
+                          onChange={(e) => setVehBagsCap(Number(e.target.value) || 0)}
+                          className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500">
+                          Vol. m³
+                        </label>
+                        <input
+                          type="number"
+                          step={0.1}
+                          min={0}
+                          value={vehVolM3}
+                          onChange={(e) => setVehVolM3(Number(e.target.value) || 0)}
+                          className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500">
+                          Carga kg
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={vehWeightKg}
+                          onChange={(e) => setVehWeightKg(Number(e.target.value) || 0)}
+                          className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
+                        />
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold"
+                    >
+                      Salvar Tipo de Veículo
+                    </button>
+                  </form>
+
+                  <div className="space-y-2 max-h-80 overflow-y-auto">
+                    {vehicles.map((v) => (
+                      <div
+                        key={v.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="font-extrabold text-slate-900">{v.name}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {GROUND_MODALITY_META[v.modality]?.label}
+                          </div>
+                        </div>
+                        <div className="text-right font-mono text-[11px] text-slate-700">
+                          <strong>{v.passengerCapacity}</strong> pax • {v.cargoVolumeM3} m³ •{" "}
+                          {v.cargoWeightKg} kg
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
