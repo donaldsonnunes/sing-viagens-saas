@@ -2234,6 +2234,13 @@ export default function AdminAssistedQuotesPage() {
                                 )}
                                 <span>Copiar Texto</span>
                               </button>
+                              <Link
+                                href={`/admin/logistica?assistedQuoteId=${encodeURIComponent(q.id)}`}
+                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-xs font-extrabold text-indigo-800 transition"
+                              >
+                                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                                <span>Logística Terrestre</span>
+                              </Link>
                               {!q.convertedOrderId && (
                                 <button
                                   type="button"

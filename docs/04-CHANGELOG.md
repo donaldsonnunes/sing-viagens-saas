@@ -4,6 +4,24 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [5.0.0] — 2026-12-09
+### Adicionado (Módulo de Inteligência Logística Multimodal para Bandas, Artistas & Eventos)
+- **Migration Aditiva no Supabase (`20261209091000_v5_0_0_logistics_intelligence.sql`) + Rollback Seguro (`rollback_v5_0_0_logistics_intelligence.sql`)**:
+  - 6 novas tabelas com RLS habilitado (`ground_providers`, `ground_vehicle_types` com 7 veículos padrão Brasil semeados, `logistics_plans`, `ground_quotes`, `logistics_scenarios`, `logistics_audit_logs`), sem qualquer alteração nas 19 tabelas existentes.
+- **Serviço Geográfico & Aeroportos Alternativos (`src/lib/logistics/geoService.ts`, `brazilAirportCoords.ts`)**:
+  - Geocodificação de origem e evento (Nominatim OpenStreetMap c/ timeout 4s + catálogo offline de 75+ aeroportos e 37 cidades-evento brasileiras), identificação de aeroportos alternativos por raio configurável (padrão `200 km`, `50–400 km`) e cálculo de distância/tempo rodoviário via OSRM com fallback resiliente `HAVERSINE_ESTIMATED`.
+- **Motor Independente de Capacidade, Custos e Cenários A–G (`capacityEngine.ts`, `costEngine.ts`, `scenarioOptimizer.ts`)**:
+  - Validação separada de assentos vs. bagagens e instrumentos (`m³`/`kg`), alocação automática de múltiplos veículos ou van de carga de apoio (**Cenário G**).
+  - Prevenção estrita de dupla contagem (`includesFuel`, `includesTolls`, `includesParking`, `includesRoundTrip`), detecção de cotações vencidas (`validUntil`), bloqueio de preço ausente/expirado como R\$ 0, validação de prazo máximo de chegada (`eventArrivalDeadline` + `connectionBufferMinutes`), alertas obrigatórios de instrumentos em companhias aéreas e recomendação restrita a cenários viáveis **Confirmados**.
+- **APIs REST & Interface Admin (`/admin/logistica`)**:
+  - 4 novas rotas REST protegidas por RBAC (`/api/logistics/geo`, `/api/logistics/providers`, `/api/logistics/quotes`, `/api/logistics/plans`), reutilizando integralmente `searchFlightsUnifiedGateway` e `assisted_quotes`.
+  - Nova página `/admin/logistica` com Mapa Interativo OpenStreetMap + diagrama multimodal (`LogisticsRouteMap.tsx`), comparador agrupado de cenários A–G, proposta WhatsApp pronta, gestão de fornecedores/frota, cotações terrestres manuais versionadas e atalhos em `/admin` e `/admin/cotacoes`.
+- **Testes Automatizados (11 Casos Obrigatórios — Seção 12)**:
+  - Nova suíte [tests/logistics.test.ts](file:///c:/Projetos/SingViagens/tests/logistics.test.ts) cobrindo todos os 11 cenários obrigatórios (5, 15, 30 e 50 passageiros, destino sem aeroporto, instrumentos volumosos, cotação ausente, cotação vencida, voo incompatível, ida e volta sem dupla contagem e falha de API externa).
+  - Documentação técnica completa em [docs/07-MODULO-LOGISTICA-VIAGENS.md](file:///c:/Projetos/SingViagens/docs/07-MODULO-LOGISTICA-VIAGENS.md).
+
+---
+
 ## [4.10.2] — 2026-12-08
 ### Ajustado (Bagagem Avulsa Sob Consulta — Sem Soma Estimada + Aviso Legal em Destaque)
 - Atualizados [FlightSearchExperience.tsx](file:///c:/Projetos/SingViagens/src/components/FlightSearchExperience.tsx) e [checkout/page.tsx](file:///c:/Projetos/SingViagens/src/app/checkout/page.tsx):

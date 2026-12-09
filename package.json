@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --import ./tests/register-alias.mjs --test tests/core.test.ts"
+    "test": "node --import ./tests/register-alias.mjs --test tests/core.test.ts tests/logistics.test.ts"
   },
   "dependencies": {
     "lucide-react": "^0.460.0",
