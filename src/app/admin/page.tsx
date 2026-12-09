@@ -766,6 +766,13 @@ export default function AdminPricingPage() {
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <Link
+              href="/admin/logistica"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-500 text-white font-display font-extrabold text-xs hover:bg-indigo-400 transition shadow"
+            >
+              <span>Inteligência Logística</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link
               href="/admin/cotacoes"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-500 text-[#09090B] font-display font-extrabold text-xs hover:bg-sky-400 transition shadow"
             >
