@@ -6,8 +6,11 @@ import {
   PriceAlertLeadItem,
   fetchGroupQuotesFromSupabase,
   insertGroupQuoteToSupabase,
+  updateGroupQuoteInSupabase,
   GroupQuoteItem,
 } from "@/lib/db";
+import { upsertLogisticsPlan } from "@/lib/logistics/logisticsDb";
+import { buildLogisticsPlanFromGroupQuote } from "@/lib/logistics/groupRequestBridge";
 import { getSessionFromRequest, requireAdmin } from "@/lib/authSession";
 import { isSameCityAirports } from "@/data/airports";
 import { extractVercelGeoFromHeaders } from "@/lib/leadIntelligence";
@@ -226,11 +229,26 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, alert: newAlert });
     }
 
-    // 1B. Criar Cotação de Grupo / Excursão (Fase 2 — 4+ passageiros)
+    // 1B. Criar Cotação de Grupo / Banda / Corporativo + Plano Logístico automático (v5.1.0)
     if (body.action === "CREATE_GROUP_QUOTE") {
-      const groupOrigin = String(body.originIata || "GRU").trim().toUpperCase().slice(0, 3);
-      const groupDest = String(body.destinationIata || "GIG").trim().toUpperCase().slice(0, 3);
-      if (isSameCityAirports(groupOrigin, groupDest)) {
+      const groupOrigin = String(body.originIata || "").trim().toUpperCase().slice(0, 3);
+      const groupDest = String(body.destinationIata || "").trim().toUpperCase().slice(0, 3);
+      const originCity = String(body.originCity || "").trim();
+      const eventCity = String(body.eventCity || "").trim();
+
+      if (!groupOrigin && !originCity) {
+        return NextResponse.json(
+          { error: "Informe a cidade (ou aeroporto) de saída do grupo." },
+          { status: 400 }
+        );
+      }
+      if (!groupDest && !eventCity) {
+        return NextResponse.json(
+          { error: "Informe a cidade do evento / destino." },
+          { status: 400 }
+        );
+      }
+      if (groupOrigin.length === 3 && groupDest.length === 3 && isSameCityAirports(groupOrigin, groupDest)) {
         return NextResponse.json(
           {
             error:
@@ -239,25 +257,66 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
+
+      const rawType = String(body.requestType || "GRUPO").toUpperCase();
+      const requestType = (["GRUPO", "BANDA", "CORPORATIVO", "EXCURSAO"].includes(rawType)
+        ? rawType
+        : "GRUPO") as NonNullable<GroupQuoteItem["requestType"]>;
+      const deadlineRaw = String(body.eventArrivalDeadline || "").trim();
+
+      const nowMs = Date.now();
       const quote: GroupQuoteItem = {
-        id: `grp-${Date.now()}`,
+        id: `grp-${nowMs}`,
         leaderName: String(body.leaderName || "Líder de Grupo").trim(),
         leaderEmail: String(body.leaderEmail || "").trim().toLowerCase(),
         leaderWhatsapp: String(body.leaderWhatsapp || "").trim(),
-        eventOrDestination: String(body.eventOrDestination || "Show / Festival").trim(),
-        originIata: groupOrigin,
-        destinationIata: groupDest,
+        eventOrDestination: String(body.eventOrDestination || eventCity || "Show / Festival").trim(),
+        // Colunas legadas NOT NULL: usa IATA informado ou código neutro "---"
+        originIata: groupOrigin.length === 3 ? groupOrigin : "---",
+        destinationIata: groupDest.length === 3 ? groupDest : "---",
         departureDate: String(body.departureDate || "").trim(),
         returnDate: body.returnDate ? String(body.returnDate).trim() : undefined,
-        passengersCount: Math.max(4, Number(body.passengersCount || 4)),
+        passengersCount: Math.max(2, Math.min(500, Number(body.passengersCount || 4))),
         needsHotel: Boolean(body.needsHotel),
         splitPaymentLink: body.splitPaymentLink !== false,
-        notes: String(body.notes || "").trim(),
+        notes: String(body.notes || "").trim().slice(0, 2000),
         status: "NOVO",
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(nowMs).toISOString(),
+        requestType,
+        companyName: String(body.companyName || "").trim().slice(0, 160),
+        originCity,
+        eventCity,
+        eventAddress: String(body.eventAddress || "").trim().slice(0, 240),
+        eventArrivalDeadline: deadlineRaw
+          ? deadlineRaw.length === 16
+            ? `${deadlineRaw}:00-03:00`
+            : deadlineRaw
+          : null,
+        checkedBagsCount: Math.max(0, Number(body.checkedBagsCount ?? 0)),
+        specialBagsCount: Math.max(0, Number(body.specialBagsCount ?? 0)),
+        instrumentsNotes: String(body.instrumentsNotes || "").trim().slice(0, 1000),
+        needsGroundTransport: Boolean(body.needsGroundTransport),
+        logisticsPlanId: null,
       };
+
       await insertGroupQuoteToSupabase(quote);
-      return NextResponse.json({ success: true, quote });
+
+      // Gera o Plano Logístico em RASCUNHO já vinculado (aparece na caixa de entrada do /admin/logistica)
+      const planId = `log-${nowMs}`;
+      try {
+        const plan = buildLogisticsPlanFromGroupQuote(quote, planId);
+        const saved = await upsertLogisticsPlan(plan);
+        if (saved.ok) {
+          quote.logisticsPlanId = planId;
+          await updateGroupQuoteInSupabase(quote.id, { logisticsPlanId: planId });
+        } else {
+          console.warn("[GroupQuote] Plano logístico não criado:", saved.error);
+        }
+      } catch (err) {
+        console.warn("[GroupQuote] Falha ao criar plano logístico:", err);
+      }
+
+      return NextResponse.json({ success: true, quote: { id: quote.id } });
     }
 
     // 2. Atualizar Status de Lead/Alerta no Admin (Restrito a ADMIN)

@@ -1476,6 +1476,18 @@ export interface GroupQuoteItem {
   notes: string;
   status: "NOVO" | "ATENDIDO" | "CONVERTIDO";
   createdAt: string;
+  // v5.1.0 — Campos de logística (Grupos, Bandas & Corporativo)
+  requestType?: "GRUPO" | "BANDA" | "CORPORATIVO" | "EXCURSAO";
+  companyName?: string;
+  originCity?: string;
+  eventCity?: string;
+  eventAddress?: string;
+  eventArrivalDeadline?: string | null;
+  checkedBagsCount?: number;
+  specialBagsCount?: number;
+  instrumentsNotes?: string;
+  needsGroundTransport?: boolean;
+  logisticsPlanId?: string | null;
 }
 
 const DEFAULT_COUPONS: CouponItem[] = [
@@ -1684,6 +1696,17 @@ export async function fetchGroupQuotesFromSupabase(): Promise<GroupQuoteItem[]> 
       notes: r.notes || "",
       status: r.status || "NOVO",
       createdAt: r.created_at,
+      requestType: r.request_type || "GRUPO",
+      companyName: r.company_name || "",
+      originCity: r.origin_city || "",
+      eventCity: r.event_city || "",
+      eventAddress: r.event_address || "",
+      eventArrivalDeadline: r.event_arrival_deadline || null,
+      checkedBagsCount: Number(r.checked_bags_count || 0),
+      specialBagsCount: Number(r.special_bags_count || 0),
+      instrumentsNotes: r.instruments_notes || "",
+      needsGroundTransport: Boolean(r.needs_ground_transport),
+      logisticsPlanId: r.logistics_plan_id || null,
     }));
   } catch {
     return localGroupQuotes;
@@ -1714,9 +1737,48 @@ export async function insertGroupQuoteToSupabase(
         notes: quote.notes,
         status: quote.status,
         created_at: quote.createdAt,
+        request_type: quote.requestType || "GRUPO",
+        company_name: quote.companyName || "",
+        origin_city: quote.originCity || "",
+        event_city: quote.eventCity || "",
+        event_address: quote.eventAddress || "",
+        event_arrival_deadline: quote.eventArrivalDeadline || null,
+        checked_bags_count: quote.checkedBagsCount || 0,
+        special_bags_count: quote.specialBagsCount || 0,
+        instruments_notes: quote.instrumentsNotes || "",
+        needs_ground_transport: Boolean(quote.needsGroundTransport),
+        logistics_plan_id: quote.logisticsPlanId || null,
       }),
     });
   } catch (err) {
     console.warn("Local fallback para insertGroupQuoteToSupabase:", err);
+  }
+}
+
+/** Atualiza status e/ou vínculo logístico de uma solicitação de grupo (v5.1.0). */
+export async function updateGroupQuoteInSupabase(
+  groupQuoteId: string,
+  patch: { status?: GroupQuoteItem["status"]; logisticsPlanId?: string | null }
+): Promise<void> {
+  const local = localGroupQuotes.find((g) => g.id === groupQuoteId);
+  if (local) {
+    if (patch.status) local.status = patch.status;
+    if (patch.logisticsPlanId !== undefined) local.logisticsPlanId = patch.logisticsPlanId;
+  }
+  const body: Record<string, unknown> = {};
+  if (patch.status) body.status = patch.status;
+  if (patch.logisticsPlanId !== undefined) body.logistics_plan_id = patch.logisticsPlanId;
+  if (Object.keys(body).length === 0) return;
+  try {
+    await fetch(
+      `${SUPABASE_URL}/rest/v1/group_quotes?id=eq.${encodeURIComponent(groupQuoteId)}`,
+      {
+        method: "PATCH",
+        headers: supabaseHeaders({ Prefer: "return=minimal" }),
+        body: JSON.stringify(body),
+      }
+    );
+  } catch (err) {
+    console.warn("Local fallback para updateGroupQuoteInSupabase:", err);
   }
 }
