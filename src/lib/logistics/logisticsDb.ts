@@ -11,6 +11,11 @@ import type {
   LogisticsPlanItem,
 } from "@/lib/logistics/types";
 import type { VenueLogisticsHistoryRecord, VenueOutcome } from "@/lib/logistics/venueIntelligence";
+import type {
+  ConsolidatorVertical,
+  HotelQuoteItem,
+  TravelConsolidatorItem,
+} from "@/lib/logistics/consolidatorAdapter";
 
 function hdr(extra?: Record<string, string>) {
   return buildSupabaseServerHeaders(extra);
@@ -523,6 +528,10 @@ function mapVenueHistoryRow(r: any): VenueLogisticsHistoryRecord {
     classification: r.classification || "PENDING",
     recordedByEmail: r.recorded_by_email || "",
     createdAt: r.created_at,
+    hotelName: r.hotel_name || "",
+    hotelConsolidatorName: r.hotel_consolidator_name || "",
+    hotelNightlyBrl: Number(r.hotel_nightly_brl || 0),
+    airSourceChannel: r.air_source_channel || "",
   };
 }
 
@@ -587,6 +596,10 @@ export async function recordVenueLogisticsHistory(
         recorded_by_email: rec.recordedByEmail,
         created_at: rec.createdAt,
         updated_at: rec.createdAt,
+        hotel_name: rec.hotelName || "",
+        hotel_consolidator_name: rec.hotelConsolidatorName || "",
+        hotel_nightly_brl: Number(rec.hotelNightlyBrl || 0),
+        air_source_channel: rec.airSourceChannel || "",
       }),
     });
     if (!res.ok) return { ok: false, error: await res.text().catch(() => `HTTP ${res.status}`) };
@@ -641,4 +654,147 @@ export async function listFeaturedShowVenues(): Promise<FeaturedVenueItem[]> {
   } catch {
     return [];
   }
+}
+
+// ============================================================================
+// v5.3.0 — Consolidadoras B2B (PassHub e outras) + Cotações de Hotéis
+// ============================================================================
+
+export async function listTravelConsolidators(): Promise<TravelConsolidatorItem[]> {
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/travel_consolidators?select=*&order=created_at.asc`,
+      { headers: hdr(), cache: "no-store" }
+    );
+    if (!res.ok) return [];
+    const rows = await res.json();
+    return (Array.isArray(rows) ? rows : []).map((r: any) => ({
+      id: r.id,
+      name: r.name,
+      adapterKey: r.adapter_key || null,
+      verticals: (Array.isArray(r.verticals) ? r.verticals : ["AIR", "HOTEL"]) as ConsolidatorVertical[],
+      portalUrl: r.portal_url || "",
+      contactName: r.contact_name || "",
+      whatsapp: r.whatsapp || "",
+      email: r.email || "",
+      defaultCommissionPercent: Number(r.default_commission_percent || 0),
+      notes: r.notes || "",
+      active: r.active !== false,
+      createdByEmail: r.created_by_email || "",
+      createdAt: r.created_at,
+      updatedAt: r.updated_at || r.created_at,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertTravelConsolidator(
+  item: TravelConsolidatorItem
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/travel_consolidators?on_conflict=id`,
+    {
+      method: "POST",
+      headers: hdr({ Prefer: "resolution=merge-duplicates,return=minimal" }),
+      body: JSON.stringify({
+        id: item.id,
+        name: item.name,
+        adapter_key: item.adapterKey || null,
+        verticals: item.verticals,
+        portal_url: item.portalUrl,
+        contact_name: item.contactName,
+        whatsapp: item.whatsapp,
+        email: item.email,
+        default_commission_percent: Number(item.defaultCommissionPercent || 0),
+        notes: item.notes,
+        active: item.active !== false,
+        created_by_email: item.createdByEmail,
+        updated_at: new Date().toISOString(),
+      }),
+    }
+  );
+  if (!res.ok) return { ok: false, error: await res.text().catch(() => `HTTP ${res.status}`) };
+  return { ok: true };
+}
+
+export async function listHotelQuotes(planId?: string): Promise<HotelQuoteItem[]> {
+  try {
+    const filter = planId
+      ? `logistics_plan_id=eq.${encodeURIComponent(planId)}&`
+      : "";
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/hotel_quotes?${filter}select=*&order=created_at.desc&limit=100`,
+      { headers: hdr(), cache: "no-store" }
+    );
+    if (!res.ok) return [];
+    const rows = await res.json();
+    return (Array.isArray(rows) ? rows : []).map((r: any) => ({
+      id: r.id,
+      logisticsPlanId: r.logistics_plan_id,
+      consolidatorId: r.consolidator_id || null,
+      consolidatorName: r.consolidator_name || "PassHub",
+      hotelName: r.hotel_name || "",
+      hotelAddress: r.hotel_address || "",
+      distanceToVenueKm: Number(r.distance_to_venue_km || 0),
+      roomsCount: Number(r.rooms_count || 1),
+      roomType: r.room_type || "Standard Duplo",
+      nightsCount: Number(r.nights_count || 1),
+      nightlyRateBrl: Number(r.nightly_rate_brl || 0),
+      taxesFeesBrl: Number(r.taxes_fees_brl || 0),
+      breakfastIncluded: r.breakfast_included !== false,
+      freeCancellation: Boolean(r.free_cancellation),
+      totalCalculatedBrl: Number(r.total_calculated_brl || 0),
+      priceStatus: r.price_status || "QUOTED",
+      availabilityDeclared: r.availability_declared !== false,
+      validUntil: r.valid_until || null,
+      sourceType: r.source_type === "API_ADAPTER" ? "API_ADAPTER" : "MANUAL",
+      conditionsNotes: r.conditions_notes || "",
+      revisionNumber: Number(r.revision_number || 1),
+      recordedByEmail: r.recorded_by_email || "",
+      createdAt: r.created_at,
+      updatedAt: r.updated_at || r.created_at,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertHotelQuote(
+  item: HotelQuoteItem
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/hotel_quotes?on_conflict=id`,
+    {
+      method: "POST",
+      headers: hdr({ Prefer: "resolution=merge-duplicates,return=minimal" }),
+      body: JSON.stringify({
+        id: item.id,
+        logistics_plan_id: item.logisticsPlanId,
+        consolidator_id: item.consolidatorId || null,
+        consolidator_name: item.consolidatorName,
+        hotel_name: item.hotelName,
+        hotel_address: item.hotelAddress,
+        distance_to_venue_km: Number(item.distanceToVenueKm || 0),
+        rooms_count: Math.max(1, Math.round(item.roomsCount)),
+        room_type: item.roomType,
+        nights_count: Math.max(1, Math.round(item.nightsCount)),
+        nightly_rate_brl: Number(item.nightlyRateBrl || 0),
+        taxes_fees_brl: Number(item.taxesFeesBrl || 0),
+        breakfast_included: item.breakfastIncluded !== false,
+        free_cancellation: Boolean(item.freeCancellation),
+        total_calculated_brl: Number(item.totalCalculatedBrl || 0),
+        price_status: item.priceStatus,
+        availability_declared: item.availabilityDeclared !== false,
+        valid_until: item.validUntil || null,
+        source_type: item.sourceType,
+        conditions_notes: item.conditionsNotes,
+        revision_number: item.revisionNumber,
+        recorded_by_email: item.recordedByEmail,
+        updated_at: new Date().toISOString(),
+      }),
+    }
+  );
+  if (!res.ok) return { ok: false, error: await res.text().catch(() => `HTTP ${res.status}`) };
+  return { ok: true };
 }

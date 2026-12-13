@@ -58,6 +58,12 @@ import type {
   VenueInsightsResult,
   VenueLogisticsSuggestion,
 } from "@/lib/logistics/venueIntelligence";
+import type {
+  AirChannelComparison,
+  ConsolidatorAdapterStatus,
+  HotelQuoteItem,
+  TravelConsolidatorItem,
+} from "@/lib/logistics/consolidatorAdapter";
 import type { GroupQuoteItem } from "@/lib/db";
 
 interface GeoAnalysisState {
@@ -109,10 +115,35 @@ export function LogisticsIntelligenceWorkspace({
   // Assistente Guiado (1..5) + Gaveta/Modal de Gestão de Fornecedores e Veículos
   const [step, setStep] = useState<WizardStep>(1);
   const [showProvidersModal, setShowProvidersModal] = useState(false);
-  const [providersModalTab, setProvidersModalTab] = useState<"PROVIDERS" | "VEHICLES">(
-    "PROVIDERS"
-  );
+  const [providersModalTab, setProvidersModalTab] = useState<
+    "PROVIDERS" | "VEHICLES" | "CONSOLIDATORS"
+  >("PROVIDERS");
   const [showInlineNewProvider, setShowInlineNewProvider] = useState(false);
+  const [consolidators, setConsolidators] = useState<TravelConsolidatorItem[]>([]);
+  const [passhubStatus, setPasshubStatus] = useState<ConsolidatorAdapterStatus | null>(null);
+  const [hotelQuotes, setHotelQuotes] = useState<HotelQuoteItem[]>([]);
+  const [airChannelComparison, setAirChannelComparison] =
+    useState<AirChannelComparison | null>(null);
+  const [manualAirSource, setManualAirSource] = useState("PassHub (Consolidadora B2B)");
+
+  // Formulário de Hotel (PassHub / Consolidadora / Direto) na Etapa 4
+  const [hConsolidatorName, setHConsolidatorName] = useState("PassHub (Consolidadora B2B)");
+  const [hHotelName, setHHotelName] = useState("");
+  const [hRoomType, setHRoomType] = useState("Standard Duplo");
+  const [hRoomsCount, setHRoomsCount] = useState(4);
+  const [hNightsCount, setHNightsCount] = useState(2);
+  const [hNightlyRate, setHNightlyRate] = useState(380);
+  const [hTaxes, setHTaxes] = useState(0);
+  const [hDistanceKm, setHDistanceKm] = useState(3);
+  const [hBreakfast, setHBreakfast] = useState(true);
+  const [hFreeCancel, setHFreeCancel] = useState(true);
+  const [hPriceStatus, setHPriceStatus] = useState<PriceClassification>("QUOTED");
+
+  // Formulário de Nova Consolidadora no Modal
+  const [cName, setCName] = useState("");
+  const [cPortalUrl, setCPortalUrl] = useState("");
+  const [cContact, setCContact] = useState("");
+  const [cWhatsapp, setCWhatsapp] = useState("");
   const [groupQuotes, setGroupQuotes] = useState<GroupQuoteItem[]>([]);
   const [showGroupInbox, setShowGroupInbox] = useState(true);
   const [venueInsights, setVenueInsights] = useState<VenueInsightsResult | null>(null);
@@ -312,8 +343,10 @@ export function LogisticsIntelligenceWorkspace({
       if (res.ok && data.plan) {
         populatePlanForm(data.plan);
         setQuotes(data.quotes || []);
+        setHotelQuotes(data.hotelQuotes || []);
         setOptimization(data.optimization || null);
         setVenueInsights(data.venueInsights || null);
+        setAirChannelComparison(data.airChannelComparison || null);
         if (Array.isArray(data.vehicles)) setVehicles(data.vehicles);
       }
     },
@@ -338,6 +371,8 @@ export function LogisticsIntelligenceWorkspace({
         const gqList: GroupQuoteItem[] = plansData.groupQuotes || [];
         setPlans(list);
         setGroupQuotes(gqList);
+        if (Array.isArray(plansData.consolidators)) setConsolidators(plansData.consolidators);
+        if (plansData.passhubStatus) setPasshubStatus(plansData.passhubStatus);
 
         if (initialGroupQuoteId) {
           const linkedByGroup = list.find((p) => p.groupQuoteId === initialGroupQuoteId);
@@ -627,16 +662,101 @@ export function LogisticsIntelligenceWorkspace({
       totalGroupPriceBrl: price,
       priceStatus: manualAirStatus,
       checkedBagsIncludedPerPax: 0,
-      source: "Tarifa Aérea Grupo/Manual",
+      source: manualAirSource || "PassHub (Consolidadora B2B)",
       isAlternativeAirport: manualAirAlt,
     };
     const nextAir = [...airOptionsSnapshot, newOpt];
     setAirOptionsSnapshot(nextAir);
     const saved = await handleSavePlan(nextAir);
     if (saved) {
+      await loadPlanDetails(saved.id);
       setFeedback(
-        `Voo ${newOpt.airline} ${newOpt.flightCode} (${newOpt.originIata}→${newOpt.destinationIata}) adicionado ao plano!`
+        `Voo ${newOpt.airline} ${newOpt.flightCode} (${newOpt.source}) adicionado ao plano!`
       );
+    }
+  };
+
+  const handleSaveHotelQuote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg("");
+    try {
+      let planIdToUse = activePlanId;
+      if (!planIdToUse) {
+        const saved = await handleSavePlan();
+        if (!saved) return;
+        planIdToUse = saved.id;
+      }
+      const res = await fetch("/api/logistics/consolidators", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "UPSERT_HOTEL_QUOTE",
+          logisticsPlanId: planIdToUse,
+          consolidatorName: hConsolidatorName,
+          hotelName: hHotelName,
+          roomType: hRoomType,
+          roomsCount: hRoomsCount,
+          nightsCount: hNightsCount,
+          nightlyRateBrl: hNightlyRate,
+          taxesFeesBrl: hTaxes,
+          distanceToVenueKm: hDistanceKm,
+          breakfastIncluded: hBreakfast,
+          freeCancellation: hFreeCancel,
+          priceStatus: hPriceStatus,
+          passengersCount,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Erro ao salvar cotação de hotel.");
+        return;
+      }
+      setHHotelName("");
+      await loadPlanDetails(planIdToUse);
+      setFeedback(
+        `Hotel "${data.hotelQuote.hotelName}" (${data.hotelQuote.consolidatorName}) salvo: ${formatBRL(
+          data.hotelQuote.totalCalculatedBrl
+        )}!`
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveConsolidator = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/logistics/consolidators", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "UPSERT_CONSOLIDATOR",
+          name: cName,
+          portalUrl: cPortalUrl,
+          contactName: cContact,
+          whatsapp: cWhatsapp,
+          verticals: ["AIR", "HOTEL", "CAR_RENTAL"],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Erro ao salvar consolidadora.");
+        return;
+      }
+      setConsolidators((prev) => [
+        ...prev.filter((c) => c.id !== data.consolidator.id),
+        data.consolidator,
+      ]);
+      setCName("");
+      setCPortalUrl("");
+      setCContact("");
+      setCWhatsapp("");
+      setFeedback(`Consolidadora "${data.consolidator.name}" cadastrada!`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -2045,10 +2165,30 @@ export function LogisticsIntelligenceWorkspace({
             </div>
           )}
 
-          {/* Adicionar Tarifa Aérea Manual / Bloqueio de Grupo */}
+          {/* Adicionar Tarifa Aérea via Consolidadora (PassHub) ou Bloqueio de Grupo */}
           <div className="rounded-xl bg-indigo-50/60 border border-indigo-200 p-4 space-y-3">
-            <div className="text-xs font-extrabold text-indigo-950">
-              Ou lançar Tarifa Aérea Negociada / Bloqueio de Grupo ({passengersCount} pax):
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-extrabold text-indigo-950">
+                Lançar Tarifa Aérea de Consolidadora (PassHub) ou Bloqueio de Grupo ({passengersCount} pax):
+              </div>
+              <select
+                value={manualAirSource}
+                onChange={(e) => setManualAirSource(e.target.value)}
+                className="rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs font-bold text-indigo-900"
+              >
+                <option value="PassHub (Consolidadora B2B)">Canal: PassHub (Consolidadora)</option>
+                {consolidators
+                  .filter((c) => !c.name.toLowerCase().includes("passhub"))
+                  .map((c) => (
+                    <option key={c.id} value={c.name}>
+                      Canal: {c.name}
+                    </option>
+                  ))}
+                <option value="Milhas Sing (Manual)">Canal: Milhas Sing</option>
+                <option value="Tarifa Direta / Bloqueio Cia Aérea">
+                  Canal: Bloqueio Direto Cia Aérea
+                </option>
+              </select>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-xs">
               <div>
@@ -2156,6 +2296,43 @@ export function LogisticsIntelligenceWorkspace({
               <span>Aeroporto alternativo próximo ao evento (Cenário F)</span>
             </label>
           </div>
+
+          {/* Comparativo Automático: Milhas Sing vs. Consolidadora (PassHub) vs. Direta */}
+          {airChannelComparison?.hasComparison && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div>
+                <div className="text-[10px] font-mono font-extrabold uppercase text-emerald-700">
+                  Comparativo de Canais Aéreos (Milhas vs. Consolidadora PassHub)
+                </div>
+                <div className="font-extrabold text-emerald-950 mt-0.5">
+                  Melhor canal neste plano: {airChannelComparison.winnerLabel}
+                  {airChannelComparison.savingsVsRunnerUpBrl > 0
+                    ? ` — Economia de ${formatBRL(airChannelComparison.savingsVsRunnerUpBrl)} frente ao 2º canal`
+                    : ""}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 font-mono text-[11px]">
+                {airChannelComparison.bestMilesOption && (
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200">
+                    Milhas: <strong>{formatBRL(airChannelComparison.bestMilesOption.totalGroupPriceBrl)}</strong>
+                  </span>
+                )}
+                {airChannelComparison.bestConsolidatorOption && (
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200">
+                    PassHub/Consol.:{" "}
+                    <strong>
+                      {formatBRL(airChannelComparison.bestConsolidatorOption.totalGroupPriceBrl)}
+                    </strong>
+                  </span>
+                )}
+                {airChannelComparison.bestDirectOption && (
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200">
+                    Direta: <strong>{formatBRL(airChannelComparison.bestDirectOption.totalGroupPriceBrl)}</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Lista de Voos Anexados */}
           <div className="space-y-2">
@@ -2845,6 +3022,181 @@ export function LogisticsIntelligenceWorkspace({
             </div>
           </div>
 
+          {/* Bloco de Hospedagem / Hotéis (PassHub ou Hotel Direto) na Etapa 4 */}
+          <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-950 flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-indigo-600" />
+                  <span>Hospedagem / Hotéis do Grupo (PassHub ou Hotel Direto)</span>
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Opcional: registre cotações de hotéis da PassHub ou de hotéis parceiros — o hotel selecionado também entra na memória preditiva desta casa de show.
+                </p>
+              </div>
+              {venueInsights?.recommendedHotels &&
+                venueInsights.recommendedHotels.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="font-bold text-indigo-700">Já usados nesta casa:</span>
+                    {venueInsights.recommendedHotels.map((rh, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => {
+                          setHHotelName(rh.hotelName);
+                          setHConsolidatorName(rh.consolidatorName || "PassHub (Consolidadora B2B)");
+                          if (rh.avgNightlyBrl > 0) setHNightlyRate(rh.avgNightlyBrl);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-900 font-bold"
+                      >
+                        {rh.hotelName} ({rh.timesUsed}x
+                        {rh.avgNightlyBrl > 0 ? ` • ~${formatBRL(rh.avgNightlyBrl)}/noite` : ""})
+                      </button>
+                    ))}
+                  </div>
+                )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
+              <form
+                onSubmit={handleSaveHotelQuote}
+                className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+              >
+                <div className="col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Consolidadora / Canal
+                  </label>
+                  <select
+                    value={hConsolidatorName}
+                    onChange={(e) => setHConsolidatorName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
+                  >
+                    <option value="PassHub (Consolidadora B2B)">PassHub (Consolidadora B2B)</option>
+                    {consolidators
+                      .filter((c) => !c.name.toLowerCase().includes("passhub"))
+                      .map((c) => (
+                        <option key={c.id} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    <option value="Hotel Direto">Hotel Direto</option>
+                  </select>
+                </div>
+                <div className="col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Nome do Hotel *
+                  </label>
+                  <input
+                    required
+                    value={hHotelName}
+                    onChange={(e) => setHHotelName(e.target.value)}
+                    placeholder="Ex.: Barretos Park Hotel"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Quartos</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={hRoomsCount}
+                    onChange={(e) => setHRoomsCount(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Noites</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={hNightsCount}
+                    onChange={(e) => setHNightsCount(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Diária (R$)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={hNightlyRate}
+                    onChange={(e) => setHNightlyRate(Number(e.target.value) || 0)}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Status</label>
+                  <select
+                    value={hPriceStatus}
+                    onChange={(e) => setHPriceStatus(e.target.value as PriceClassification)}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white"
+                  >
+                    <option value="CONFIRMED">Confirmado</option>
+                    <option value="QUOTED">Cotado</option>
+                    <option value="ESTIMATED">Estimado</option>
+                  </select>
+                </div>
+                <div className="col-span-2 sm:col-span-4 flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap gap-3">
+                    <label className="inline-flex items-center gap-1.5 font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={hBreakfast}
+                        onChange={(e) => setHBreakfast(e.target.checked)}
+                      />
+                      <span>Café da manhã</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={hFreeCancel}
+                        onChange={(e) => setHFreeCancel(e.target.checked)}
+                      />
+                      <span>Cancelamento grátis</span>
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold"
+                  >
+                    + Salvar Cotação de Hotel ({formatBRL(hRoomsCount * hNightsCount * hNightlyRate + hTaxes)})
+                  </button>
+                </div>
+              </form>
+
+              <div className="lg:col-span-5 space-y-2 max-h-48 overflow-y-auto">
+                {hotelQuotes.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-slate-500">
+                    Nenhum hotel cotado neste plano ainda.
+                  </div>
+                ) : (
+                  hotelQuotes.map((hq) => (
+                    <div
+                      key={hq.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-start justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-extrabold text-slate-900">{hq.hotelName}</div>
+                        <div className="text-[10px] text-slate-500">
+                          {hq.consolidatorName} • {hq.roomsCount} qto(s) × {hq.nightsCount} noite(s)
+                          {hq.breakfastIncluded ? " • c/ café" : ""}
+                        </div>
+                      </div>
+                      <div className="text-right font-mono font-black text-slate-900 shrink-0">
+                        {formatBRL(hq.totalCalculatedBrl)}
+                        <div className="text-[9px] font-bold text-slate-500 uppercase">
+                          {PRICE_CLASSIFICATION_META[hq.priceStatus]?.label}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <button
               type="button"
@@ -3112,10 +3464,121 @@ export function LogisticsIntelligenceWorkspace({
               >
                 Catálogo de Veículos ({vehicles.length})
               </button>
+              <button
+                type="button"
+                onClick={() => setProvidersModalTab("CONSOLIDATORS")}
+                className={`px-4 py-2 text-xs font-extrabold border-b-2 transition ${
+                  providersModalTab === "CONSOLIDATORS"
+                    ? "border-indigo-600 text-indigo-700"
+                    : "border-transparent text-slate-500"
+                }`}
+              >
+                Consolidadoras / PassHub ({consolidators.length})
+              </button>
             </div>
 
             <div className="p-5 overflow-y-auto space-y-5 text-xs">
-              {providersModalTab === "PROVIDERS" ? (
+              {providersModalTab === "CONSOLIDATORS" ? (
+                <div className="space-y-4">
+                  {passhubStatus && (
+                    <div
+                      className={`rounded-xl border p-4 space-y-1 ${
+                        passhubStatus.mode === "API_LIVE"
+                          ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+                          : "bg-indigo-50 border-indigo-200 text-indigo-950"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-sm">
+                          {passhubStatus.name}
+                        </span>
+                        <span className="font-mono text-[10px] font-black px-2.5 py-0.5 rounded-full bg-white border border-indigo-300">
+                          {passhubStatus.mode === "API_LIVE"
+                            ? "API CONECTADA"
+                            : "MODO HÍBRIDO ATIVO"}
+                        </span>
+                      </div>
+                      <p className="text-[11px]">{passhubStatus.message}</p>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <form onSubmit={handleSaveConsolidator} className="space-y-3">
+                      <div className="font-extrabold text-slate-900">
+                        Cadastrar Outra Consolidadora B2B
+                      </div>
+                      <input
+                        required
+                        value={cName}
+                        onChange={(e) => setCName(e.target.value)}
+                        placeholder="Ex.: RexturAdvance, Sakura, Confiança..."
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                      />
+                      <input
+                        value={cPortalUrl}
+                        onChange={(e) => setCPortalUrl(e.target.value)}
+                        placeholder="URL do portal B2B (opcional)"
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          value={cContact}
+                          onChange={(e) => setCContact(e.target.value)}
+                          placeholder="Executivo / Contato"
+                          className="rounded-xl border border-slate-300 px-3 py-2"
+                        />
+                        <input
+                          value={cWhatsapp}
+                          onChange={(e) => setCWhatsapp(e.target.value)}
+                          placeholder="WhatsApp"
+                          className="rounded-xl border border-slate-300 px-3 py-2"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={saving}
+                        className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold"
+                      >
+                        Salvar Consolidadora
+                      </button>
+                    </form>
+
+                    <div className="space-y-2 max-h-72 overflow-y-auto">
+                      <div className="font-extrabold text-slate-900">
+                        Consolidadoras Cadastradas ({consolidators.length})
+                      </div>
+                      {consolidators.map((c) => (
+                        <div
+                          key={c.id}
+                          className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-extrabold text-slate-900">{c.name}</span>
+                            {c.adapterKey && (
+                              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold">
+                                adapter: {c.adapterKey}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-600">
+                            Verticais: {c.verticals.join(" • ")}
+                          </div>
+                          {c.portalUrl && (
+                            <a
+                              href={c.portalUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[10px] font-bold text-indigo-700 hover:underline block"
+                            >
+                              {c.portalUrl}
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : providersModalTab === "PROVIDERS" ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   <form onSubmit={handleSaveProvider} className="space-y-3">
                     <div className="font-extrabold text-slate-900">

@@ -849,3 +849,125 @@ test("Logística v5.2: Inteligência preditiva prioriza logística APROVADA da m
   assert.equal(estQuote.originIata, "RAO");
   assert.ok(estQuote.totalCalculatedBrl > 0);
 });
+
+// =========================================================================
+// v5.3.0: Consolidadoras B2B (PassHub), Hotéis & Comparativo Milhas vs Consolidadora
+// =========================================================================
+import {
+  compareAirChannels,
+  computeHotelQuoteCost,
+  getPasshubAdapterStatus,
+} from "@/lib/logistics/consolidatorAdapter";
+
+test("Logística v5.3: Comparativo Milhas Sing vs. Consolidadora (PassHub) identifica canal vencedor e economia", () => {
+  const milesOpt = makeAir({
+    id: "air-miles",
+    totalGroupPriceBrl: 15800,
+    source: "Motor Aéreo Sing (EconoMilha)",
+  });
+  const passhubOpt = makeAir({
+    id: "air-passhub",
+    totalGroupPriceBrl: 13900,
+    source: "PassHub (Consolidadora B2B)",
+  });
+
+  const cmp = compareAirChannels([milesOpt, passhubOpt]);
+  assert.equal(cmp.hasComparison, true);
+  assert.equal(cmp.winnerChannel, "CONSOLIDATOR");
+  assert.equal(cmp.savingsVsRunnerUpBrl, 1900);
+  assert.equal(cmp.bestConsolidatorOption?.id, "air-passhub");
+  assert.equal(cmp.bestMilesOption?.id, "air-miles");
+});
+
+test("Logística v5.3: Cálculo de cotação de hotel (PassHub) valida expiração e bloqueia preço zero", () => {
+  const validHotel = computeHotelQuoteCost({
+    quote: {
+      hotelName: "Barretos Park Hotel",
+      consolidatorName: "PassHub (Consolidadora B2B)",
+      roomsCount: 5,
+      nightsCount: 2,
+      nightlyRateBrl: 420,
+      taxesFeesBrl: 200,
+      priceStatus: "CONFIRMED",
+      availabilityDeclared: true,
+      validUntil: FUTURE_VALID_UNTIL,
+    },
+    passengersCount: 10,
+  });
+  assert.equal(validHotel.valid, true);
+  assert.equal(validHotel.roomsSubtotalBrl, 4200);
+  assert.equal(validHotel.totalBrl, 4400);
+  assert.equal(validHotel.costPerPassengerBrl, 440);
+  assert.equal(validHotel.effectiveStatus, "CONFIRMED");
+
+  const expiredHotel = computeHotelQuoteCost({
+    quote: {
+      hotelName: "Hotel Expirado",
+      consolidatorName: "PassHub",
+      roomsCount: 3,
+      nightsCount: 2,
+      nightlyRateBrl: 350,
+      taxesFeesBrl: 0,
+      priceStatus: "CONFIRMED",
+      availabilityDeclared: true,
+      validUntil: PAST_EXPIRED_UNTIL,
+    },
+    passengersCount: 6,
+  });
+  assert.equal(expiredHotel.expired, true);
+  assert.equal(expiredHotel.effectiveStatus, "PENDING");
+});
+
+test("Logística v5.3: Adaptador PassHub detecta modo híbrido vs API live e memória aprende hotéis da casa", () => {
+  const hybrid = getPasshubAdapterStatus({});
+  assert.equal(hybrid.mode, "HYBRID_MANUAL_READY");
+
+  const live = getPasshubAdapterStatus({
+    PASSHUB_API_BASE_URL: "https://api.passhub.com.br",
+    PASSHUB_API_KEY: "test-key",
+  });
+  assert.equal(live.mode, "API_LIVE");
+
+  const venueKey = buildVenueKey({
+    eventAddress: "Parque do Peão",
+    eventCity: "Barretos, SP",
+  });
+  const insights = predictVenueLogistics({
+    venueKey,
+    venueLabel: "Parque do Peão",
+    eventCity: "Barretos, SP",
+    passengersCount: 15,
+    history: [
+      {
+        id: "h-hotel-1",
+        venueKey,
+        venueName: "Parque do Peão",
+        eventCity: "Barretos, SP",
+        scenarioCode: "F",
+        outcome: "APPROVED",
+        passengersCount: 15,
+        originCity: "São Paulo, SP",
+        destinationIata: "RAO",
+        groundProviderName: "TransBanda",
+        groundVehicleName: "Van 15L",
+        groundModality: "VAN_TRANSFER",
+        groundOriginLabel: "RAO",
+        groundDistanceKm: 130,
+        groundDurationMinutes: 110,
+        airCostBrl: 12000,
+        groundCostBrl: 3000,
+        totalCostBrl: 15000,
+        costPerPaxBrl: 1000,
+        classification: "CONFIRMED",
+        recordedByEmail: "admin@singviagens.com.br",
+        createdAt: "2026-12-01T12:00:00Z",
+        hotelName: "Barretos Park Hotel",
+        hotelConsolidatorName: "PassHub (Consolidadora B2B)",
+        hotelNightlyBrl: 420,
+      },
+    ],
+  });
+  assert.equal(insights.recommendedHotels?.length, 1);
+  assert.equal(insights.recommendedHotels?.[0].hotelName, "Barretos Park Hotel");
+  assert.equal(insights.recommendedHotels?.[0].avgNightlyBrl, 420);
+});

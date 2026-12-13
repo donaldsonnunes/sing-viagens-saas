@@ -4,6 +4,22 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [5.3.0] — 2026-12-13
+### Adicionado (Consolidadoras B2B — PassHub + Hotéis + Comparativo Milhas vs. Consolidadora)
+- **Migration Aditiva (`20261213133000_v5_3_0_consolidators_and_hotels.sql` + rollback)**:
+  - Nova tabela `travel_consolidators` (com RLS) já semeada com **PassHub (Consolidadora B2B)** para `AIR`, `HOTEL`, `CAR_RENTAL` (Mobility) e `REGULAR_BUS` (Buser).
+  - Nova tabela `hotel_quotes` (com RLS) vinculada a `logistics_plans` + ampliação da memória preditiva `venue_logistics_history` com `hotel_name`, `hotel_consolidator_name`, `hotel_nightly_brl` e `air_source_channel`.
+- **Motor & Adaptador Plugável (`src/lib/logistics/consolidatorAdapter.ts` + `/api/logistics/consolidators`)**:
+  - `compareAirChannels()`: compara automaticamente **Milhas Sing** vs. **Consolidadora (PassHub)** vs. **Tarifa Direta**, destacando o canal vencedor e a economia real.
+  - `computeHotelQuoteCost()`: calcula quartos × noites × diária + taxas com validação de validade (`validUntil`) e bloqueio de preço zero.
+  - `getPasshubAdapterStatus()`: opera em modo híbrido imediato e ativa automaticamente para `API_LIVE` quando `PASSHUB_API_BASE_URL` e `PASSHUB_API_KEY` forem configuradas na Vercel.
+- **Interface Unificada em `/admin/logistica`**:
+  - Etapa 3: seletor de canal/consolidadora (**PassHub**) e banner automático **Milhas vs. PassHub**.
+  - Etapa 4: novo bloco **Hospedagem / Hotéis (PassHub ou Direto)** com atalhos 1-clique dos **hotéis já usados naquela casa de show**.
+  - Modal de Gestão: 3ª aba **Consolidadoras / PassHub** para status da API e cadastro de novas consolidadoras (RexturAdvance, Sakura, Confiança, etc.).
+
+---
+
 ## [5.2.0] — 2026-12-13
 ### Adicionado (Integração `/servicos/viagens-corporativas-e-grupos` + Inteligência Preditiva por Casa de Show)
 - **Vínculo Direto com `/servicos/viagens-corporativas-e-grupos` (`v5.1.0`)**:

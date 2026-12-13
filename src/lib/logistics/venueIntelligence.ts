@@ -48,6 +48,20 @@ export interface VenueLogisticsHistoryRecord {
   classification: string;
   recordedByEmail: string;
   createdAt: string;
+  // v5.3.0 — Aprendizado também de Hotel + Consolidadora (PassHub) + Canal Aéreo
+  hotelName?: string;
+  hotelConsolidatorName?: string;
+  hotelNightlyBrl?: number;
+  airSourceChannel?: string;
+}
+
+export interface VenueHotelSuggestion {
+  hotelName: string;
+  consolidatorName: string;
+  timesUsed: number;
+  timesApproved: number;
+  avgNightlyBrl: number;
+  lastUsedAt: string;
 }
 
 export interface VenueLogisticsSuggestion {
@@ -77,6 +91,7 @@ export interface VenueInsightsResult {
   venueLabel: string;
   totalHistoryMatches: number;
   suggestions: VenueLogisticsSuggestion[];
+  recommendedHotels?: VenueHotelSuggestion[];
   headline: string | null;
 }
 
@@ -293,11 +308,69 @@ export function predictVenueLogistics(params: {
       } — ${top.timesUsed}x, confiança ${top.confidencePercent}%.`
     : null;
 
+  // Agrupa também hotéis já utilizados nesta casa/região (ex.: cotados via PassHub)
+  const hotelMap = new Map<
+    string,
+    {
+      hotelName: string;
+      consolidatorName: string;
+      timesUsed: number;
+      timesApproved: number;
+      nightlySum: number;
+      nightlyCount: number;
+      lastUsedMs: number;
+    }
+  >();
+  for (const r of params.history) {
+    if (r.outcome === "CANCELLED" || !r.hotelName?.trim()) continue;
+    const isMatch =
+      r.venueKey === params.venueKey ||
+      (targetCity && normalizeCityText(r.eventCity) === targetCity);
+    if (!isMatch) continue;
+    const hKey = `${normalizeVenueText(r.hotelName)}|${normalizeVenueText(
+      r.hotelConsolidatorName || ""
+    )}`;
+    const ms = new Date(r.createdAt).getTime();
+    const cur = hotelMap.get(hKey);
+    const nVal = Number(r.hotelNightlyBrl || 0);
+    if (!cur) {
+      hotelMap.set(hKey, {
+        hotelName: r.hotelName,
+        consolidatorName: r.hotelConsolidatorName || "PassHub",
+        timesUsed: 1,
+        timesApproved: r.outcome === "APPROVED" ? 1 : 0,
+        nightlySum: nVal > 0 ? nVal : 0,
+        nightlyCount: nVal > 0 ? 1 : 0,
+        lastUsedMs: ms,
+      });
+    } else {
+      cur.timesUsed += 1;
+      if (r.outcome === "APPROVED") cur.timesApproved += 1;
+      if (nVal > 0) {
+        cur.nightlySum += nVal;
+        cur.nightlyCount += 1;
+      }
+      if (ms > cur.lastUsedMs) cur.lastUsedMs = ms;
+    }
+  }
+  const recommendedHotels: VenueHotelSuggestion[] = Array.from(hotelMap.values())
+    .sort((a, b) => b.timesApproved * 2 + b.timesUsed - (a.timesApproved * 2 + a.timesUsed))
+    .slice(0, 3)
+    .map((h) => ({
+      hotelName: h.hotelName,
+      consolidatorName: h.consolidatorName,
+      timesUsed: h.timesUsed,
+      timesApproved: h.timesApproved,
+      avgNightlyBrl: h.nightlyCount > 0 ? round2(h.nightlySum / h.nightlyCount) : 0,
+      lastUsedAt: new Date(h.lastUsedMs).toISOString(),
+    }));
+
   return {
     venueKey: params.venueKey,
     venueLabel: params.venueLabel,
     totalHistoryMatches: totalMatches,
     suggestions,
+    recommendedHotels,
     headline,
   };
 }

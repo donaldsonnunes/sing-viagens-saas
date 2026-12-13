@@ -6,7 +6,9 @@ import {
   listFeaturedShowVenues,
   listGroundQuotes,
   listGroundVehicleTypes,
+  listHotelQuotes,
   listLogisticsPlans,
+  listTravelConsolidators,
   listVenueLogisticsHistory,
   logLogisticsAudit,
   recordVenueLogisticsHistory,
@@ -15,6 +17,11 @@ import {
   upsertGroundQuote,
   upsertLogisticsPlan,
 } from "@/lib/logistics/logisticsDb";
+import {
+  classifyAirOptionChannel,
+  compareAirChannels,
+  getPasshubAdapterStatus,
+} from "@/lib/logistics/consolidatorAdapter";
 import { optimizeLogisticsScenarios } from "@/lib/logistics/scenarioOptimizer";
 import {
   buildEstimatedQuoteFromSuggestion,
@@ -47,11 +54,12 @@ export async function GET(request: Request) {
   const planId = searchParams.get("planId");
 
   if (planId) {
-    const [plan, quotes, vehicles, venueHistory] = await Promise.all([
+    const [plan, quotes, vehicles, venueHistory, hotelQuotes] = await Promise.all([
       getLogisticsPlanById(planId),
       listGroundQuotes(planId),
       listGroundVehicleTypes(),
       listVenueLogisticsHistory(500),
+      listHotelQuotes(planId),
     ]);
     if (!plan) {
       return NextResponse.json({ error: "Plano logístico não encontrado." }, { status: 404 });
@@ -75,22 +83,33 @@ export async function GET(request: Request) {
       passengersCount: plan.passengersCount,
       history: venueHistory.filter((h) => h.logisticsPlanId !== plan.id),
     });
+    const airChannelComparison = compareAirChannels(plan.airOptionsSnapshot);
     return NextResponse.json({
       ok: true,
       plan,
       quotes,
+      hotelQuotes,
       vehicles,
       optimization,
       venueInsights,
+      airChannelComparison,
     });
   }
 
-  const [plans, groupQuotes, featuredVenues] = await Promise.all([
+  const [plans, groupQuotes, featuredVenues, consolidators] = await Promise.all([
     listLogisticsPlans(),
     fetchGroupQuotesFromSupabase(),
     listFeaturedShowVenues(),
+    listTravelConsolidators(),
   ]);
-  return NextResponse.json({ ok: true, plans, groupQuotes, featuredVenues });
+  return NextResponse.json({
+    ok: true,
+    plans,
+    groupQuotes,
+    featuredVenues,
+    consolidators,
+    passhubStatus: getPasshubAdapterStatus(),
+  });
 }
 
 export async function POST(request: Request) {
@@ -380,14 +399,28 @@ export async function POST(request: Request) {
         updatedAt: new Date().toISOString(),
       };
       await upsertLogisticsPlan(updatedPlan);
-      await recordVenueLogisticsHistory(
-        buildVenueHistoryFromScenario({
-          plan: updatedPlan,
-          scenario: chosen,
-          recordedByEmail: session.email,
-          outcome: "PROPOSED",
-        })
-      );
+      const planHotels = await listHotelQuotes(updatedPlan.id);
+      const bestHotel =
+        planHotels.find((h) => h.priceStatus === "CONFIRMED") ||
+        planHotels.find((h) => h.priceStatus === "QUOTED") ||
+        planHotels[0] ||
+        null;
+      const firstAir = updatedPlan.airOptionsSnapshot[0];
+      const historyRec = buildVenueHistoryFromScenario({
+        plan: updatedPlan,
+        scenario: chosen,
+        recordedByEmail: session.email,
+        outcome: "PROPOSED",
+      });
+      if (bestHotel) {
+        historyRec.hotelName = bestHotel.hotelName;
+        historyRec.hotelConsolidatorName = bestHotel.consolidatorName;
+        historyRec.hotelNightlyBrl = bestHotel.nightlyRateBrl;
+      }
+      if (firstAir) {
+        historyRec.airSourceChannel = classifyAirOptionChannel(firstAir);
+      }
+      await recordVenueLogisticsHistory(historyRec);
       if (updatedPlan.groupQuoteId) {
         await updateGroupQuoteInSupabase(updatedPlan.groupQuoteId, {
           status: "ATENDIDO",
