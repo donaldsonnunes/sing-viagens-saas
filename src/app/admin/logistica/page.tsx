@@ -96,7 +96,7 @@ export default function AdminLogisticaPage() {
             </div>
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight flex items-center gap-2">
               <Route className="w-6 h-6 text-emerald-400" />
-              <span>Logística de Bandas, Artistas &amp; Grandes Eventos</span>
+              <span>Logística de Eventos Esportivos, Atletas, Bandas &amp; Grandes Shows</span>
             </h1>
             <p className="text-xs text-slate-400 max-w-2xl">
               Compare automaticamente cenários aéreos + terrestres (A–G), aeroportos alternativos por raio, capacidade separada de passageiros vs. instrumentos e cotações confirmadas sem dupla contagem.

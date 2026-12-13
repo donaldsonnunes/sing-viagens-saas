@@ -237,14 +237,14 @@ export function PortalShowsAndAlertSection() {
               <div className="space-y-3 max-w-2xl">
                 <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gradient-to-r from-purple-600/25 to-fuchsia-600/25 border border-fuchsia-400/35 text-[11px] font-bold uppercase tracking-widest text-fuchsia-200">
                   <Music className="w-3.5 h-3.5 text-fuchsia-300" />
-                  <span>Agenda de Shows &amp; Destinos Conectados</span>
+                  <span>Agenda de Shows, Eventos &amp; Destinos Conectados</span>
                 </span>
                 <h2 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight text-white leading-[1.1]">
-                  Os maiores palcos do mundo com voo pronto para embarcar
+                  Os maiores palcos, arenas e eventos do mundo com voo pronto para embarcar
                 </h2>
               </div>
               <p className="text-sm text-slate-400 max-w-md leading-relaxed">
-                Simule passagens com datas pensadas para chegar descansado antes da abertura dos portões e economizar frente às companhias aéreas.
+                Simule passagens para shows, festivais e eventos esportivos com datas pensadas para chegar descansado e economizar frente às companhias aéreas.
               </p>
             </div>
 
@@ -315,7 +315,7 @@ export function PortalShowsAndAlertSection() {
                         className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-display font-bold text-xs shadow-[0_8px_24px_rgba(37,99,235,0.45)] transition-all"
                       >
                         <Plane className="w-3.5 h-3.5" />
-                        <span>Simular Voo para este Show</span>
+                        <span>Simular Voo para este Evento</span>
                       </Link>
                       <Link
                         href={`/shows/${slugifyTitle(show.title)}`}
@@ -352,11 +352,11 @@ export function PortalShowsAndAlertSection() {
                     <span>Monitoramento Inteligente de Tarifas</span>
                   </div>
                   <h3 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] tracking-tight">
-                    Avisa no WhatsApp quando a passagem do seu show cair de preço
+                    Avisa no WhatsApp quando a passagem do seu evento cair de preço
                   </h3>
                 </div>
                 <p className="text-xs sm:text-sm text-slate-500 max-w-md">
-                  Informe o show, origem e destino, datas de ida e volta e seu WhatsApp — monitoramos a tarifa diariamente e avisamos na melhor janela.
+                  Informe o show, competição ou evento, origem e destino, datas de ida e volta e seu WhatsApp — monitoramos a tarifa diariamente e avisamos na melhor janela.
                 </p>
               </div>
 
@@ -392,7 +392,7 @@ export function PortalShowsAndAlertSection() {
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
-                        Qual Show, Artista ou Destino? *
+                        Qual Show, Evento, Competição ou Destino? *
                       </label>
                       <div className="flex items-center gap-2 rounded-xl bg-[#F8FAFC] border border-slate-200 focus-within:border-[#2563EB] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2563EB]/15 px-3.5 py-2.5 transition">
                         <Sparkles className="w-4 h-4 text-purple-500 shrink-0" />
@@ -401,7 +401,7 @@ export function PortalShowsAndAlertSection() {
                           required
                           value={showOrEventName}
                           onChange={(e) => setShowOrEventName(e.target.value)}
-                          placeholder="Ex: Rock in Rio, Coldplay, The Town..."
+                          placeholder="Ex: Rock in Rio, Maratona, Campeonato, Coldplay..."
                           className="w-full bg-transparent text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none"
                         />
                       </div>

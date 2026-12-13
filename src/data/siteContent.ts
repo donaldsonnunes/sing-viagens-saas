@@ -16,22 +16,22 @@ export interface ServicePackage {
 export const SERVICES: ServicePackage[] = [
   {
     slug: "viagens-para-shows-e-eventos",
-    title: "Passagens Aéreas para Shows, Festivais e Grandes Eventos",
-    subtitle: "O elo entre você e o seu show: chegue no horário certo e economize nas passagens aéreas.",
+    title: "Passagens Aéreas para Shows, Eventos Esportivos e Festivais",
+    subtitle: "O elo entre você e o seu evento: chegue no horário certo para shows, competições e festivais economizando nas passagens.",
     badge: "Especialidade Sing",
     shortDescription:
-      "Emissão estratégica de passagens aéreas para os maiores shows e festivais do Brasil e do mundo, protegendo você contra as tarifas de pico das companhias.",
+      "Emissão estratégica de passagens aéreas para shows, festivais, eventos esportivos, competições de atletas e congressos no Brasil e no mundo.",
     heroDescription:
-      "Quando um grande show ou festival é anunciado, os preços das passagens aéreas disparam nas companhias. A Sing Turismo utiliza inteligência tarifária e tarifas negociadas para conectar você ao seu evento com economia real e horários seguros.",
+      "Quando um grande show, festival ou campeonato esportivo é anunciado, os preços das passagens aéreas disparam nas companhias. A Sing Turismo utiliza inteligência tarifária e consolidadoras B2B para conectar fãs, atletas e delegações ao seu evento com economia real e horários seguros.",
     priceStartingAt: "Economia comparada em tempo real",
     idealFor:
-      "Fãs de música, casais e amigos viajando para assistir grandes shows, festivais nacionais e turnês internacionais.",
+      "Atletas, delegações esportivas, fãs de música, casais e amigos viajando para grandes shows, festivais, maratonas, campeonatos e eventos internacionais.",
     howItWorks: [
       {
         step: "01",
-        title: "Escolha a Cidade do Show e as Datas",
+        title: "Escolha a Cidade do Evento e as Datas",
         description:
-          "Informe sua cidade de origem, o destino do evento e a quantidade de viajantes (adultos e crianças).",
+          "Informe sua cidade de origem, o destino do show ou competição e a quantidade de viajantes (incluindo atletas, equipe ou família).",
       },
       {
         step: "02",
@@ -48,26 +48,26 @@ export const SERVICES: ServicePackage[] = [
     ],
     deliverables: [
       "Passagens aéreas emitidas com código localizador oficial da companhia",
-      "Horários planejados com margem segura para você não perder nenhum minuto do show",
+      "Horários planejados com margem segura para você não perder o início do show ou da competição",
       "Comparativo transparente entre o valor Sing e a tarifa direta da companhia aérea",
-      "Orientação completa sobre franquia de bagagem e documentos de embarque",
+      "Orientação completa sobre franquia de bagagem, equipamentos esportivos e documentos de embarque",
       "Atendimento ágil pelo WhatsApp em caso de alteração de malha aérea",
     ],
     benefits: [
       {
-        title: "Fuga das Tarifas de Pico em Datas de Show",
+        title: "Fuga das Tarifas de Pico em Datas de Grandes Eventos",
         description:
-          "Enquanto o preço em dinheiro sobe nos dias de festival, nossa emissão inteligente reduz drasticamente o custo do seu voo.",
+          "Enquanto o preço em dinheiro sobe nos dias de festival ou campeonato, nossa emissão inteligente reduz drasticamente o custo do seu voo.",
       },
       {
-        title: "Retorno Planejado Pós-Espetáculo",
+        title: "Retorno Planejado Pós-Evento",
         description:
-          "Selecionamos os melhores horários de volta para que você descanse após o show antes de embarcar.",
+          "Selecionamos os melhores horários de volta para que você descanse após o show ou prova antes de embarcar.",
       },
       {
-        title: "Atendimento de Quem Entende a Emoção do Palco",
+        title: "Atendimento de Quem Entende a Logística de Eventos",
         description:
-          "Cuidamos do seu voo com a mesma atenção que você dedicou para garantir o seu ingresso.",
+          "Cuidamos do seu voo e da sua chegada com precisão, seja para curtir um palco ou competir no mais alto nível.",
       },
     ],
     faqs: [
@@ -207,15 +207,15 @@ export const SERVICES: ServicePackage[] = [
   {
     slug: "viagens-corporativas-e-grupos",
     title: "Passagens Aéreas para Grupos, Bandas e Equipes de Eventos",
-    subtitle: "Coordenação aérea para amigos indo ao mesmo show, artistas, produtoras e empresas.",
-    badge: "Grupos & Corporativo",
+    subtitle: "Coordenação aérea, terrestre e de hospedagem para delegações esportivas, atletas, bandas, produtoras, amigos e empresas.",
+    badge: "Grupos, Atletas & Corporativo",
     shortDescription:
-      "Emissão sincronizada de passagens aéreas para múltiplos passageiros, garantindo que todo o grupo chegue junto pelo melhor custo.",
+      "Emissão sincronizada de passagens aéreas e logística terrestre para delegações de atletas, bandas, equipes técnicas, excursões e empresas.",
     heroDescription:
-      "Seja um grupo de amigos viajando para o mesmo festival ou uma equipe profissional em turnê pelo Brasil, comprar várias passagens de uma vez no site da companhia costuma elevar o preço de todos os assentos. Nós estruturamos a emissão do seu grupo com inteligência tarifária.",
+      "Seja uma delegação de atletas indo para um campeonato, uma banda em turnê, um grupo de amigos em um festival ou uma equipe corporativa, comprar várias passagens de uma vez eleva o custo. Estruturamos voos, aeroportos alternativos, vans/ônibus e hotéis com inteligência tarifária.",
     priceStartingAt: "Atendimento dedicado para múltiplos viajantes",
     idealFor:
-      "Grupos de amigos em festivais, famílias grandes, equipes de produção, artistas e empresas.",
+      "Delegações esportivas e atletas, bandas e equipes de produção, grupos de amigos em shows/eventos, famílias grandes e empresas.",
     howItWorks: [
       {
         step: "01",

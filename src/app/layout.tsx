@@ -27,7 +27,7 @@ const jetbrains = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Sing Viagens e Turismo | O Elo entre Pessoas e Eventos",
   description:
-    "Passagens aéreas para shows, festivais e destinos nacionais e internacionais com comparativo em tempo real nas companhias aéreas.",
+    "Passagens aéreas e logística para shows, festivais, eventos esportivos, atletas e destinos nacionais e internacionais com comparativo em tempo real nas companhias aéreas.",
   icons: {
     icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
     shortcut: "/icon.svg",

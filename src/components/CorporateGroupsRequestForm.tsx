@@ -22,8 +22,8 @@ const REQUEST_TYPE_OPTIONS: Array<{
 }> = [
   {
     value: "BANDA",
-    label: "Banda / Artista / Equipe",
-    hint: "Turnês, shows, festivais e instrumentos",
+    label: "Atletas / Bandas / Equipes",
+    hint: "Eventos esportivos, shows, turnês e equipamentos",
   },
   {
     value: "CORPORATIVO",
@@ -130,10 +130,10 @@ export function CorporateGroupsRequestForm() {
               <span>Solicitação Integrada ao Motor de Inteligência Logística</span>
             </span>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
-              Solicite a Logística Completa do seu Grupo, Banda ou Empresa
+              Solicite a Logística Completa para Atletas, Bandas, Grupos ou Empresas
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Preencha origem, casa de show/local do evento, datas e equipamentos. Nossa equipe compara automaticamente voos, aeroportos alternativos, vans, ônibus fretados e transfers — entregando a opção mais econômica e viável.
+              Preencha origem, local do show ou evento esportivo, datas e equipamentos. Nossa equipe compara automaticamente voos, aeroportos alternativos, vans, ônibus fretados, carros e hotéis — entregando a opção mais econômica e viável.
             </p>
           </div>
           <div className="rounded-2xl bg-white/5 border border-white/10 px-4 py-3 text-xs text-slate-300 space-y-1">
@@ -392,12 +392,12 @@ export function CorporateGroupsRequestForm() {
               <div>
                 <label className="block text-slate-300 font-bold mb-1">
                   <Music className="w-3 h-3 inline mr-1 text-purple-400" />
-                  Instrumentos, Cases ou Equipamentos (se houver)
+                  Instrumentos, Equipamentos Esportivos ou Cases (se houver)
                 </label>
                 <input
                   value={instrumentsNotes}
                   onChange={(e) => setInstrumentsNotes(e.target.value)}
-                  placeholder="Ex.: 1 bateria completa, 2 racks de som, 4 guitarras..."
+                  placeholder="Ex.: bikes, pranchas, tatames, bateria, racks de som..."
                   className="w-full rounded-xl bg-white/10 border border-white/15 px-3.5 py-2.5 text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-400"
                 />
               </div>

@@ -69,7 +69,7 @@ export function Footer() {
             </div>
           </div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Especialistas em conectar você aos maiores shows, festivais e destinos do Brasil e do mundo com passagens aéreas comparadas lado a lado com as companhias aéreas.
+            Especialistas em conectar você aos maiores shows, festivais, eventos esportivos e destinos do Brasil e do mundo com passagens aéreas comparadas lado a lado com as companhias aéreas.
           </p>
           <div className="pt-1 space-y-2 text-xs text-slate-300">
             <a
@@ -111,7 +111,7 @@ export function Footer() {
                 href="/servicos/viagens-para-shows-e-eventos"
                 className="hover:text-white transition"
               >
-                Shows & Festivais
+                Shows & Eventos
               </Link>
             </li>
             <li>

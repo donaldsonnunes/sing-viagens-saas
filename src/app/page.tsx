@@ -35,11 +35,11 @@ const AIRLINE_BRANDS = [
 const EMISSION_MODALITIES = [
   {
     slug: "viagens-para-shows-e-eventos",
-    title: "Shows & Festivais",
-    badge: "Eventos ao Vivo",
+    title: "Shows & Eventos",
+    badge: "Música & Esportes",
     badgeGradient: "from-purple-600 to-fuchsia-600",
     description:
-      "Voos planejados para Rock in Rio, The Town, turnês internacionais e arenas com horários seguros antes e depois do show.",
+      "Voos planejados para shows, festivais, eventos esportivos, campeonatos e arenas com horários seguros antes e depois do evento.",
     icon: Music,
     accentBg: "bg-purple-50 text-purple-600",
   },
@@ -65,11 +65,11 @@ const EMISSION_MODALITIES = [
   },
   {
     slug: "viagens-corporativas-e-grupos",
-    title: "Grupos & Bandas",
+    title: "Grupos, Bandas & Atletas",
     badge: "4+ Passageiros",
     badgeGradient: "from-indigo-600 to-violet-600",
     description:
-      "Logística coordenada para excursões de fãs, famílias, equipes de produção, artistas e viagens corporativas.",
+      "Logística coordenada para delegações esportivas, atletas, bandas, equipes de produção, excursões e viagens corporativas.",
     icon: Users,
     accentBg: "bg-indigo-50 text-[#4F46E5]",
   },
@@ -113,7 +113,7 @@ export default function HomePage() {
               </div>
 
               <h1 className="font-display text-3xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight text-white leading-[1.07]">
-                Voe para os maiores shows do mundo{" "}
+                Voe para os maiores shows e eventos do mundo{" "}
                 <span className="bg-gradient-to-r from-[#60A5FA] via-[#818CF8] to-[#E879F9] bg-clip-text text-transparent">
                   pagando menos que na companhia aérea
                 </span>

@@ -1660,7 +1660,7 @@ export default function CheckoutPage() {
                       Escolha o Horário Disponível
                     </label>
                     <select className="w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-sm">
-                      <option>10:00 — Consultoria Passagens para Shows & Festivais</option>
+                      <option>10:00 — Consultoria Passagens para Shows & Eventos</option>
                       <option>14:30 — Emissão Internacional & Executiva</option>
                       <option>16:00 — Passagens para Grupos & Equipes</option>
                       <option>19:00 — Horário Especial Noturno</option>

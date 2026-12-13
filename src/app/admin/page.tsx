@@ -1776,10 +1776,10 @@ export default function AdminPricingPage() {
               <Music className="w-5 h-5 text-[#BD9472]" />
               <div>
                 <h2 className="font-display text-lg font-extrabold text-[#09090B]">
-                  3. Gestão da Vitrine de Shows & Festivais (Home)
+                  3. Gestão da Vitrine de Shows & Eventos (Home)
                 </h2>
                 <p className="text-xs text-zinc-500">
-                  Cadastre os grandes eventos do momento para conectar fãs direto à pesquisa de passagens.
+                  Cadastre os grandes shows, festivais e eventos esportivos do momento para conectar fãs e atletas direto à pesquisa de passagens.
                 </p>
               </div>
             </div>
