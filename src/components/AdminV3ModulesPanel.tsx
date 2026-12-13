@@ -744,15 +744,23 @@ export function AdminV3ModulesPanel({
                       <span className="font-mono text-[11px] text-zinc-500">
                         {gq.leaderWhatsapp}
                       </span>
-                      <a
-                        href={`https://wa.me/55${cleanPhone}?text=${waText}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-[11px] hover:bg-emerald-700"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>Atender Grupo</span>
-                      </a>
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={`/admin/logistica?groupQuoteId=${encodeURIComponent(gq.id)}`}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold text-[11px] hover:bg-indigo-700"
+                        >
+                          <span>Abrir Logística</span>
+                        </a>
+                        <a
+                          href={`https://wa.me/55${cleanPhone}?text=${waText}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-[11px] hover:bg-emerald-700"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>Atender Grupo</span>
+                        </a>
+                      </div>
                     </div>
                   </div>
                 );

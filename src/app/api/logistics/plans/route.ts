@@ -3,16 +3,32 @@ import { requireAnyAdminModule } from "@/lib/authSession";
 import {
   buildLogisticsProposalWhatsApp,
   getLogisticsPlanById,
+  listFeaturedShowVenues,
   listGroundQuotes,
   listGroundVehicleTypes,
   listLogisticsPlans,
+  listVenueLogisticsHistory,
   logLogisticsAudit,
+  recordVenueLogisticsHistory,
   saveLogisticsScenarios,
+  updateVenueHistoryOutcomeByPlan,
+  upsertGroundQuote,
   upsertLogisticsPlan,
 } from "@/lib/logistics/logisticsDb";
 import { optimizeLogisticsScenarios } from "@/lib/logistics/scenarioOptimizer";
+import {
+  buildEstimatedQuoteFromSuggestion,
+  buildVenueHistoryFromScenario,
+  buildVenueKey,
+  predictVenueLogistics,
+  type VenueLogisticsSuggestion,
+} from "@/lib/logistics/venueIntelligence";
 import { getAssistedQuoteById } from "@/lib/assistedQuotesDb";
-import { fetchPricingConfigFromSupabase } from "@/lib/db";
+import {
+  fetchGroupQuotesFromSupabase,
+  fetchPricingConfigFromSupabase,
+  updateGroupQuoteInSupabase,
+} from "@/lib/db";
 import { searchFlightsUnifiedGateway } from "@/lib/flightGateway";
 import type {
   AirFlightOptionSnapshot,
@@ -31,10 +47,11 @@ export async function GET(request: Request) {
   const planId = searchParams.get("planId");
 
   if (planId) {
-    const [plan, quotes, vehicles] = await Promise.all([
+    const [plan, quotes, vehicles, venueHistory] = await Promise.all([
       getLogisticsPlanById(planId),
       listGroundQuotes(planId),
       listGroundVehicleTypes(),
+      listVenueLogisticsHistory(500),
     ]);
     if (!plan) {
       return NextResponse.json({ error: "Plano logístico não encontrado." }, { status: 404 });
@@ -45,11 +62,35 @@ export async function GET(request: Request) {
       groundQuotes: quotes,
       vehicles,
     });
-    return NextResponse.json({ ok: true, plan, quotes, vehicles, optimization });
+    const venueInsights = predictVenueLogistics({
+      venueKey: buildVenueKey({
+        eventAddress: plan.eventAddress,
+        eventName: plan.eventName,
+        eventCity: plan.eventCity,
+      }),
+      venueLabel: plan.eventAddress || plan.eventName || plan.eventCity,
+      eventCity: plan.eventCity,
+      eventLat: plan.eventLat ?? null,
+      eventLon: plan.eventLon ?? null,
+      passengersCount: plan.passengersCount,
+      history: venueHistory.filter((h) => h.logisticsPlanId !== plan.id),
+    });
+    return NextResponse.json({
+      ok: true,
+      plan,
+      quotes,
+      vehicles,
+      optimization,
+      venueInsights,
+    });
   }
 
-  const plans = await listLogisticsPlans();
-  return NextResponse.json({ ok: true, plans });
+  const [plans, groupQuotes, featuredVenues] = await Promise.all([
+    listLogisticsPlans(),
+    fetchGroupQuotesFromSupabase(),
+    listFeaturedShowVenues(),
+  ]);
+  return NextResponse.json({ ok: true, plans, groupQuotes, featuredVenues });
 }
 
 export async function POST(request: Request) {
@@ -339,6 +380,20 @@ export async function POST(request: Request) {
         updatedAt: new Date().toISOString(),
       };
       await upsertLogisticsPlan(updatedPlan);
+      await recordVenueLogisticsHistory(
+        buildVenueHistoryFromScenario({
+          plan: updatedPlan,
+          scenario: chosen,
+          recordedByEmail: session.email,
+          outcome: "PROPOSED",
+        })
+      );
+      if (updatedPlan.groupQuoteId) {
+        await updateGroupQuoteInSupabase(updatedPlan.groupQuoteId, {
+          status: "ATENDIDO",
+          logisticsPlanId: updatedPlan.id,
+        });
+      }
       await logLogisticsAudit({
         entityType: "logistics_plans",
         entityId: plan.id,
@@ -349,12 +404,92 @@ export async function POST(request: Request) {
         newValue: { selectedScenarioId: chosen.id, totalCostBrl: chosen.totalCostBrl },
       });
 
-      const proposalWhatsApp = buildLogisticsProposalWhatsApp(updatedPlan, chosen);
+      const proposal = buildLogisticsProposalWhatsApp(updatedPlan, chosen);
       return NextResponse.json({
         ok: true,
         plan: updatedPlan,
         selectedScenario: chosen,
-        proposalWhatsApp,
+        proposalWhatsApp: proposal.formattedMessage,
+        whatsappDeepLink: proposal.whatsappDeepLink,
+      });
+    }
+
+    // 4. Aprovar / Confirmar execução do plano (eleva peso preditivo para APPROVED = 1.5x)
+    if (action === "APPROVE_PLAN") {
+      const planId = String(body?.planId || "").trim();
+      const plan = await getLogisticsPlanById(planId);
+      if (!plan) return NextResponse.json({ error: "Plano não encontrado." }, { status: 404 });
+
+      const updatedPlan: LogisticsPlanItem = {
+        ...plan,
+        status: "APROVADO",
+        updatedAt: new Date().toISOString(),
+      };
+      await upsertLogisticsPlan(updatedPlan);
+      await updateVenueHistoryOutcomeByPlan(plan.id, "APPROVED");
+      if (updatedPlan.groupQuoteId) {
+        await updateGroupQuoteInSupabase(updatedPlan.groupQuoteId, {
+          status: "CONVERTIDO",
+          logisticsPlanId: updatedPlan.id,
+        });
+      }
+      await logLogisticsAudit({
+        entityType: "logistics_plans",
+        entityId: plan.id,
+        actorEmail: session.email,
+        actorName: session.name,
+        action: "APPROVE_PLAN",
+        previousValue: { status: plan.status },
+        newValue: { status: "APROVADO" },
+      });
+      return NextResponse.json({ ok: true, plan: updatedPlan });
+    }
+
+    // 5. Aplicar sugestão preditiva da casa de show (gera cotação ESTIMATED para reconfirmação)
+    if (action === "APPLY_VENUE_SUGGESTION") {
+      const planId = String(body?.planId || "").trim();
+      const suggestion = body?.suggestion as VenueLogisticsSuggestion | undefined;
+      const plan = await getLogisticsPlanById(planId);
+      if (!plan) return NextResponse.json({ error: "Plano não encontrado." }, { status: 404 });
+      if (!suggestion) {
+        return NextResponse.json({ error: "Sugestão preditiva inválida." }, { status: 400 });
+      }
+
+      const vehicles = await listGroundVehicleTypes();
+      const draftQuote = buildEstimatedQuoteFromSuggestion({
+        suggestion,
+        plan,
+        vehicles,
+        recordedByEmail: session.email,
+      });
+      const savedQuote = await upsertGroundQuote(draftQuote);
+      if (!savedQuote.ok) {
+        return NextResponse.json({ error: savedQuote.error }, { status: 500 });
+      }
+
+      await logLogisticsAudit({
+        entityType: "ground_quotes",
+        entityId: draftQuote.id,
+        actorEmail: session.email,
+        actorName: session.name,
+        action: "APPLY_VENUE_SUGGESTION",
+        newValue: { patternKey: suggestion.patternKey, quoteId: draftQuote.id },
+      });
+
+      const quotes = await listGroundQuotes(plan.id);
+      const optimization = optimizeLogisticsScenarios({
+        plan,
+        airOptions: plan.airOptionsSnapshot,
+        groundQuotes: quotes,
+        vehicles,
+      });
+      await saveLogisticsScenarios(plan.id, optimization.allScenarios);
+
+      return NextResponse.json({
+        ok: true,
+        quote: draftQuote,
+        quotes,
+        optimization,
       });
     }
 

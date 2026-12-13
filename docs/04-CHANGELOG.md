@@ -4,6 +4,18 @@ Todas as alterações sistêmicas, evoluções de escopo, regras de negócio e a
 
 ---
 
+## [5.2.0] — 2026-12-13
+### Adicionado (Integração `/servicos/viagens-corporativas-e-grupos` + Inteligência Preditiva por Casa de Show)
+- **Vínculo Direto com `/servicos/viagens-corporativas-e-grupos` (`v5.1.0`)**:
+  - Migration aditiva `20261209103000_v5_1_0_group_quotes_logistics_link.sql` (+ rollback) ampliando `group_quotes` com perfil (`BANDA`/`CORPORATIVO`/`GRUPO`/`EXCURSAO`), cidade/endereço da casa de show, prazo de chegada, malas/instrumentos, transporte terrestre e `logistics_plan_id`.
+  - Novo formulário público [CorporateGroupsRequestForm.tsx](file:///c:/Projetos/SingViagens/src/components/CorporateGroupsRequestForm.tsx) em `/servicos/viagens-corporativas-e-grupos` que cria automaticamente um Plano Logístico em rascunho ([groupRequestBridge.ts](file:///c:/Projetos/SingViagens/src/lib/logistics/groupRequestBridge.ts)) exibido na **Caixa de Entrada** de `/admin/logistica` e com botão **"Abrir Logística"** em `/admin`.
+- **Inteligência Preditiva por Casa de Show (`v5.2.0`)**:
+  - Migration aditiva `20261209161500_v5_2_0_venue_logistics_history.sql` (+ rollback) criando `venue_logistics_history` com RLS.
+  - Motor preditivo puro [venueIntelligence.ts](file:///c:/Projetos/SingViagens/src/lib/logistics/venueIntelligence.ts) + endpoint `/api/logistics/venue-insights` que aprende com cada cenário selecionado/aprovado por casa de show (ponderando mesma casa > local <3 km > mesma cidade, recência, similaridade de passageiros e peso `1.5×` para aprovações; ignorando cancelamentos).
+  - Card preditivo no assistente `/admin/logistica` com aplicação 1-clique como **Estimativa** (`APPLY_VENUE_SUGGESTION`, nunca confirmada) e botão **"Aprovar & Fixar na Memória da Casa"** (`APPROVE_PLAN`).
+
+---
+
 ## [5.0.0] — 2026-12-09
 ### Adicionado (Módulo de Inteligência Logística Multimodal para Bandas, Artistas & Eventos)
 - **Migration Aditiva no Supabase (`20261209091000_v5_0_0_logistics_intelligence.sql`) + Rollback Seguro (`rollback_v5_0_0_logistics_intelligence.sql`)**:

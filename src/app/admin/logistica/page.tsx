@@ -10,11 +10,13 @@ export default function AdminLogisticaPage() {
   const [allowed, setAllowed] = useState(false);
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [assistedQuoteId, setAssistedQuoteId] = useState<string | null>(null);
+  const [groupQuoteId, setGroupQuoteId] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       setAssistedQuoteId(params.get("assistedQuoteId"));
+      setGroupQuoteId(params.get("groupQuoteId"));
 
       // Leitura otimista do estado local igual ao /admin e Navbar
       const saved = localStorage.getItem("sing_user");
@@ -128,7 +130,10 @@ export default function AdminLogisticaPage() {
       </section>
 
       <main className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-        <LogisticsIntelligenceWorkspace initialAssistedQuoteId={assistedQuoteId} />
+        <LogisticsIntelligenceWorkspace
+          initialAssistedQuoteId={assistedQuoteId}
+          initialGroupQuoteId={groupQuoteId}
+        />
       </main>
     </div>
   );

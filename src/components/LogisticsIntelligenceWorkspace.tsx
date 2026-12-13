@@ -54,6 +54,11 @@ import {
   LogisticsRouteMap,
   type AirportRoadRouteItem,
 } from "@/components/LogisticsRouteMap";
+import type {
+  VenueInsightsResult,
+  VenueLogisticsSuggestion,
+} from "@/lib/logistics/venueIntelligence";
+import type { GroupQuoteItem } from "@/lib/db";
 
 interface GeoAnalysisState {
   originPoint: GeoPoint | null;
@@ -67,6 +72,7 @@ interface GeoAnalysisState {
 
 interface WorkspaceProps {
   initialAssistedQuoteId?: string | null;
+  initialGroupQuoteId?: string | null;
 }
 
 type WizardStep = 1 | 2 | 3 | 4 | 5;
@@ -96,7 +102,10 @@ function defaultDatePlus(days: number): string {
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: WorkspaceProps) {
+export function LogisticsIntelligenceWorkspace({
+  initialAssistedQuoteId,
+  initialGroupQuoteId,
+}: WorkspaceProps) {
   // Assistente Guiado (1..5) + Gaveta/Modal de Gestão de Fornecedores e Veículos
   const [step, setStep] = useState<WizardStep>(1);
   const [showProvidersModal, setShowProvidersModal] = useState(false);
@@ -104,6 +113,13 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
     "PROVIDERS"
   );
   const [showInlineNewProvider, setShowInlineNewProvider] = useState(false);
+  const [groupQuotes, setGroupQuotes] = useState<GroupQuoteItem[]>([]);
+  const [showGroupInbox, setShowGroupInbox] = useState(true);
+  const [venueInsights, setVenueInsights] = useState<VenueInsightsResult | null>(null);
+  const [applyingSuggestionKey, setApplyingSuggestionKey] = useState<string | null>(null);
+  const [approvingPlan, setApprovingPlan] = useState(false);
+  const [activePlanStatus, setActivePlanStatus] = useState<LogisticsPlanItem["status"]>("RASCUNHO");
+  const [groupQuoteId, setGroupQuoteId] = useState<string>(initialGroupQuoteId || "");
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -231,7 +247,9 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
 
   const populatePlanForm = useCallback((p: LogisticsPlanItem) => {
     setActivePlanId(p.id);
+    setActivePlanStatus(p.status || "RASCUNHO");
     setAssistedQuoteId(p.assistedQuoteId || "");
+    setGroupQuoteId(p.groupQuoteId || "");
     setTitle(p.title);
     setEventName(p.eventName);
     setCustomerName(p.customerName);
@@ -258,6 +276,35 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
     setAirOptionsSnapshot(p.airOptionsSnapshot || []);
   }, []);
 
+  const fetchVenueInsightsForQuery = useCallback(
+    async (params: {
+      eventCity: string;
+      eventAddress?: string;
+      eventName?: string;
+      passengersCount: number;
+    }) => {
+      if (!params.eventCity.trim() && !params.eventAddress?.trim()) return;
+      try {
+        const qs = new URLSearchParams({
+          eventCity: params.eventCity,
+          eventAddress: params.eventAddress || "",
+          eventName: params.eventName || "",
+          passengersCount: String(Math.max(1, params.passengersCount)),
+        });
+        const res = await fetch(`/api/logistics/venue-insights?${qs.toString()}`, {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (res.ok && data.insights) {
+          setVenueInsights(data.insights);
+        }
+      } catch {
+        // não bloqueia fluxo
+      }
+    },
+    []
+  );
+
   const loadPlanDetails = useCallback(
     async (planId: string) => {
       const res = await fetch(`/api/logistics/plans?planId=${encodeURIComponent(planId)}`);
@@ -266,6 +313,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
         populatePlanForm(data.plan);
         setQuotes(data.quotes || []);
         setOptimization(data.optimization || null);
+        setVenueInsights(data.venueInsights || null);
         if (Array.isArray(data.vehicles)) setVehicles(data.vehicles);
       }
     },
@@ -287,8 +335,23 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
         setErrorMsg(plansData.error || "Erro ao carregar planos logísticos.");
       } else {
         const list: LogisticsPlanItem[] = plansData.plans || [];
+        const gqList: GroupQuoteItem[] = plansData.groupQuotes || [];
         setPlans(list);
-        if (initialAssistedQuoteId) {
+        setGroupQuotes(gqList);
+
+        if (initialGroupQuoteId) {
+          const linkedByGroup = list.find((p) => p.groupQuoteId === initialGroupQuoteId);
+          if (linkedByGroup) {
+            await loadPlanDetails(linkedByGroup.id);
+          } else {
+            const gq = gqList.find((x) => x.id === initialGroupQuoteId);
+            if (gq && gq.logisticsPlanId) {
+              await loadPlanDetails(gq.logisticsPlanId);
+            } else {
+              setGroupQuoteId(initialGroupQuoteId);
+            }
+          }
+        } else if (initialAssistedQuoteId) {
           const linked = list.find((p) => p.assistedQuoteId === initialAssistedQuoteId);
           if (linked) {
             await loadPlanDetails(linked.id);
@@ -309,7 +372,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
     } finally {
       setLoading(false);
     }
-  }, [activePlanId, initialAssistedQuoteId, loadPlanDetails]);
+  }, [activePlanId, initialAssistedQuoteId, initialGroupQuoteId, loadPlanDetails]);
 
   useEffect(() => {
     loadInitialData();
@@ -363,6 +426,9 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
     setQuotes([]);
     setOptimization(null);
     setGeoData(null);
+    setVenueInsights(null);
+    setGroupQuoteId("");
+    setActivePlanStatus("RASCUNHO");
     setProposalWhatsApp("");
     setStep(1);
     setFeedback("Novo plano iniciado! Preencha a Etapa 1 e avance passo a passo.");
@@ -376,6 +442,7 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
         action: "UPSERT_PLAN",
         id: activePlanId || undefined,
         assistedQuoteId: assistedQuoteId || null,
+        groupQuoteId: groupQuoteId || null,
         title: title.trim() || `${eventName || eventCity} (${originCity} → ${eventCity})`,
         eventName,
         customerName,
@@ -484,7 +551,15 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
     const saved = await handleSavePlan();
     if (!saved) return;
     setStep(2);
-    await handleAnalyzeGeo(true);
+    await Promise.all([
+      handleAnalyzeGeo(true),
+      fetchVenueInsightsForQuery({
+        eventCity,
+        eventAddress,
+        eventName,
+        passengersCount,
+      }),
+    ]);
     setFeedback(
       "Etapa 1 salva! Veja abaixo os aeroportos mais próximos e distâncias rodoviárias."
     );
@@ -592,15 +667,119 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
         setErrorMsg(data.error || "Erro ao selecionar cenário.");
         return;
       }
-      setProposalWhatsApp(data.proposalWhatsApp || "");
+      setProposalWhatsApp(
+        typeof data.proposalWhatsApp === "string"
+          ? data.proposalWhatsApp
+          : data.proposalWhatsApp?.formattedMessage || ""
+      );
+      setActivePlanStatus("PROPOSTA_PRONTA");
       setFeedback(
-        `Cenário ${scenario.scenarioCode} selecionado! Proposta pronta para enviar no WhatsApp logo abaixo.`
+        `Cenário ${scenario.scenarioCode} selecionado e registrado na memória preditiva da casa de show! Proposta WhatsApp pronta logo abaixo.`
       );
     } catch {
       setErrorMsg("Erro ao selecionar cenário.");
     } finally {
       setSelectingScenarioId(null);
     }
+  };
+
+  const handleApprovePlan = async () => {
+    if (!activePlanId) return;
+    setApprovingPlan(true);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/logistics/plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "APPROVE_PLAN", planId: activePlanId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Erro ao aprovar plano.");
+        return;
+      }
+      setActivePlanStatus("APROVADO");
+      setFeedback(
+        "Plano marcado como APROVADO! Essa logística agora tem peso prioritário na inteligência preditiva para futuros eventos nesta casa de show."
+      );
+      await loadInitialData();
+    } catch {
+      setErrorMsg("Erro de rede ao aprovar plano.");
+    } finally {
+      setApprovingPlan(false);
+    }
+  };
+
+  const handleApplyVenueSuggestion = async (suggestion: VenueLogisticsSuggestion) => {
+    setApplyingSuggestionKey(suggestion.patternKey);
+    setErrorMsg("");
+    try {
+      let planIdToUse = activePlanId;
+      if (!planIdToUse) {
+        const saved = await handleSavePlan();
+        if (!saved) return;
+        planIdToUse = saved.id;
+      }
+      const res = await fetch("/api/logistics/plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "APPLY_VENUE_SUGGESTION",
+          planId: planIdToUse,
+          suggestion,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Não foi possível aplicar a sugestão preditiva.");
+        return;
+      }
+      if (Array.isArray(data.quotes)) setQuotes(data.quotes);
+      if (data.optimization) setOptimization(data.optimization);
+      setStep(4);
+      setFeedback(
+        `Sugestão histórica aplicada como ESTIMATIVA (${suggestion.groundProviderName || "parceiro"} • ${suggestion.groundVehicleName || suggestion.groundModality}). Reconfirme o preço e a disponibilidade na Etapa 4!`
+      );
+    } catch {
+      setErrorMsg("Erro ao aplicar sugestão preditiva.");
+    } finally {
+      setApplyingSuggestionKey(null);
+    }
+  };
+
+  const handleOpenGroupQuote = async (gq: GroupQuoteItem) => {
+    const linked =
+      plans.find((p) => p.groupQuoteId === gq.id) ||
+      (gq.logisticsPlanId ? plans.find((p) => p.id === gq.logisticsPlanId) : undefined);
+    if (linked) {
+      await loadPlanDetails(linked.id);
+      setStep(1);
+      setFeedback(`Solicitação ${gq.id} (${gq.leaderName}) carregada no assistente!`);
+      return;
+    }
+    setActivePlanId(null);
+    setGroupQuoteId(gq.id);
+    setEventName(gq.eventOrDestination || "");
+    setCustomerName(gq.companyName ? `${gq.leaderName} (${gq.companyName})` : gq.leaderName);
+    setCustomerWhatsapp(gq.leaderWhatsapp);
+    setCustomerEmail(gq.leaderEmail);
+    setOriginCity(gq.originCity || gq.originIata || "São Paulo, SP");
+    setEventCity(gq.eventCity || gq.destinationIata || "");
+    setEventAddress(gq.eventAddress || "");
+    setDepartureDate(gq.departureDate || defaultDatePlus(20));
+    setReturnDate(gq.returnDate || "");
+    setTripType(gq.returnDate ? "ROUND_TRIP" : "ONE_WAY");
+    setPassengersCount(gq.passengersCount || 4);
+    setCheckedBagsCount(gq.checkedBagsCount ?? gq.passengersCount ?? 4);
+    setSpecialBagsCount(gq.specialBagsCount || 0);
+    setStep(1);
+    await fetchVenueInsightsForQuery({
+      eventCity: gq.eventCity || gq.eventOrDestination || "",
+      eventAddress: gq.eventAddress || "",
+      eventName: gq.eventOrDestination || "",
+      passengersCount: gq.passengersCount || 4,
+    });
+    setFeedback(`Dados da solicitação ${gq.id} preenchidos na Etapa 1!`);
   };
 
   const handleAddInstrumentPreset = (preset: {
@@ -1120,6 +1299,142 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
           </span>
         </button>
       </div>
+
+      {/* Caixa de Entrada: Solicitações recebidas de /servicos/viagens-corporativas-e-grupos */}
+      {groupQuotes.length > 0 && (
+        <div className="rounded-2xl bg-white border border-indigo-200 shadow-xs overflow-hidden">
+          <div className="px-4 py-3 bg-indigo-50/80 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-indigo-950">
+              <Users className="w-4 h-4 text-indigo-600" />
+              <span>
+                Solicitações do Site — Viagens Corporativas, Bandas &amp; Grupos (
+                {groupQuotes.length})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowGroupInbox((v) => !v)}
+              className="text-[11px] font-bold text-indigo-700 hover:underline"
+            >
+              {showGroupInbox ? "Minimizar lista" : "Ver solicitações"}
+            </button>
+          </div>
+          {showGroupInbox && (
+            <div className="p-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-56 overflow-y-auto">
+              {groupQuotes.slice(0, 9).map((gq) => {
+                const isSelected = Boolean(groupQuoteId && groupQuoteId === gq.id);
+                return (
+                  <div
+                    key={gq.id}
+                    className={`rounded-xl border p-3 text-xs flex flex-col justify-between gap-2 transition ${
+                      isSelected
+                        ? "bg-indigo-50/70 border-indigo-400 ring-1 ring-indigo-300"
+                        : "bg-slate-50 border-slate-200 hover:border-indigo-300"
+                    }`}
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-slate-900 truncate">
+                          {gq.leaderName}
+                          {gq.companyName ? ` • ${gq.companyName}` : ""}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold shrink-0">
+                          {gq.requestType || "GRUPO"} • {gq.passengersCount} pax
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-700 truncate">
+                        <strong>{gq.eventOrDestination}</strong>
+                        {gq.eventAddress ? ` (${gq.eventAddress})` : ""}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {gq.originCity || gq.originIata} → {gq.eventCity || gq.destinationIata} •{" "}
+                        {gq.departureDate}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
+                      <span className="font-mono text-[10px] text-slate-500">
+                        {gq.status}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenGroupQuote(gq)}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-extrabold"
+                      >
+                        Abrir no Assistente
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Inteligência Preditiva por Casa de Show (sugere logísticas já usadas nessa casa) */}
+      {venueInsights && venueInsights.suggestions.length > 0 && (
+        <div className="rounded-2xl bg-gradient-to-r from-[#0B0F19] via-indigo-950 to-[#0B0F19] text-white border border-indigo-400/40 p-4 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+              <div>
+                <div className="text-[10px] font-mono font-extrabold uppercase tracking-wider text-emerald-400">
+                  Inteligência Preditiva • Memória da Casa de Show ({venueInsights.venueLabel})
+                </div>
+                <div className="text-xs font-bold text-white">
+                  {venueInsights.headline}
+                </div>
+              </div>
+            </div>
+            <span className="text-[10px] font-mono text-indigo-200 bg-white/10 px-2.5 py-1 rounded-full">
+              {venueInsights.totalHistoryMatches} histórico(s) compatível(is)
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            {venueInsights.suggestions.map((sug) => (
+              <div
+                key={sug.patternKey}
+                className="rounded-xl bg-white/10 border border-white/15 p-3 text-xs space-y-2 flex flex-col justify-between"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded bg-emerald-500 text-slate-950">
+                      Cenário {sug.scenarioCode} • {sug.confidencePercent}% confiança
+                    </span>
+                    {sug.avgCostPerPaxBrl > 0 && (
+                      <span className="font-mono text-[11px] font-extrabold text-emerald-300">
+                        ~{formatBRL(sug.avgCostPerPaxBrl)}/pax
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-extrabold text-white">
+                    {sug.destinationIata ? `Voo ${sug.destinationIata} + ` : "Rodoviário Direto • "}
+                    {sug.groundVehicleName || sug.groundModality || "Transfer"}
+                  </div>
+                  <div className="text-[11px] text-indigo-200">
+                    Fornecedor: <strong>{sug.groundProviderName || "A confirmar"}</strong>
+                    {sug.avgGroundDistanceKm > 0 ? ` • ${sug.avgGroundDistanceKm} km` : ""}
+                  </div>
+                  <div className="text-[10px] text-slate-300">
+                    {sug.reasons.join(" • ")}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={applyingSuggestionKey === sug.patternKey}
+                  onClick={() => handleApplyVenueSuggestion(sug)}
+                  className="w-full py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-extrabold text-[11px] transition"
+                >
+                  {applyingSuggestionKey === sug.patternKey
+                    ? "Aplicando..."
+                    : "Usar como Possibilidade (Estimativa)"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Stepper Guiado em 5 Etapas */}
       <div className="rounded-2xl bg-white border border-slate-200 p-3 shadow-xs">
@@ -2595,6 +2910,26 @@ export function LogisticsIntelligenceWorkspace({ initialAssistedQuoteId }: Works
                   <MessageCircle className="w-4 h-4" />
                   <span>Gerar Proposta WhatsApp do Recomendado</span>
                 </button>
+              )}
+              {activePlanId && activePlanStatus !== "APROVADO" && (
+                <button
+                  type="button"
+                  disabled={approvingPlan}
+                  onClick={handleApprovePlan}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-xs font-extrabold"
+                  title="Confirma execução e dá peso máximo (1.5x) na memória preditiva desta casa de show"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>
+                    {approvingPlan ? "Aprovando..." : "Aprovar & Fixar na Memória da Casa"}
+                  </span>
+                </button>
+              )}
+              {activePlanStatus === "APROVADO" && (
+                <span className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-extrabold">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Aprovado &amp; Aprendido</span>
+                </span>
               )}
             </div>
           </div>

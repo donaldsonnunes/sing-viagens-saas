@@ -10,6 +10,7 @@ import type {
   GroundVehicleTypeItem,
   LogisticsPlanItem,
 } from "@/lib/logistics/types";
+import type { VenueLogisticsHistoryRecord, VenueOutcome } from "@/lib/logistics/venueIntelligence";
 
 function hdr(extra?: Record<string, string>) {
   return buildSupabaseServerHeaders(extra);
@@ -487,4 +488,157 @@ export function buildLogisticsProposalWhatsApp(
     : `https://wa.me/?text=${encodeURIComponent(formattedMessage)}`;
 
   return { formattedMessage, whatsappDeepLink };
+}
+
+// ============================================================================
+// v5.2.0 — Memória Preditiva por Casa de Show (venue_logistics_history)
+// ============================================================================
+
+
+function mapVenueHistoryRow(r: any): VenueLogisticsHistoryRecord {
+  return {
+    id: r.id,
+    venueKey: r.venue_key || "",
+    venueName: r.venue_name || "",
+    eventCity: r.event_city || "",
+    eventLat: r.event_lat !== null && r.event_lat !== undefined ? Number(r.event_lat) : null,
+    eventLon: r.event_lon !== null && r.event_lon !== undefined ? Number(r.event_lon) : null,
+    logisticsPlanId: r.logistics_plan_id || null,
+    scenarioId: r.scenario_id || null,
+    scenarioCode: r.scenario_code || "",
+    outcome: (r.outcome || "PROPOSED") as VenueOutcome,
+    passengersCount: Number(r.passengers_count || 1),
+    originCity: r.origin_city || "",
+    destinationIata: r.destination_iata || "",
+    groundProviderName: r.ground_provider_name || "",
+    groundVehicleName: r.ground_vehicle_name || "",
+    groundModality: r.ground_modality || "",
+    groundOriginLabel: r.ground_origin_label || "",
+    groundDistanceKm: Number(r.ground_distance_km || 0),
+    groundDurationMinutes: Number(r.ground_duration_minutes || 0),
+    airCostBrl: Number(r.air_cost_brl || 0),
+    groundCostBrl: Number(r.ground_cost_brl || 0),
+    totalCostBrl: Number(r.total_cost_brl || 0),
+    costPerPaxBrl: Number(r.cost_per_pax_brl || 0),
+    classification: r.classification || "PENDING",
+    recordedByEmail: r.recorded_by_email || "",
+    createdAt: r.created_at,
+  };
+}
+
+export async function listVenueLogisticsHistory(limit = 500): Promise<VenueLogisticsHistoryRecord[]> {
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/venue_logistics_history?select=*&order=created_at.desc&limit=${limit}`,
+      { headers: hdr(), cache: "no-store" }
+    );
+    if (!res.ok) return [];
+    const rows = await res.json();
+    return (Array.isArray(rows) ? rows : []).map(mapVenueHistoryRow);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Registra (ou substitui) a logística escolhida para um plano na memória da casa de show.
+ * Um plano mantém apenas 1 registro ativo: a última escolha substitui a anterior.
+ */
+export async function recordVenueLogisticsHistory(
+  rec: VenueLogisticsHistoryRecord
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (rec.logisticsPlanId) {
+      await fetch(
+        `${SUPABASE_URL}/rest/v1/venue_logistics_history?logistics_plan_id=eq.${encodeURIComponent(
+          rec.logisticsPlanId
+        )}&outcome=eq.PROPOSED`,
+        { method: "DELETE", headers: hdr({ Prefer: "return=minimal" }) }
+      );
+    }
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/venue_logistics_history`, {
+      method: "POST",
+      headers: hdr({ Prefer: "return=minimal" }),
+      body: JSON.stringify({
+        id: rec.id,
+        venue_key: rec.venueKey,
+        venue_name: rec.venueName,
+        event_city: rec.eventCity,
+        event_lat: rec.eventLat ?? null,
+        event_lon: rec.eventLon ?? null,
+        logistics_plan_id: rec.logisticsPlanId || null,
+        scenario_id: rec.scenarioId || null,
+        scenario_code: rec.scenarioCode,
+        outcome: rec.outcome,
+        passengers_count: rec.passengersCount,
+        origin_city: rec.originCity,
+        destination_iata: rec.destinationIata,
+        ground_provider_name: rec.groundProviderName,
+        ground_vehicle_name: rec.groundVehicleName,
+        ground_modality: rec.groundModality,
+        ground_origin_label: rec.groundOriginLabel,
+        ground_distance_km: rec.groundDistanceKm,
+        ground_duration_minutes: rec.groundDurationMinutes,
+        air_cost_brl: rec.airCostBrl,
+        ground_cost_brl: rec.groundCostBrl,
+        total_cost_brl: rec.totalCostBrl,
+        cost_per_pax_brl: rec.costPerPaxBrl,
+        classification: rec.classification,
+        recorded_by_email: rec.recordedByEmail,
+        created_at: rec.createdAt,
+        updated_at: rec.createdAt,
+      }),
+    });
+    if (!res.ok) return { ok: false, error: await res.text().catch(() => `HTTP ${res.status}`) };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+}
+
+export async function updateVenueHistoryOutcomeByPlan(
+  planId: string,
+  outcome: VenueOutcome
+): Promise<void> {
+  try {
+    await fetch(
+      `${SUPABASE_URL}/rest/v1/venue_logistics_history?logistics_plan_id=eq.${encodeURIComponent(planId)}`,
+      {
+        method: "PATCH",
+        headers: hdr({ Prefer: "return=minimal" }),
+        body: JSON.stringify({ outcome, updated_at: new Date().toISOString() }),
+      }
+    );
+  } catch {
+    // não bloqueia operação
+  }
+}
+
+export interface FeaturedVenueItem {
+  showId: string;
+  showTitle: string;
+  venueName: string;
+  city: string;
+  destinationIata: string;
+}
+
+/** Casas de show cadastradas na vitrine (featured_shows) para cruzar com a memória logística. */
+export async function listFeaturedShowVenues(): Promise<FeaturedVenueItem[]> {
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/featured_shows?select=id,title,venue_name,city,destination_iata&order=created_at.asc`,
+      { headers: hdr(), cache: "no-store" }
+    );
+    if (!res.ok) return [];
+    const rows = await res.json();
+    return (Array.isArray(rows) ? rows : []).map((r: any) => ({
+      showId: r.id,
+      showTitle: r.title || "",
+      venueName: r.venue_name || "",
+      city: r.city || "",
+      destinationIata: r.destination_iata || "",
+    }));
+  } catch {
+    return [];
+  }
 }

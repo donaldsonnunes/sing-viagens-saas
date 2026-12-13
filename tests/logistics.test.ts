@@ -681,3 +681,171 @@ test("Logística Caso 11: Falha ou indisponibilidade de API externa de mapa/rota
   assert.ok(route.distanceKm > 80 && route.distanceKm < 250);
   assert.ok(route.durationMinutes > 60);
 });
+
+// =========================================================================
+// v5.1.0 & v5.2.0: Ponte Grupos/Corporativo + Inteligência Preditiva por Casa de Show
+// =========================================================================
+import { buildLogisticsPlanFromGroupQuote } from "@/lib/logistics/groupRequestBridge";
+import {
+  buildEstimatedQuoteFromSuggestion,
+  buildVenueKey,
+  predictVenueLogistics,
+  type VenueLogisticsHistoryRecord,
+} from "@/lib/logistics/venueIntelligence";
+
+test("Logística v5.1: Solicitação de /servicos/viagens-corporativas-e-grupos gera Plano Logístico vinculado", () => {
+  const plan = buildLogisticsPlanFromGroupQuote(
+    {
+      id: "grp-999",
+      leaderName: "Carlos Produtor",
+      leaderEmail: "carlos@banda.com.br",
+      leaderWhatsapp: "11998007464",
+      eventOrDestination: "Festa do Peão de Barretos",
+      originIata: "---",
+      destinationIata: "---",
+      departureDate: "2027-08-20",
+      returnDate: "2027-08-22",
+      passengersCount: 18,
+      needsHotel: true,
+      splitPaymentLink: false,
+      notes: "Chegar antes da passagem de som",
+      status: "NOVO",
+      createdAt: "2026-12-09T14:00:00Z",
+      requestType: "BANDA",
+      companyName: "Banda Horizonte",
+      originCity: "São Paulo, SP",
+      eventCity: "Barretos, SP",
+      eventAddress: "Parque do Peão",
+      checkedBagsCount: 18,
+      specialBagsCount: 4,
+      instrumentsNotes: "1 bateria + 3 racks",
+      needsGroundTransport: true,
+    },
+    "log-999"
+  );
+
+  assert.equal(plan.id, "log-999");
+  assert.equal(plan.groupQuoteId, "grp-999");
+  assert.equal(plan.originCity, "São Paulo, SP");
+  assert.equal(plan.eventCity, "Barretos, SP");
+  assert.equal(plan.eventAddress, "Parque do Peão");
+  assert.equal(plan.passengersCount, 18);
+  assert.equal(plan.specialBagsCount, 4);
+  assert.equal(plan.status, "RASCUNHO");
+  assert.match(plan.flexibilityNotes, /TRANSPORTE TERRESTRE/);
+  assert.match(plan.flexibilityNotes, /1 bateria/);
+});
+
+test("Logística v5.2: Inteligência preditiva prioriza logística APROVADA da mesma casa de show e ignora CANCELADA", () => {
+  const venueKey = buildVenueKey({
+    eventAddress: "Parque do Peão",
+    eventName: "Festa do Peão",
+    eventCity: "Barretos, SP",
+  });
+  const nowMs = Date.parse("2026-12-13T12:00:00Z");
+
+  const history: VenueLogisticsHistoryRecord[] = [
+    {
+      id: "h1",
+      venueKey,
+      venueName: "Parque do Peão",
+      eventCity: "Barretos, SP",
+      scenarioCode: "F",
+      outcome: "APPROVED",
+      passengersCount: 15,
+      originCity: "São Paulo, SP",
+      destinationIata: "RAO",
+      groundProviderName: "TransBanda SP",
+      groundVehicleName: "Van Executiva 15 Lugares",
+      groundModality: "VAN_TRANSFER",
+      groundOriginLabel: "Aeroporto RAO",
+      groundDistanceKm: 130,
+      groundDurationMinutes: 110,
+      airCostBrl: 12000,
+      groundCostBrl: 3000,
+      totalCostBrl: 15000,
+      costPerPaxBrl: 1000,
+      classification: "CONFIRMED",
+      recordedByEmail: "admin@singviagens.com.br",
+      createdAt: "2026-11-01T12:00:00Z",
+    },
+    {
+      id: "h2",
+      venueKey,
+      venueName: "Parque do Peão",
+      eventCity: "Barretos, SP",
+      scenarioCode: "F",
+      outcome: "APPROVED",
+      passengersCount: 14,
+      originCity: "São Paulo, SP",
+      destinationIata: "RAO",
+      groundProviderName: "TransBanda SP",
+      groundVehicleName: "Van Executiva 15 Lugares",
+      groundModality: "VAN_TRANSFER",
+      groundOriginLabel: "Aeroporto RAO",
+      groundDistanceKm: 130,
+      groundDurationMinutes: 110,
+      airCostBrl: 11500,
+      groundCostBrl: 2800,
+      totalCostBrl: 14300,
+      costPerPaxBrl: 1021.43,
+      classification: "CONFIRMED",
+      recordedByEmail: "admin@singviagens.com.br",
+      createdAt: "2026-12-01T12:00:00Z",
+    },
+    {
+      id: "h3-cancelled",
+      venueKey,
+      venueName: "Parque do Peão",
+      eventCity: "Barretos, SP",
+      scenarioCode: "E",
+      outcome: "CANCELLED",
+      passengersCount: 15,
+      originCity: "São Paulo, SP",
+      destinationIata: "",
+      groundProviderName: "Ônibus Cancelado",
+      groundVehicleName: "Ônibus 46L",
+      groundModality: "CHARTER_BUS",
+      groundOriginLabel: "São Paulo, SP",
+      groundDistanceKm: 430,
+      groundDurationMinutes: 340,
+      airCostBrl: 0,
+      groundCostBrl: 11000,
+      totalCostBrl: 11000,
+      costPerPaxBrl: 733,
+      classification: "CONFIRMED",
+      recordedByEmail: "admin@singviagens.com.br",
+      createdAt: "2026-12-05T12:00:00Z",
+    },
+  ];
+
+  const insights = predictVenueLogistics({
+    venueKey,
+    venueLabel: "Parque do Peão",
+    eventCity: "Barretos, SP",
+    passengersCount: 15,
+    history,
+    nowMs,
+  });
+
+  assert.equal(insights.totalHistoryMatches, 2, "Registros CANCELLED devem ser ignorados");
+  assert.equal(insights.suggestions.length, 1);
+  const top = insights.suggestions[0];
+  assert.equal(top.destinationIata, "RAO");
+  assert.equal(top.groundProviderName, "TransBanda SP");
+  assert.equal(top.timesUsed, 2);
+  assert.equal(top.timesApproved, 2);
+  assert.ok(top.confidencePercent >= 70);
+
+  // Ao aplicar sugestão histórica, NUNCA pode entrar como CONFIRMED (sempre ESTIMATED)
+  const estQuote = buildEstimatedQuoteFromSuggestion({
+    suggestion: top,
+    plan: makePlan({ passengersCount: 15 }),
+    vehicles: STANDARD_VEHICLES,
+    recordedByEmail: "admin@singviagens.com.br",
+  });
+  assert.equal(estQuote.priceStatus, "ESTIMATED");
+  assert.equal(estQuote.availabilityDeclared, false);
+  assert.equal(estQuote.originIata, "RAO");
+  assert.ok(estQuote.totalCalculatedBrl > 0);
+});

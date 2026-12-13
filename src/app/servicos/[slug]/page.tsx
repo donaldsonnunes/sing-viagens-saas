@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SERVICES } from "@/data/siteContent";
 import { PortalShowsAndAlertSection } from "@/components/PortalShowsAndAlertSection";
+import { CorporateGroupsRequestForm } from "@/components/CorporateGroupsRequestForm";
 import {
   CheckCircle2,
   Sparkles,
@@ -58,10 +59,18 @@ export default async function ServiceLandingPage({
 
           <div className="flex flex-wrap gap-4 pt-3">
             <Link
-              href="/checkout"
+              href={
+                slug === "viagens-corporativas-e-grupos"
+                  ? "#solicitar-logistica-grupo"
+                  : "/checkout"
+              }
               className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-[#BD9472] text-[#0E1B24] font-bold text-sm hover:bg-[#D4AF8E] transition shadow-lg"
             >
-              <span>Contratar ou Agendar Agora</span>
+              <span>
+                {slug === "viagens-corporativas-e-grupos"
+                  ? "Solicitar Logística de Grupo Agora"
+                  : "Contratar ou Agendar Agora"}
+              </span>
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
@@ -76,6 +85,10 @@ export default async function ServiceLandingPage({
 
       {slug === "viagens-para-shows-e-eventos" && (
         <PortalShowsAndAlertSection />
+      )}
+
+      {slug === "viagens-corporativas-e-grupos" && (
+        <CorporateGroupsRequestForm />
       )}
 
       {/* Como Funciona Passo a Passo */}
