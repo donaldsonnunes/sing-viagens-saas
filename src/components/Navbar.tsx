@@ -113,7 +113,7 @@ export function SingCompactSymbol({ className = "w-10 h-10" }: { className?: str
 }
 
 const WHATSAPP_SUPPORT_URL =
-  "https://wa.me/5511998007464?text=Ol%C3%A1%20Sing%20Turismo!%20Quero%20cotar%20uma%20passagem%20a%C3%A9rea.";
+  "https://wa.me/5531988955409?text=Ol%C3%A1%20Sing%20Turismo!%20Quero%20cotar%20uma%20passagem%20a%C3%A9rea.";
 
 export function Navbar() {
   const pathname = usePathname();

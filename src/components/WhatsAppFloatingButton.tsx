@@ -11,7 +11,7 @@ export function WhatsAppFloatingButton() {
 
   return (
     <a
-      href={`https://wa.me/5511998007464?text=${message}`}
+      href={`https://wa.me/5531988955409?text=${message}`}
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Atendimento via WhatsApp"

@@ -111,7 +111,7 @@ export function CorporateGroupsRequestForm() {
       }
       setCreatedId(data.quote?.id || "OK");
     } catch {
-      setErrorMsg("Erro de conexão. Tente novamente ou fale no WhatsApp (11) 99800-7464.");
+      setErrorMsg("Erro de conexão. Tente novamente ou fale no WhatsApp (31) 98895-5409.");
     } finally {
       setSubmitting(false);
     }

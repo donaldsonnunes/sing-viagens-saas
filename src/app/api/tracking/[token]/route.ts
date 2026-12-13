@@ -107,7 +107,7 @@ export async function GET(
       supportWhatsapp: (
         process.env.SING_ADMIN_WHATSAPP?.trim() ||
         process.env.SING_TEAM_WHATSAPP?.trim() ||
-        ""
+        "5531988955409"
       ).replace(/\D/g, ""),
     },
   });

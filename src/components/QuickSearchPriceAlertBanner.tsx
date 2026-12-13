@@ -85,7 +85,7 @@ export function QuickSearchPriceAlertBanner({
     setError("");
     const digits = whatsapp.replace(/\D/g, "");
     if (digits.length < 10) {
-      setError("Informe um WhatsApp válido com DDD (ex.: (11) 99800-7464).");
+      setError("Informe um WhatsApp válido com DDD (ex.: (31) 98895-5409).");
       return;
     }
 
@@ -206,7 +206,7 @@ export function QuickSearchPriceAlertBanner({
                 required
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(formatWhatsApp(e.target.value))}
-                placeholder="(11) 99800-7464"
+                placeholder="(31) 98895-5409"
                 aria-label="Seu WhatsApp para alerta de tarifa"
                 className="w-full bg-transparent text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none tabular-nums"
               />

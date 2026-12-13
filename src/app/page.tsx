@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 
 const WHATSAPP_URL =
-  "https://wa.me/5511998007464?text=Ol%C3%A1%20Sing%20Turismo!%20Quero%20falar%20com%20um%20especialista%20sobre%20passagens%20a%C3%A9reas.";
+  "https://wa.me/5531988955409?text=Ol%C3%A1%20Sing%20Turismo!%20Quero%20falar%20com%20um%20especialista%20sobre%20passagens%20a%C3%A9reas.";
 
 const AIRLINE_BRANDS = [
   { name: "LATAM", sub: "AIRLINES" },
@@ -360,7 +360,7 @@ export default function HomePage() {
 
               <div className="pt-4 border-t border-white/20 flex flex-wrap items-center justify-between gap-4">
                 <span className="text-xs font-semibold text-blue-100 tabular-nums">
-                  Atendimento direto: (11) 99800-7464
+                  Atendimento direto: (31) 98895-5409
                 </span>
                 <a
                   href={WHATSAPP_URL}
