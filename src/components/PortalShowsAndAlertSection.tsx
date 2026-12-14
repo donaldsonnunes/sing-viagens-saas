@@ -39,9 +39,47 @@ interface FeaturedShowCard {
   active?: boolean;
 }
 
+type EventCategoryFilter = "ALL" | "SHOWS" | "ESPORTIVOS" | "DIVERSOS";
+
+function classifyEventCategory(show: FeaturedShowCard): Exclude<EventCategoryFilter, "ALL"> {
+  const haystack = `${show.categoryBadge || ""} ${show.title || ""} ${show.artistOrTour || ""}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  if (
+    /tenis|tennis|esport|atp|wta|itf|cbt|cosat|open|slam|bowl|cup|maratona|ironman|corrida|campeonato|torneio|f1|futebol|atleta|olimp|mundial|roland garros/.test(
+      haystack
+    )
+  ) {
+    return "ESPORTIVOS";
+  }
+
+  if (
+    /show|festival|turne|musica|eletronic|rock|pop|lollapalooza|the town|coachella|tomorrowland|primavera|ultra|acl|palco|artista|banda|concert/.test(
+      haystack
+    )
+  ) {
+    return "SHOWS";
+  }
+
+  return "DIVERSOS";
+}
+
 function resolveShowImage(show: FeaturedShowCard, idx: number): string {
   const custom = String(show.imageUrl || "").trim();
   if (custom) return custom;
+  const cat = classifyEventCategory(show);
+  if (cat === "ESPORTIVOS") {
+    const t = `${show.title} ${show.artistOrTour}`.toLowerCase();
+    if (t.includes("juvenil") || t.includes("junior") || t.includes("banana") || t.includes("cbt") || t.includes("orange")) {
+      return "/shows/tennis-junior-tournament.jpg";
+    }
+    if (t.includes("saibro") || t.includes("rio open") || t.includes("roland")) {
+      return "/shows/tennis-clay-stadium.jpg";
+    }
+    return "/shows/tennis-hard-court-night.jpg";
+  }
   const code = String(show.destinationIata || "").toUpperCase();
   if (code === "GIG" || code === "SDU" || code === "RIO") {
     return "/shows/rock-in-rio-gig.jpg";
@@ -60,6 +98,7 @@ function resolveShowImage(show: FeaturedShowCard, idx: number): string {
     "/shows/the-town-gru.jpg",
     "/shows/rock-in-rio-lis.jpg",
     "/shows/arenas-miami-mia.jpg",
+    "/shows/festival-electronic-stage.jpg",
   ];
   return fallbacks[idx % fallbacks.length];
 }
@@ -89,6 +128,7 @@ function formatWhatsAppInput(raw: string): string {
 
 export function PortalShowsAndAlertSection() {
   const [shows, setShows] = useState<FeaturedShowCard[]>([]);
+  const [eventFilter, setEventFilter] = useState<EventCategoryFilter>("ALL");
   const [showOrEventName, setShowOrEventName] = useState("");
   const [originIata, setOriginIata] = useState("");
   const [destinationIata, setDestinationIata] = useState("");
@@ -248,18 +288,83 @@ export function PortalShowsAndAlertSection() {
               </p>
             </div>
 
-            <div
-              className={`grid grid-cols-1 gap-5 ${
-                shows.length === 1
-                  ? "max-w-md mx-auto"
-                  : shows.length === 2
-                  ? "sm:grid-cols-2 max-w-3xl mx-auto"
-                  : shows.length === 3
-                  ? "sm:grid-cols-2 lg:grid-cols-3"
-                  : "sm:grid-cols-2 lg:grid-cols-4"
-              }`}
-            >
-              {shows.map((show, idx) => (
+            {/* Filtros por categoria: Todos | Shows & Festivais | Eventos Esportivos | Eventos Diversos */}
+            {(() => {
+              const counts = {
+                ALL: shows.length,
+                SHOWS: shows.filter((s) => classifyEventCategory(s) === "SHOWS").length,
+                ESPORTIVOS: shows.filter((s) => classifyEventCategory(s) === "ESPORTIVOS").length,
+                DIVERSOS: shows.filter((s) => classifyEventCategory(s) === "DIVERSOS").length,
+              };
+              const filteredShows =
+                eventFilter === "ALL"
+                  ? shows
+                  : shows.filter((s) => classifyEventCategory(s) === eventFilter);
+              const filterTabs: Array<{ key: EventCategoryFilter; label: string }> = [
+                { key: "ALL", label: "Todos os Eventos" },
+                { key: "SHOWS", label: "Shows & Festivais" },
+                { key: "ESPORTIVOS", label: "Eventos Esportivos" },
+                { key: "DIVERSOS", label: "Eventos Diversos" },
+              ];
+
+              return (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {filterTabs.map((tab) => {
+                      const active = eventFilter === tab.key;
+                      return (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => setEventFilter(tab.key)}
+                          className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold border transition ${
+                            active
+                              ? "bg-[#2563EB] text-white border-[#3B82F6] shadow-[0_6px_20px_rgba(37,99,235,0.4)]"
+                              : "bg-white/[0.05] text-slate-300 border-white/15 hover:bg-white/10 hover:text-white"
+                          }`}
+                        >
+                          <span>{tab.label}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                              active ? "bg-white/20 text-white" : "bg-white/10 text-slate-400"
+                            }`}
+                          >
+                            {counts[tab.key]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {filteredShows.length === 0 ? (
+                    <div className="rounded-3xl border border-dashed border-white/20 bg-white/[0.03] p-10 text-center space-y-3">
+                      <p className="text-sm font-bold text-white">
+                        Em breve novos eventos nesta categoria!
+                      </p>
+                      <p className="text-xs text-slate-400 max-w-md mx-auto">
+                        Já tem um congresso, feira, formatura ou evento específico em mente? Cadastre seu alerta gratuito logo abaixo ou simule direto no buscador.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setEventFilter("ALL")}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white"
+                      >
+                        Ver todos os eventos
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      className={`grid grid-cols-1 gap-5 ${
+                        filteredShows.length === 1
+                          ? "max-w-md mx-auto"
+                          : filteredShows.length === 2
+                          ? "sm:grid-cols-2 max-w-3xl mx-auto"
+                          : filteredShows.length === 3
+                          ? "sm:grid-cols-2 lg:grid-cols-3"
+                          : "sm:grid-cols-2 lg:grid-cols-4"
+                      }`}
+                    >
+                      {filteredShows.map((show, idx) => (
                 <div
                   key={show.id}
                   className="group relative rounded-3xl overflow-hidden bg-[#111827] border border-white/10 hover:border-[#3B82F6]/60 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.8)] transition-all duration-300 hover:-translate-y-1.5 flex flex-col justify-between min-h-[430px]"
@@ -327,8 +432,12 @@ export function PortalShowsAndAlertSection() {
                     </div>
                   </div>
                 </div>
-              ))}
-            </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </section>
       )}
