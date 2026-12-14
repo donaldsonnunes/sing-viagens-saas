@@ -86,7 +86,14 @@ export async function createRecebeAquiCheckout(
   ).replace(/\/+$/, "");
 
   const roundedAmount = Math.round(Number(input.amountBrl || 0) * 100) / 100;
-  const billingType = input.billingType || "UNDEFINED";
+  // Na API v2 da RecebeAqui, "CREDIT_CARD" retorna erro de validação em BillingType;
+  // o valor oficial para checkout com cartão/todos os meios é "ALL" (ou "PIX" / "BOLETO").
+  const billingType =
+    input.billingType === "PIX"
+      ? "PIX"
+      : input.billingType === "BOLETO"
+      ? "BOLETO"
+      : "ALL";
 
   const maxInstallmentCount = Math.min(
     21,
