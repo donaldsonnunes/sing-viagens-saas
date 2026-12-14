@@ -10,6 +10,7 @@ import {
   createRecebeAquiCheckout,
   isRecebeAquiConfigured,
 } from "@/lib/recebeAquiGateway";
+import { generateBacenPixPayload } from "@/lib/pixEmv";
 
 export interface CreatePaymentInput {
   orderId: string;
@@ -40,7 +41,29 @@ export async function createPaymentIntent(
   const baseUrl =
     process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br";
 
-  // 1. Prioridade: Gateway RecebeAqui API v2 (quando RECEBEAQUI_API_TOKEN estiver configurado)
+  // 1. PIX Direto (Taxa Zero): se SING_PIX_KEY estiver cadastrada, gera Copia e Cola BACEN EMV direto
+  const directPixKey = process.env.SING_PIX_KEY?.trim();
+  if (input.paymentMethod === "PIX" && directPixKey) {
+    const beneficiary =
+      process.env.SING_PIX_BENEFICIARY?.trim() || "Sing Viagens e Turismo Ltda";
+    const pixQrCode = generateBacenPixPayload({
+      pixKey: directPixKey,
+      merchantName: beneficiary,
+      merchantCity: "SAO PAULO",
+      amount: input.amount,
+      txid: input.pnr && input.pnr !== "AGUARDANDO" ? input.pnr : input.orderId,
+      description: input.description,
+    });
+    return {
+      provider: "SING_SANDBOX",
+      mode: "PRODUCTION",
+      paymentId: `pix-emv-${input.orderId}`,
+      status: "PENDING",
+      pixQrCode,
+    };
+  }
+
+  // 2. Cartão de Crédito / Demais formas (ou PIX se sem SING_PIX_KEY): Gateway RecebeAqui API v2
   if (isRecebeAquiConfigured()) {
     const billingType =
       input.paymentMethod === "PIX"

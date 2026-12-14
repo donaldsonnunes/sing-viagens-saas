@@ -220,8 +220,9 @@ export async function POST(request: Request) {
       const result = await createRecebeAquiCheckout({
         orderId: `TEST-RAQ-${Date.now()}`,
         amountBrl: 10.0,
-        description: "Teste de Integração Sing Viagens — RecebeAqui",
-        billingType: "PIX",
+        description: "Teste de Integração Sing Viagens — Cartão RecebeAqui",
+        billingType: "CREDIT_CARD",
+        installments: 3,
         customerName: session.name || "Teste Sing Viagens",
         customerEmail: session.email || "contato@singviagens.com.br",
       });
@@ -582,7 +583,19 @@ export async function POST(request: Request) {
       let pixProvider = "EMV_BACEN";
       let pixExpiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 
-      if (isRecebeAquiConfigured()) {
+      // PIX: prioridade absoluta para Chave PIX Direta da Sing (EMV BACEN — TAXA ZERO).
+      // Só recorre a gateway externo no PIX se nenhuma chave PIX direta estiver cadastrada.
+      if (targetPixKey) {
+        pixCopyPaste = generateBacenPixPayload({
+          pixKey: targetPixKey,
+          merchantName: targetBeneficiary,
+          merchantCity: "SAO PAULO",
+          amount: amountBrl,
+          txid: targetPnr && targetPnr !== "AGUARDANDO" ? targetPnr : order.id,
+          description: `Sing Viagens ${order.origin}-${order.destination}`,
+        });
+        pixProvider = "EMV_BACEN";
+      } else if (isRecebeAquiConfigured()) {
         const raq = await createRecebeAquiCheckout({
           orderId: order.id,
           amountBrl,
