@@ -88,20 +88,22 @@ export async function createRecebeAquiCheckout(
   const roundedAmount = Math.round(Number(input.amountBrl || 0) * 100) / 100;
   const billingType = input.billingType || "UNDEFINED";
 
+  const maxInstallmentCount = Math.min(
+    21,
+    Math.max(1, Math.round(Number(input.installments || 1)))
+  );
+
   const payload: Record<string, any> = {
     Name: input.description || `Sing Viagens — Pedido ${input.orderId}`,
     Value: roundedAmount,
     BillingType: billingType,
+    MaxInstallmentCount: maxInstallmentCount,
     Description: input.description || `Sing Viagens — Pedido ${input.orderId}`,
     ExternalReference: input.orderId,
     ReferenceId: input.orderId,
     CallbackUrl: input.callbackUrl || `${siteUrl}/conta`,
     WebhookUrl: input.webhookUrl || `${siteUrl}/api/payments/recebeaqui/webhook`,
   };
-
-  if (input.installments && input.installments > 1) {
-    payload.MaxInstallments = Math.min(12, Math.max(1, Math.round(input.installments)));
-  }
 
   const cleanCpf = String(input.customerCpf || "").replace(/\D/g, "");
   if (input.customerName || input.customerEmail || cleanCpf) {
