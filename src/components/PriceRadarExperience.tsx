@@ -693,6 +693,26 @@ export function PriceRadarExperience({
             )}
 
             {/* Tabela completa de datas observadas */}
+            {history.cheapestByDate.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/70 p-8 text-center space-y-2">
+                <p className="text-sm font-bold text-[#172C3B]">
+                  Ainda não há pesquisas reais registradas para {history.route}.
+                </p>
+                <p className="text-xs text-zinc-500 max-w-md mx-auto">
+                  O Radar exibe apenas tarifas observadas em buscas reais da plataforma ou da base oficial de histórico — nenhum valor simulado é exibido.
+                </p>
+                <div className="pt-2">
+                  <Link
+                    href={`/pesquisa?origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}`}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#172C3B] text-white text-xs font-bold hover:bg-[#0B0F19] transition"
+                  >
+                    <span>Fazer primeira busca real em {history.route}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            ) : null}
+
             {history.cheapestByDate.length > 0 && (
               <div className="overflow-x-auto pt-2">
                 <table className="w-full text-left text-xs border-collapse">

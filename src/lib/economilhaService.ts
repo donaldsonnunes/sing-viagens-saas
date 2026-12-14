@@ -2,7 +2,9 @@ import { AIRPORTS, findAirportByIata, type Airport } from "@/data/airports";
 import {
   type AirlineKey,
   type PricingRuleConfig,
+  buildSupabaseServerHeaders,
   logExternalApiTestToSupabase,
+  SUPABASE_URL,
 } from "@/lib/db";
 import type {
   AirlineCompetitorComparison,
@@ -1790,12 +1792,12 @@ export async function fetchRoutePriceHistoryFromEconomilha(params: {
   const routePrograms = selectProgramsForRoute(origInfo, destInfo);
   const mileCostRef = params.pricingConfig?.mileCostPerThousand?.LATAM ?? 24.0;
 
-  let lowestMiles = isIntl ? 32000 : 8800;
-  let averageMiles = isIntl ? 44500 : 12400;
+  let lowestMiles = 0;
+  let averageMiles = 0;
   let lowestBrl = 0;
   let averageBrl = 0;
   let totalSamples = 0;
-  let trend: "down" | "stable" | "up" = "down";
+  let trend: "down" | "stable" | "up" = "stable";
   let source: EconomilhaPriceHistory["source"] = "ECONOMILHA_SANDBOX";
   let accessStatus: EconomilhaPriceHistory["accessStatus"] = creds.isConfigured
     ? "PENDING_ACTIVATION_403"
@@ -1886,93 +1888,91 @@ export async function fetchRoutePriceHistoryFromEconomilha(params: {
     }
   }
 
-  if (source === "ECONOMILHA_SANDBOX") {
-    const seed = `${origin}${destination}${cabinType}`
-      .split("")
-      .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-    const mult = 0.88 + (seed % 25) / 100;
-    const cabinMult =
-      cabinClass === "BUSINESS" ? 2.55 : cabinClass === "PREMIUM_ECONOMY" ? 1.4 : 1;
-    const baseMiles = Math.round(((isIntl ? 32000 : 8800) * mult * cabinMult) / 100) * 100;
-    const taxEstimate = isIntl ? 195 : 54;
+  // Quando a API live de Histórico da EconoMilha não retornar amostras (ex.: 403 ou sem dados),
+  // consulta exclusivamente pesquisas REAIS já registradas no nosso banco (flight_leg_inventory).
+  // NUNCA fabrica voos sintéticos ou datas fictícias.
+  if (source !== "ECONOMILHA_LIVE") {
+    try {
+      const invRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/flight_leg_inventory?origin=eq.${encodeURIComponent(
+          origin
+        )}&destination=eq.${encodeURIComponent(
+          destination
+        )}&select=airline_code,flight_number,departure_date,departure_time,stops,miles_required,sing_price_brl,available_seats,created_at&order=departure_date.asc&limit=120`,
+        { headers: buildSupabaseServerHeaders(), cache: "no-store" }
+      );
+      if (invRes.ok) {
+        const invRows = await invRes.json();
+        if (Array.isArray(invRows) && invRows.length > 0) {
+          const realFlights = invRows
+            .filter((r: any) => Number(r.miles_required || 0) > 0 || Number(r.sing_price_brl || 0) > 0)
+            .map((r: any) => ({
+              airlineLoyalty: String(r.airline_code || "LATAM"),
+              departureDate: `${String(r.departure_date || "").slice(0, 10)}T${
+                String(r.departure_time || "08:00").slice(0, 5)
+              }:00`,
+              flightCode: String(r.flight_number || ""),
+              basePrice: Number(r.miles_required || 0),
+              milesClubPrice: Number(r.miles_required || 0),
+              availableSeats: r.available_seats ?? null,
+              stops: Number(r.stops || 0),
+              createdAt: r.created_at,
+              fares: [
+                {
+                  miles: Number(r.miles_required || 0),
+                  money: Number(r.miles_required || 0) > 0 ? 0 : Number(r.sing_price_brl || 0),
+                  taxes: 0,
+                  fees: 0,
+                },
+              ],
+            }));
 
-    const syntheticFlights: any[] = [];
-    const baseDayMs = Date.now() + 7 * 86400000;
-    for (let i = 0; i < 24; i++) {
-      const d = new Date(baseDayMs + i * 3 * 86400000);
-      const isoDate = d.toISOString().slice(0, 10);
-      const dow = d.getDay();
-      const dowFactor = [1.12, 0.96, 0.88, 0.9, 1.02, 1.15, 0.95][dow];
-      for (let pIdx = 0; pIdx < Math.min(3, routePrograms.length); pIdx++) {
-        const prog = routePrograms[pIdx];
-        const progFactor = 0.94 + ((seed + i * 7 + pIdx * 13) % 19) / 100;
-        const miles = Math.round((baseMiles * dowFactor * progFactor) / 100) * 100;
-        const info = mapEconomilhaProgramToAirline(prog);
-        syntheticFlights.push({
-          airlineLoyalty: prog,
-          departureDate: `${isoDate}T${["07:45", "12:20", "18:35"][(i + pIdx) % 3]}:00`,
-          flightCode: `${info.flightPrefix}${3100 + ((i * 19 + pIdx * 41) % 800)}`,
-          basePrice: miles,
-          milesClubPrice: Math.round((miles * 0.96) / 100) * 100,
-          availableSeats: ((seed + i + pIdx) % 5) + 2,
-          stops: pIdx === 2 ? 1 : 0,
-          createdAt: new Date(Date.now() - (i % lookbackDays) * 86400000).toISOString(),
-          fares: [{ miles, money: 0, taxes: taxEstimate, fees: 0 }],
-        });
+          const parsedReal = parseEconomilhaHistoryPayloadToSummary(
+            { flights: realFlights },
+            {
+              origin,
+              destination,
+              cabinType,
+              lookbackDays,
+              isInternational: isIntl,
+              pricingConfig: params.pricingConfig,
+              targetMonth: targetMonth || undefined,
+            }
+          );
+
+          if (parsedReal) {
+            lowestMiles = parsedReal.lowestMiles;
+            averageMiles = parsedReal.averageMiles;
+            lowestBrl = parsedReal.lowestBrl;
+            averageBrl = parsedReal.averageBrl;
+            totalSamples = parsedReal.totalSamples;
+            trend = parsedReal.trend;
+            cheapestByDate = parsedReal.cheapestByDate;
+            byAirline = parsedReal.byAirline;
+            monthlyPoints = parsedReal.monthlyPoints;
+            availableMonths = parsedReal.availableMonths;
+            source = "ECONOMILHA_LIVE";
+          }
+        }
       }
+    } catch {
+      // sem histórico real no banco — mantém zerado
     }
-
-    const parsedSbx = parseEconomilhaHistoryPayloadToSummary(
-      { flights: syntheticFlights },
-      {
-        origin,
-        destination,
-        cabinType,
-        lookbackDays,
-        isInternational: isIntl,
-        pricingConfig: params.pricingConfig,
-        targetMonth: targetMonth || undefined,
-      }
-    );
-
-    if (parsedSbx) {
-      lowestMiles = parsedSbx.lowestMiles;
-      averageMiles = parsedSbx.averageMiles;
-      lowestBrl = parsedSbx.lowestBrl;
-      averageBrl = parsedSbx.averageBrl;
-      totalSamples = parsedSbx.totalSamples;
-      trend = seed % 3 === 0 ? "down" : seed % 3 === 1 ? "stable" : "up";
-      cheapestByDate = parsedSbx.cheapestByDate;
-      byAirline = parsedSbx.byAirline;
-      monthlyPoints = parsedSbx.monthlyPoints;
-      availableMonths = parsedSbx.availableMonths;
-    } else {
-      lowestMiles = baseMiles;
-      averageMiles = Math.round((baseMiles * 1.24) / 100) * 100;
-      lowestBrl = Math.round((lowestMiles / 1000) * mileCostRef + taxEstimate);
-      averageBrl = Math.round((averageMiles / 1000) * mileCostRef + taxEstimate);
-    }
-  }
-
-  if (monthlyPoints.length === 0) {
-    const monthNames = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun"];
-    const multipliers = [1.08, 1.03, 0.94, 0.98, 1.05, 0.91];
-    monthlyPoints = monthNames.map((label, i) => ({
-      label,
-      avgBrl: Math.round(averageBrl * multipliers[i]),
-      minBrl: Math.round(lowestBrl * (0.95 + (i % 3) * 0.04)),
-    }));
   }
 
   const trendLabel =
-    trend === "down"
+    totalSamples === 0
+      ? "Sem histórico real ainda"
+      : trend === "down"
       ? "Tendência de queda"
       : trend === "up"
       ? "Tendência de alta"
       : "Preços estáveis";
 
   const recommendationBadge =
-    trend === "down"
+    totalSamples === 0
+      ? "Ainda não há pesquisas reais registradas para esta rota"
+      : trend === "down"
       ? "Ótimo momento para emitir — tarifa abaixo da média"
       : trend === "up"
       ? "Tarifa em alta — recomendamos travar antes de subir mais"
