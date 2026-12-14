@@ -2012,3 +2012,29 @@ test("Gateway RecebeAqui API v2: valida token webhook em tempo constante e extra
   assert.equal(parsed.billingType, "PIX");
   assert.equal(parsed.amountBrl, 1490.5);
 });
+
+import { computeAssistedQuotePayableAmount } from "@/lib/assistedQuotes";
+
+test("Cotação Assistida v5.5: abate crédito/reembolso anterior e cobra apenas a diferença no WhatsApp e CRM", () => {
+  assert.equal(computeAssistedQuotePayableAmount(6533.99, 4200), 2333.99);
+  assert.equal(computeAssistedQuotePayableAmount(1000, 1500), 0);
+
+  const wa = buildAssistedQuoteClientWhatsApp({
+    id: "COT-335CD8",
+    customerName: "Francisco Olimpio",
+    customerPhone: "31988955409",
+    origin: "JAX",
+    destination: "CNF",
+    tripType: "ONE_WAY",
+    departureDate: "2027-01-26",
+    passengersSummary: "2 Adultos",
+    singTotalPrice: 6533.99,
+    creditDeductionBrl: 4200,
+    creditDeductionReason: "Reembolso passagem MCO → CNF",
+    airlineDirectReferencePrice: 7507,
+  });
+  assert.match(wa.formattedMessage, /6\.533,99/);
+  assert.match(wa.formattedMessage, /4\.200,00/);
+  assert.match(wa.formattedMessage, /2\.333,99/);
+  assert.match(wa.formattedMessage, /Reembolso passagem MCO → CNF/);
+});

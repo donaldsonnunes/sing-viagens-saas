@@ -120,6 +120,8 @@ export interface AssistedQuoteItem {
   totalMilesRequired: number;
   milesCostTotal: number;
   singTotalPrice: number;
+  creditDeductionBrl?: number;
+  creditDeductionReason?: string;
   airlineDirectReferencePrice: number;
   savingsAmount: number;
   selectedOptionsSnapshot?: Record<string, any>;
@@ -129,6 +131,15 @@ export interface AssistedQuoteItem {
   internalNotes: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export function computeAssistedQuotePayableAmount(
+  singTotalPrice: number,
+  creditDeductionBrl?: number | null
+): number {
+  const base = Math.max(0, Number(singTotalPrice || 0));
+  const deduction = Math.max(0, Number(creditDeductionBrl || 0));
+  return Math.max(0, Math.round((base - deduction) * 100) / 100);
 }
 
 export function normalizeAssistedQuoteStatus(
@@ -219,6 +230,8 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
   returnArrivalTime?: string;
   passengersSummary: string;
   singTotalPrice: number;
+  creditDeductionBrl?: number;
+  creditDeductionReason?: string;
   airlineDirectReferencePrice?: number;
   savingsAmount?: number;
   cabinClass?: string;
@@ -255,6 +268,9 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
 
   const directRef = Number(quote.airlineDirectReferencePrice || 0);
   const singPrice = Number(quote.singTotalPrice || 0);
+  const creditDeduction = Math.max(0, Number(quote.creditDeductionBrl || 0));
+  const netPayable = computeAssistedQuotePayableAmount(singPrice, creditDeduction);
+  const creditReason = String(quote.creditDeductionReason || "").trim();
   const savings =
     quote.savingsAmount && quote.savingsAmount > 0
       ? Number(quote.savingsAmount)
@@ -293,7 +309,17 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
     `• *Classe:* ${cabinLabel}`,
     ``,
     `💰 *CONDIÇÃO EXCLUSIVA SING VIAGENS*`,
-    `• *Valor Total (com taxas inclusas):* *${formatBrl(singPrice)}*`,
+    ...(creditDeduction > 0
+      ? [
+          `• *Valor da Nova Passagem (c/ taxas):* ${formatBrl(singPrice)}`,
+          `• *Crédito / Reembolso abatido:* -${formatBrl(creditDeduction)}${
+            creditReason ? ` (${creditReason})` : ""
+          }`,
+          `• *Diferença a Pagar:* *${formatBrl(netPayable)}*`,
+        ]
+      : [
+          `• *Valor Total (com taxas inclusas):* *${formatBrl(singPrice)}*`,
+        ]),
     ...(directRef > singPrice
       ? [
           `• *Valor médio na Cia Aérea:* ~${formatBrl(directRef)}`,

@@ -148,6 +148,8 @@ export default function AdminAssistedQuotesPage() {
   const [totalMilesRequired, setTotalMilesRequired] = useState("");
   const [milesCostTotal, setMilesCostTotal] = useState("");
   const [singTotalPrice, setSingTotalPrice] = useState("");
+  const [creditDeductionBrl, setCreditDeductionBrl] = useState("");
+  const [creditDeductionReason, setCreditDeductionReason] = useState("");
   const [airlineDirectReferencePrice, setAirlineDirectReferencePrice] = useState("");
   const [passengers, setPassengers] = useState<AssistedQuotePassenger[]>([]);
 
@@ -327,6 +329,8 @@ export default function AdminAssistedQuotesPage() {
     setTotalMilesRequired("");
     setMilesCostTotal("");
     setSingTotalPrice("");
+    setCreditDeductionBrl("");
+    setCreditDeductionReason("");
     setAirlineDirectReferencePrice("");
     setPassengers([]);
     setErrorMsg("");
@@ -362,6 +366,8 @@ export default function AdminAssistedQuotesPage() {
     setTotalMilesRequired(String(q.totalMilesRequired || ""));
     setMilesCostTotal(String(q.milesCostTotal || ""));
     setSingTotalPrice(String(q.singTotalPrice || ""));
+    setCreditDeductionBrl(q.creditDeductionBrl ? String(q.creditDeductionBrl) : "");
+    setCreditDeductionReason(q.creditDeductionReason || "");
     setAirlineDirectReferencePrice(String(q.airlineDirectReferencePrice || ""));
     setPassengers(Array.isArray(q.passengersDetails) ? q.passengersDetails : []);
     setOutboundOffers([]);
@@ -584,6 +590,8 @@ export default function AdminAssistedQuotesPage() {
         totalMilesRequired: Number(totalMilesRequired || 0),
         milesCostTotal: Number(milesCostTotal || 0),
         singTotalPrice: singNum,
+        creditDeductionBrl: Math.max(0, Number(creditDeductionBrl || 0)),
+        creditDeductionReason: creditDeductionReason.trim(),
         airlineDirectReferencePrice: refNum,
         savingsAmount: savingsNum,
       };
@@ -1720,6 +1728,50 @@ export default function AdminAssistedQuotesPage() {
                     </div>
                   </div>
 
+                  {/* Abatimento de Crédito / Reembolso (Cobrar apenas a diferença) */}
+                  <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-amber-900 mb-1">
+                        Crédito / Reembolso a Deduzir (R$)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={creditDeductionBrl}
+                        onChange={(e) => setCreditDeductionBrl(e.target.value)}
+                        placeholder="0,00 (opcional)"
+                        className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-mono font-bold text-amber-950"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-amber-900 mb-1">
+                        Motivo do Abatimento (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={creditDeductionReason}
+                        onChange={(e) => setCreditDeductionReason(e.target.value)}
+                        placeholder="Ex.: Reembolso passagem anterior MCO → CNF"
+                        className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs text-amber-950"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-emerald-900 mb-1">
+                        Diferença Líquida a Cobrar do Cliente
+                      </label>
+                      <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 font-mono text-sm font-black text-emerald-800">
+                        {formatBRL(
+                          Math.max(
+                            0,
+                            Number(singTotalPrice || 0) -
+                              Math.max(0, Number(creditDeductionBrl || 0))
+                          )
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Barra de Economia & Margem */}
                   {(liveSavingsPreview > 0 || liveProfitPreview > 0) && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -2063,9 +2115,30 @@ export default function AdminAssistedQuotesPage() {
                             </div>
 
                             <div className="text-right">
-                              <div className="font-mono text-xl font-black text-emerald-700">
-                                {formatBRL(q.singTotalPrice)}
-                              </div>
+                              {Number(q.creditDeductionBrl || 0) > 0 ? (
+                                <>
+                                  <div className="text-[10px] font-bold uppercase text-amber-700">
+                                    Diferença a Cobrar
+                                  </div>
+                                  <div className="font-mono text-xl font-black text-emerald-700">
+                                    {formatBRL(
+                                      Math.max(
+                                        0,
+                                        Number(q.singTotalPrice || 0) -
+                                          Number(q.creditDeductionBrl || 0)
+                                      )
+                                    )}
+                                  </div>
+                                  <div className="text-[10px] font-mono text-gray-500">
+                                    Nova {formatBRL(q.singTotalPrice)} − Crédito{" "}
+                                    {formatBRL(Number(q.creditDeductionBrl || 0))}
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="font-mono text-xl font-black text-emerald-700">
+                                  {formatBRL(q.singTotalPrice)}
+                                </div>
+                              )}
                               {q.savingsAmount > 0 && (
                                 <div className="text-[11px] font-bold text-emerald-700">
                                   Economia de {formatBRL(q.savingsAmount)} vs. Cia

@@ -46,6 +46,8 @@ function mapRowToAssistedQuote(r: any): AssistedQuoteItem {
     totalMilesRequired: Number(r.total_miles_required || 0),
     milesCostTotal: Number(r.miles_cost_total || 0),
     singTotalPrice: Number(r.sing_total_price || 0),
+    creditDeductionBrl: Number(r.credit_deduction_brl || 0),
+    creditDeductionReason: r.credit_deduction_reason || "",
     airlineDirectReferencePrice: Number(r.airline_direct_reference_price || 0),
     savingsAmount: Number(r.savings_amount || 0),
     selectedOptionsSnapshot:
@@ -141,6 +143,8 @@ export async function insertAssistedQuoteToSupabase(
       total_miles_required: Math.max(0, Math.round(Number(item.totalMilesRequired || 0))),
       miles_cost_total: Number(item.milesCostTotal || 0),
       sing_total_price: Number(item.singTotalPrice || 0),
+      credit_deduction_brl: Math.max(0, Number(item.creditDeductionBrl || 0)),
+      credit_deduction_reason: item.creditDeductionReason || "",
       airline_direct_reference_price: Number(item.airlineDirectReferencePrice || 0),
       savings_amount: Number(item.savingsAmount || 0),
       selected_options_snapshot: item.selectedOptionsSnapshot || {},
@@ -236,6 +240,10 @@ export async function updateAssistedQuoteInSupabase(
       dbPatch.miles_cost_total = Number(patch.milesCostTotal || 0);
     if (patch.singTotalPrice !== undefined)
       dbPatch.sing_total_price = Number(patch.singTotalPrice || 0);
+    if (patch.creditDeductionBrl !== undefined)
+      dbPatch.credit_deduction_brl = Math.max(0, Number(patch.creditDeductionBrl || 0));
+    if (patch.creditDeductionReason !== undefined)
+      dbPatch.credit_deduction_reason = String(patch.creditDeductionReason || "").trim();
     if (patch.airlineDirectReferencePrice !== undefined)
       dbPatch.airline_direct_reference_price = Number(
         patch.airlineDirectReferencePrice || 0

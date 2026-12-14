@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAssistedQuoteById } from "@/lib/assistedQuotesDb";
+import { computeAssistedQuotePayableAmount } from "@/lib/assistedQuotes";
 import { findAirportByIata } from "@/data/airports";
 
 /**
@@ -56,12 +57,14 @@ export async function GET(
       isInternational: false,
     };
 
-    const singPrice = Number(quote.singTotalPrice || 0);
+    const rawSingPrice = Number(quote.singTotalPrice || 0);
+    const creditDeduction = Math.max(0, Number(quote.creditDeductionBrl || 0));
+    const singPrice = computeAssistedQuotePayableAmount(rawSingPrice, creditDeduction);
     const airlineRef = Math.max(
       singPrice,
-      Number(quote.airlineDirectReferencePrice || singPrice)
+      Number(quote.airlineDirectReferencePrice || rawSingPrice)
     );
-    const savings = Math.max(0, airlineRef - singPrice);
+    const savings = Math.max(0, airlineRef - rawSingPrice);
 
     const airlineCode = (quote.flightCode || "LA").slice(0, 2).toUpperCase();
     const offerExpiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();

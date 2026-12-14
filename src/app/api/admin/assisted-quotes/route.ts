@@ -15,6 +15,7 @@ import {
   buildAssistedQuoteClientWhatsApp,
   buildDirectCheckoutUrl,
   buildPassengersSummaryFromCounts,
+  computeAssistedQuotePayableAmount,
   computeAssistedQuoteStats,
   normalizeAssistedQuoteStatus,
   type AssistedQuoteItem,
@@ -213,6 +214,8 @@ export async function POST(request: Request) {
         : [];
       const tripType = body?.tripType === "ONE_WAY" ? "ONE_WAY" : "ROUND_TRIP";
       const singTotalPrice = Math.max(0, Number(body?.singTotalPrice || 0));
+      const creditDeductionBrl = Math.max(0, Number(body?.creditDeductionBrl || 0));
+      const creditDeductionReason = String(body?.creditDeductionReason || "").trim().slice(0, 220);
       const airlineDirectReferencePrice = Math.max(
         0,
         Number(body?.airlineDirectReferencePrice || 0)
@@ -289,6 +292,8 @@ export async function POST(request: Request) {
         totalMilesRequired: Math.max(0, Math.round(Number(body?.totalMilesRequired || 0))),
         milesCostTotal: Math.max(0, Number(body?.milesCostTotal || 0)),
         singTotalPrice,
+        creditDeductionBrl,
+        creditDeductionReason,
         airlineDirectReferencePrice,
         savingsAmount,
         selectedOptionsSnapshot:
@@ -406,6 +411,10 @@ export async function POST(request: Request) {
         patch.milesCostTotal = Math.max(0, Number(body.milesCostTotal || 0));
       if (body.singTotalPrice !== undefined)
         patch.singTotalPrice = Math.max(0, Number(body.singTotalPrice || 0));
+      if (body.creditDeductionBrl !== undefined)
+        patch.creditDeductionBrl = Math.max(0, Number(body.creditDeductionBrl || 0));
+      if (body.creditDeductionReason !== undefined)
+        patch.creditDeductionReason = String(body.creditDeductionReason || "").trim().slice(0, 220);
       if (body.airlineDirectReferencePrice !== undefined)
         patch.airlineDirectReferencePrice = Math.max(
           0,
@@ -549,6 +558,8 @@ export async function POST(request: Request) {
           ? `${quote.flightCode || "VOO IDA"} / ${quote.returnFlightCode}`
           : quote.flightCode || "A DEFINIR";
       const singPrice = Math.max(0, Number(quote.singTotalPrice || 0));
+      const creditDeduction = Math.max(0, Number(quote.creditDeductionBrl || 0));
+      const payableAmount = computeAssistedQuotePayableAmount(singPrice, creditDeduction);
       const milesCost = Math.max(0, Number(quote.milesCostTotal || 0));
       const refPrice = Math.max(
         singPrice,
@@ -563,8 +574,17 @@ export async function POST(request: Request) {
       const originTag = `Cotação Assistida ${quote.id} via ${quote.contactChannel} • Originada por ${
         quote.originatedByAdminName || quote.originatedByAdminEmail
       } (${quote.originatedByAdminEmail})`;
+      const creditNote =
+        creditDeduction > 0
+          ? `Abatimento de Crédito/Reembolso: Nova passagem R$ ${singPrice.toFixed(
+              2
+            )} - Crédito R$ ${creditDeduction.toFixed(2)}${
+              quote.creditDeductionReason ? ` (${quote.creditDeductionReason})` : ""
+            } = Diferença a cobrar: R$ ${payableAmount.toFixed(2)}`
+          : "";
       const crmNotes = [
         originTag,
+        creditNote,
         quote.clientRequestNotes ? `Pedido do cliente: ${quote.clientRequestNotes}` : "",
         quote.internalNotes ? `Obs.: ${quote.internalNotes}` : "",
       ]
@@ -603,8 +623,8 @@ export async function POST(request: Request) {
         milesCostTotal: milesCost,
         milesPurchaseAmountBrl: milesCost > 0 ? milesCost : null,
         singProfitAmount: profit,
-        singTotalPrice: singPrice,
-        finalAmountBrl: singPrice,
+        singTotalPrice: payableAmount,
+        finalAmountBrl: payableAmount,
         airlineDirectReferencePrice: refPrice,
         savingsAmount: savings,
         paymentMethod: "PIX",
