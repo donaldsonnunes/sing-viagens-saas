@@ -764,10 +764,46 @@ export default function AdminCrmPage() {
   };
 
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [testingRecebeAqui, setTestingRecebeAqui] = useState(false);
   const [testEmailStatus, setTestEmailStatus] = useState<{
     type: "ok" | "error";
     text: string;
   } | null>(null);
+
+  const handleTestRecebeAqui = async () => {
+    setTestingRecebeAqui(true);
+    setTestEmailStatus(null);
+    try {
+      const res = await fetch("/api/admin/demands", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "TEST_RECEBEAQUI_CHECKOUT" }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setTestEmailStatus({
+          type: "ok",
+          text: `RecebeAqui OK! ID: ${data.paymentId} • Status: ${data.status}${
+            data.checkoutUrl ? ` • Link: ${data.checkoutUrl}` : ""
+          }`,
+        });
+      } else {
+        setTestEmailStatus({
+          type: "error",
+          text: `RecebeAqui retornou ${data.status || "erro"}: ${
+            data.error || JSON.stringify(data.raw || {}).slice(0, 260)
+          }`,
+        });
+      }
+    } catch {
+      setTestEmailStatus({
+        type: "error",
+        text: "Erro de rede ao testar a RecebeAqui.",
+      });
+    } finally {
+      setTestingRecebeAqui(false);
+    }
+  };
 
   const handleSendTestCrmEmail = async () => {
     setSendingTestEmail(true);
@@ -924,6 +960,16 @@ export default function AdminCrmPage() {
                 ? "Webhook Automático Ativo"
                 : "Modo 1-Clique (wa.me)"}
             </span>
+            <button
+              type="button"
+              onClick={handleTestRecebeAqui}
+              disabled={testingRecebeAqui}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-xs font-bold text-sky-200 transition disabled:opacity-50"
+              title="Testa a criação de uma cobrança PIX de R$ 10,00 na RecebeAqui (sem gravar demanda no banco)"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>{testingRecebeAqui ? "Testando..." : "Testar RecebeAqui"}</span>
+            </button>
             <button
               type="button"
               onClick={handleSendTestCrmEmail}

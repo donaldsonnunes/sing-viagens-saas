@@ -9,7 +9,10 @@ import {
 } from "@/lib/db";
 import { createPaymentIntent } from "@/lib/paymentGateway";
 import { createAsaasPixCharge, isAsaasConfigured } from "@/lib/asaasGateway";
-import { isRecebeAquiConfigured } from "@/lib/recebeAquiGateway";
+import {
+  createRecebeAquiCheckout,
+  isRecebeAquiConfigured,
+} from "@/lib/recebeAquiGateway";
 import { generateBacenPixPayload } from "@/lib/pixEmv";
 import {
   buildCardPaymentWhatsAppMessage,
@@ -210,6 +213,27 @@ export async function POST(request: Request) {
         reason: sendRes.reason || null,
         to: preview.to,
         subject: preview.subject,
+      });
+    }
+
+    if (action === "TEST_RECEBEAQUI_CHECKOUT") {
+      const result = await createRecebeAquiCheckout({
+        orderId: `TEST-RAQ-${Date.now()}`,
+        amountBrl: 10.0,
+        description: "Teste de Integração Sing Viagens — RecebeAqui",
+        billingType: "PIX",
+        customerName: session.name || "Teste Sing Viagens",
+        customerEmail: session.email || "contato@singviagens.com.br",
+      });
+      return NextResponse.json({
+        ok: result.ok,
+        provider: result.provider,
+        paymentId: result.paymentId,
+        checkoutUrl: result.checkoutUrl,
+        pixQrCode: result.pixQrCode,
+        status: result.status,
+        error: result.error || null,
+        raw: result.raw || null,
       });
     }
 
@@ -558,7 +582,29 @@ export async function POST(request: Request) {
       let pixProvider = "EMV_BACEN";
       let pixExpiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 
-      if (isAsaasConfigured()) {
+      if (isRecebeAquiConfigured()) {
+        const raq = await createRecebeAquiCheckout({
+          orderId: order.id,
+          amountBrl,
+          description: `Sing Viagens • ${order.origin}→${order.destination} (${order.id})`,
+          billingType: "PIX",
+          customerName: order.customerName || "Cliente Sing",
+          customerEmail: order.userEmail || "",
+          customerCpf: order.payerCpf || order.passengersDetails?.[0]?.cpf || "",
+          customerPhone: order.customerPhone || "",
+          callbackUrl: trackingUrl,
+        });
+        if (!raq.ok) {
+          return NextResponse.json(
+            { error: `RecebeAqui: ${raq.error || raq.status}` },
+            { status: 502 }
+          );
+        }
+        pixCopyPaste = raq.pixQrCode || raq.checkoutUrl || "";
+        pixQrCodeBase64 = raq.pixQrCodeBase64 || null;
+        pixPaymentId = raq.paymentId;
+        pixProvider = "RECEBEAQUI";
+      } else if (isAsaasConfigured()) {
         const asaasPix = await createAsaasPixCharge({
           orderId: order.id,
           amountBrl,
@@ -719,7 +765,29 @@ export async function POST(request: Request) {
       let cardPaymentId = order.cardPaymentId || order.id;
       let cardProvider = manualCardUrl ? "MANUAL" : "SIMULADO";
 
-      if (!manualCardUrl && process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()) {
+      if (!manualCardUrl && isRecebeAquiConfigured()) {
+        const raqCard = await createRecebeAquiCheckout({
+          orderId: order.id,
+          amountBrl: calc.grossTotalWithFeeBrl,
+          description: `Sing Viagens • ${order.origin}→${order.destination} (${installments}x c/ taxas • ${order.id})`,
+          billingType: "CREDIT_CARD",
+          installments,
+          customerName: order.customerName || "Cliente Sing",
+          customerEmail: order.userEmail || "contato@singviagens.com.br",
+          customerCpf: order.payerCpf || order.passengersDetails?.[0]?.cpf || "",
+          customerPhone: order.customerPhone || "",
+          callbackUrl: trackingUrl,
+        });
+        if (!raqCard.ok) {
+          return NextResponse.json(
+            { error: `RecebeAqui Cartão: ${raqCard.error || raqCard.status}` },
+            { status: 502 }
+          );
+        }
+        cardCheckoutUrl = raqCard.checkoutUrl || "";
+        cardPaymentId = raqCard.paymentId;
+        cardProvider = "RECEBEAQUI";
+      } else if (!manualCardUrl && process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()) {
         const intent = await createPaymentIntent({
           orderId: order.id,
           pnr: String(body?.pnr || order.pnr || "AGUARDANDO").trim().toUpperCase(),
