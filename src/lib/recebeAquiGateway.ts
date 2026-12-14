@@ -93,12 +93,20 @@ export async function createRecebeAquiCheckout(
     Math.max(1, Math.round(Number(input.installments || 1)))
   );
 
+  const cleanName = String(
+    input.description || `Sing Viagens - Pedido ${input.orderId}`
+  )
+    .replace(/[→•]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+
   const payload: Record<string, any> = {
-    Name: input.description || `Sing Viagens — Pedido ${input.orderId}`,
+    Name: cleanName,
     Value: roundedAmount,
     BillingType: billingType,
     MaxInstallmentCount: maxInstallmentCount,
-    Description: input.description || `Sing Viagens — Pedido ${input.orderId}`,
+    Description: cleanName,
     ExternalReference: input.orderId,
     ReferenceId: input.orderId,
     CallbackUrl: input.callbackUrl || `${siteUrl}/conta`,

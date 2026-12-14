@@ -240,6 +240,10 @@ export default function AdminCrmPage() {
   );
   const [formCardCheckoutUrl, setFormCardCheckoutUrl] = useState("");
   const [generatingCardLink, setGeneratingCardLink] = useState(false);
+  const [cardLinkStatus, setCardLinkStatus] = useState<{
+    type: "loading" | "ok" | "error";
+    text: string;
+  } | null>(null);
   const [formNotes, setFormNotes] = useState("");
 
   const [saving, setSaving] = useState(false);
@@ -378,6 +382,7 @@ export default function AdminCrmPage() {
         : String(getDefaultCardFeePercent(initInst))
     );
     setFormCardCheckoutUrl(d.cardCheckoutUrl || "");
+    setCardLinkStatus(null);
     setFormNotes(d.crmNotes || "");
     setFeedbackMsg("");
     setErrorMsg("");
@@ -637,6 +642,10 @@ export default function AdminCrmPage() {
     setGeneratingCardLink(true);
     setErrorMsg("");
     setFeedbackMsg("");
+    setCardLinkStatus({
+      type: "loading",
+      text: "Gerando link de pagamento na RecebeAqui...",
+    });
     try {
       const res = await fetch("/api/admin/demands", {
         method: "POST",
@@ -656,7 +665,9 @@ export default function AdminCrmPage() {
       });
       const data = await res.json();
       if (!res.ok || data.error) {
-        setErrorMsg(data.error || "Não foi possível gerar o link do cartão.");
+        const msg = data.error || "Não foi possível gerar o link do cartão.";
+        setErrorMsg(msg);
+        setCardLinkStatus({ type: "error", text: msg });
         return;
       }
       if (data.demand) {
@@ -667,25 +678,24 @@ export default function AdminCrmPage() {
       if (data.card?.checkoutUrl) {
         setFormCardCheckoutUrl(data.card.checkoutUrl);
       }
-      setFeedbackMsg(
+      const okMsg =
         data.card?.provider === "RECEBEAQUI"
-          ? `Link Cartão RecebeAqui gerado e preenchido (${data.card.installments}x de ${formatBRL(
+          ? `Link gerado com sucesso na RecebeAqui e preenchido abaixo! (${data.card.installments}x de ${formatBRL(
               data.card.installmentValueBrl
-            )} • Líquido Sing: ${formatBRL(
-              data.card.netAmountToSingBrl
-            )}). Baixa automática via webhook ativa!`
+            )} • Baixa automática via webhook ativa)`
           : data.card?.provider === "MERCADOPAGO"
           ? `Link Cartão Mercado Pago gerado (${data.card.installments}x de ${formatBRL(
               data.card.installmentValueBrl
-            )} • Líquido Sing garantido: ${formatBRL(
-              data.card.netAmountToSingBrl
-            )}). Baixa automática ativa!`
+            )}).`
           : `Parcelamento no cartão salvo (${data.card?.installments}x de ${formatBRL(
               data.card?.installmentValueBrl || 0
-            )} com repasse de taxa ${data.card?.feePercent}%).`
-      );
+            )} com repasse de taxa ${data.card?.feePercent}%).`;
+      setFeedbackMsg(okMsg);
+      setCardLinkStatus({ type: "ok", text: okMsg });
     } catch {
-      setErrorMsg("Erro de rede ao gerar link do cartão.");
+      const errText = "Erro de rede ao tentar gerar o link na RecebeAqui.";
+      setErrorMsg(errText);
+      setCardLinkStatus({ type: "error", text: errText });
     } finally {
       setGeneratingCardLink(false);
     }
@@ -2723,6 +2733,25 @@ export default function AdminCrmPage() {
                             </span>
                           </button>
                         </div>
+
+                        {cardLinkStatus && (
+                          <div
+                            className={`rounded-xl px-3 py-2 text-[11px] font-bold border ${
+                              cardLinkStatus.type === "loading"
+                                ? "bg-sky-50 border-sky-200 text-sky-900"
+                                : cardLinkStatus.type === "ok"
+                                ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                                : "bg-red-50 border-red-300 text-red-900"
+                            }`}
+                          >
+                            {cardLinkStatus.type === "loading"
+                              ? "⏳ "
+                              : cardLinkStatus.type === "ok"
+                              ? "✅ "
+                              : "❌ "}
+                            {cardLinkStatus.text}
+                          </div>
+                        )}
 
                         {selectedDemand.cardPaidAt && (
                           <div className="rounded-xl bg-emerald-50 border border-emerald-300 px-3 py-2 text-[11px] font-bold text-emerald-900">

@@ -819,13 +819,17 @@ export async function POST(request: Request) {
           customerPhone: order.customerPhone || "",
           callbackUrl: trackingUrl,
         });
-        if (!raqCard.ok) {
+        if (!raqCard.ok || !raqCard.checkoutUrl) {
           return NextResponse.json(
-            { error: `RecebeAqui Cartão: ${raqCard.error || raqCard.status}` },
+            {
+              error: `RecebeAqui Cartão: ${
+                raqCard.error || raqCard.status || "link de checkout não retornado"
+              }`,
+            },
             { status: 502 }
           );
         }
-        cardCheckoutUrl = raqCard.checkoutUrl || "";
+        cardCheckoutUrl = raqCard.checkoutUrl;
         cardPaymentId = raqCard.paymentId;
         cardProvider = "RECEBEAQUI";
       } else if (!manualCardUrl && process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()) {
