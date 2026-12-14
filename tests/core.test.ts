@@ -1821,3 +1821,45 @@ test("Pós-Venda Automático & Pós-Emissão (v4.9): remarcação/reembolso parc
   assert.equal(eligible.length, 1);
   assert.equal(eligible[0].id, "ord-ok");
 });
+
+import { buildCrmDemandNotificationEmail } from "@/lib/crmEmailNotifier";
+
+test("CRM E-mail Automático: monta notificação completa para contato@singviagens.com.br com total de milhas e custos", () => {
+  const mail = buildCrmDemandNotificationEmail(
+    {
+      id: "ORD-TEST-555",
+      customerName: "João Atleta",
+      customerPhone: "31988955409",
+      userEmail: "joao@atleta.com.br",
+      customerCpf: "12345678901",
+      origin: "CNF",
+      originCity: "Belo Horizonte",
+      destination: "MIA",
+      destinationCity: "Miami",
+      tripType: "ROUND_TRIP",
+      departureDate: "2027-03-13",
+      returnDate: "2027-03-29",
+      airline: "LATAM",
+      flightCode: "LA8190",
+      outboundDepartureTime: "21:30",
+      outboundArrivalTime: "05:45",
+      passengersCount: 2,
+      passengersSummary: "2 Adultos",
+      totalMilesRequired: 148000,
+      milesCostTotal: 3626,
+      singTotalPrice: 5490,
+      airlineDirectReferencePrice: 6890,
+      singProfit: 1864,
+      paymentMethod: "PIX",
+      crmNotes: "Solicitou avaliação de mala extra 23kg.",
+    },
+    "Checkout do Site"
+  );
+
+  assert.equal(mail.to, "contato@singviagens.com.br");
+  assert.match(mail.subject, /148\.000 milhas/);
+  assert.match(mail.text, /ORD-TEST-555/);
+  assert.match(mail.text, /148\.000 milhas/);
+  assert.match(mail.html, /contato@singviagens|Abrir Solicitação no CRM/);
+  assert.match(mail.html, /LA8190/);
+});

@@ -24,6 +24,7 @@ import {
 } from "@/lib/documentValidation";
 import { bookAirfareOnApiViagens } from "@/lib/apiViagensService";
 import { createPaymentIntent } from "@/lib/paymentGateway";
+import { sendCrmDemandCreatedEmail } from "@/lib/crmEmailNotifier";
 import {
   attachSessionCookie,
   clearSessionCookie,
@@ -924,7 +925,7 @@ export async function POST(request: Request) {
       await insertOrderToSupabase(newOrder);
       writeDb(db);
 
-      // Alerta instantâneo não bloqueante para a equipe (Telegram Bot e/ou WhatsApp Webhook)
+      // Alerta instantâneo não bloqueante para a equipe (Telegram Bot, WhatsApp Webhook e E-mail contato@singviagens.com.br)
       notifyTeamNewTravelDemand({
         id: newOrder.id,
         customerName: newOrder.customerName,
@@ -941,6 +942,7 @@ export async function POST(request: Request) {
         totalMilesRequired: newOrder.totalMilesRequired,
         singTotalPrice: newOrder.singTotalPrice,
       }).catch(() => {});
+      sendCrmDemandCreatedEmail(newOrder, "Checkout do Site").catch(() => {});
 
       const updatedFrequentPassengers =
         await fetchFrequentPassengersFromSupabase(userEmail);

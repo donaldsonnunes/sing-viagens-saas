@@ -28,6 +28,7 @@ import {
   updateAssistedQuoteInSupabase,
 } from "@/lib/assistedQuotesDb";
 import { notifyTeamNewTravelDemand } from "@/lib/alertNotifier";
+import { sendCrmDemandCreatedEmail } from "@/lib/crmEmailNotifier";
 import { isSameCityAirports } from "@/data/airports";
 
 async function dispatchWhatsAppWebhookIfConfigured(payload: {
@@ -638,7 +639,7 @@ export async function POST(request: Request) {
         // Silencioso em serverless
       }
 
-      // Dispara alerta instantâneo da equipe (Telegram / WhatsApp) sem bloquear resposta
+      // Dispara alerta instantâneo da equipe (Telegram / WhatsApp / E-mail contato@singviagens.com.br) sem bloquear resposta
       notifyTeamNewTravelDemand({
         id: newOrder.id,
         customerName: newOrder.customerName,
@@ -655,6 +656,10 @@ export async function POST(request: Request) {
         totalMilesRequired: newOrder.totalMilesRequired || 0,
         singTotalPrice: newOrder.singTotalPrice,
       }).catch(() => {});
+      sendCrmDemandCreatedEmail(
+        newOrder,
+        `Cotação Assistida ${quote.id} (${quote.originatedByAdminName || quote.originatedByAdminEmail})`
+      ).catch(() => {});
 
       const updatedQuote = await updateAssistedQuoteInSupabase(quote.id, {
         status: "CONVERTIDA_DEMANDA",
