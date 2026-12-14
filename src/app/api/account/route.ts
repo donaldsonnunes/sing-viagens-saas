@@ -27,6 +27,10 @@ import { createPaymentIntent } from "@/lib/paymentGateway";
 import { sendCrmDemandCreatedEmail } from "@/lib/crmEmailNotifier";
 import { sendClientRequestReceivedEmail } from "@/lib/clientEmailNotifier";
 import {
+  getAssistedQuoteById,
+  updateAssistedQuoteInSupabase,
+} from "@/lib/assistedQuotesDb";
+import {
   attachSessionCookie,
   clearSessionCookie,
   getSessionFromRequest,
@@ -741,11 +745,39 @@ export async function POST(request: Request) {
             ? verifiedReturnOffer.pricingBreakdown.singProfitAmount
             : 0)
         : Number(body.singProfitAmount ?? savingsAmount);
+      const assistedQuoteId = String(body.assistedQuoteId || "").trim();
+      const linkedAssistedQuote = assistedQuoteId
+        ? await getAssistedQuoteById(assistedQuoteId)
+        : null;
+
+      // Se a cotação assistida já foi convertida em demanda, evita duplicação!
+      if (
+        linkedAssistedQuote?.status === "CONVERTIDA_DEMANDA" &&
+        linkedAssistedQuote.convertedOrderId
+      ) {
+        const existingConverted = db.orders.find(
+          (o) => o.id === linkedAssistedQuote.convertedOrderId
+        );
+        if (existingConverted) {
+          const updatedFrequentPassengers =
+            await fetchFrequentPassengersFromSupabase(userEmail);
+          return NextResponse.json({
+            success: true,
+            order: existingConverted,
+            demandCreated: false,
+            alreadyConverted: true,
+            frequentPassengers: updatedFrequentPassengers,
+          });
+        }
+      }
+
       const milesCostTotal = verifiedOffer
         ? verifiedOffer.pricingBreakdown.totalMilesCostWithTaxes +
           (hasDistinctVerifiedReturn && verifiedReturnOffer
             ? verifiedReturnOffer.pricingBreakdown.totalMilesCostWithTaxes
             : 0)
+        : linkedAssistedQuote && Number(linkedAssistedQuote.milesCostTotal || 0) > 0
+        ? Number(linkedAssistedQuote.milesCostTotal)
         : Number(body.milesCostTotal ?? Math.max(0, singTotalPrice - singProfitAmount));
       const totalMilesRequired = verifiedOffer
         ? Math.round(
@@ -754,6 +786,8 @@ export async function POST(request: Request) {
                 ? Number(verifiedReturnOffer.pricingBreakdown.totalMilesRequired || 0)
                 : 0)
           )
+        : linkedAssistedQuote && Number(linkedAssistedQuote.totalMilesRequired || 0) > 0
+        ? Math.round(Number(linkedAssistedQuote.totalMilesRequired))
         : Math.max(0, Math.round(Number(body.totalMilesRequired || 0)));
       const verifiedAirlineDirectTotal = verifiedOffer
         ? verifiedOffer.pricingBreakdown.airlineDirectCashPriceTotal +
@@ -917,13 +951,22 @@ export async function POST(request: Request) {
         pixBeneficiary: "",
         pixCopyPaste: "",
         trackingToken: generateTrackingToken(),
-        crmNotes: "",
+        crmNotes: linkedAssistedQuote
+          ? `Cotação Assistida ${linkedAssistedQuote.id} finalizada pelo cliente via Checkout Direto`
+          : "",
         whatsappPaymentSentAt: null,
         updatedAt: nowIso,
         createdAt: nowIso,
       };
       db.orders.unshift(newOrder);
       await insertOrderToSupabase(newOrder);
+      if (linkedAssistedQuote) {
+        await updateAssistedQuoteInSupabase(linkedAssistedQuote.id, {
+          status: "CONVERTIDA_DEMANDA",
+          convertedOrderId: newOrder.id,
+          convertedAt: nowIso,
+        });
+      }
       writeDb(db);
 
       // Alerta instantâneo não bloqueante para a equipe (Telegram Bot, WhatsApp Webhook e E-mail contato@singviagens.com.br)

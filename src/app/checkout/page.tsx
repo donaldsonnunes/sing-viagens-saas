@@ -756,6 +756,7 @@ export default function CheckoutPage() {
         outboundStopsLabel: offer?.stopsDescription || "",
         returnStopsLabel: selectedData?.returnOffer?.stopsDescription || "",
         passengersCount: normalizedPassengers.length,
+        assistedQuoteId: selectedData?.assistedQuoteId || directQuoteId || undefined,
         totalMilesRequired:
           Math.round(
             Number(offer?.pricingBreakdown?.totalMilesRequired || 0) +
