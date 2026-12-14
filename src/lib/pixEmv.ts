@@ -37,6 +37,21 @@ export function computePixCrc16(payload: string): string {
   return crc.toString(16).toUpperCase().padStart(4, "0");
 }
 
+function normalizeBacenPixKey(raw: string): string {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  // E-mail, telefone internacional (+55...) ou chave aleatória UUID (36 chars com hífens) permanecem intactos
+  if (trimmed.includes("@") || trimmed.startsWith("+") || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed)) {
+    return trimmed;
+  }
+  // CNPJ (14 dígitos) ou CPF (11 dígitos) formatados com . / - devem ir apenas com dígitos puros no BR Code BACEN
+  const digits = trimmed.replace(/\D/g, "");
+  if (/^[\d.\-/\s]+$/.test(trimmed) && (digits.length === 14 || digits.length === 11)) {
+    return digits;
+  }
+  return trimmed;
+}
+
 export function generateBacenPixPayload(input: {
   pixKey: string;
   merchantName?: string;
@@ -45,7 +60,7 @@ export function generateBacenPixPayload(input: {
   txid?: string;
   description?: string;
 }): string {
-  const key = String(input.pixKey || "").trim();
+  const key = normalizeBacenPixKey(input.pixKey);
   if (!key) {
     throw new Error("Chave PIX obrigatória para gerar o código Copia e Cola.");
   }
