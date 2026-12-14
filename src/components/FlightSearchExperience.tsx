@@ -90,6 +90,7 @@ export function FlightSearchExperience({
   const resultsTopRef = useRef<HTMLDivElement | null>(null);
   const summaryPanelRef = useRef<HTMLElement | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
+  const returnDateInputRef = useRef<HTMLInputElement | null>(null);
   const [extraCheckedBags, setExtraCheckedBags] = useState(0);
   const [specialBags, setSpecialBags] = useState(0);
   const [searchStrategy, setSearchStrategy] = useState<
@@ -856,7 +857,30 @@ export function FlightSearchExperience({
                 <input
                   type="date"
                   value={departureDate}
-                  onChange={(e) => setDepartureDate(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setDepartureDate(next);
+                    if (tripType === "ROUND_TRIP" && /^\d{4}-\d{2}-\d{2}$/.test(next)) {
+                      if (!returnDate || returnDate <= next) {
+                        const d = new Date(`${next}T12:00:00Z`);
+                        if (!Number.isNaN(d.getTime())) {
+                          d.setUTCDate(d.getUTCDate() + 1);
+                          setReturnDate(d.toISOString().slice(0, 10));
+                        }
+                      }
+                      setTimeout(() => {
+                        const el = returnDateInputRef.current;
+                        if (el) {
+                          el.focus();
+                          try {
+                            (el as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                          } catch {
+                            // alguns navegadores bloqueiam showPicker fora de gesto direto
+                          }
+                        }
+                      }, 60);
+                    }
+                  }}
                   className="w-full min-w-0 bg-transparent font-mono text-[11px] sm:text-xs font-bold text-[#0F172A] mt-1 focus:outline-none tabular-nums"
                 />
               </div>
@@ -870,8 +894,10 @@ export function FlightSearchExperience({
                   <span>Data de Volta</span>
                 </div>
                 <input
+                  ref={returnDateInputRef}
                   type="date"
                   disabled={tripType === "ONE_WAY"}
+                  min={departureDate || undefined}
                   value={returnDate}
                   onChange={(e) => setReturnDate(e.target.value)}
                   className="w-full min-w-0 bg-transparent font-mono text-[11px] sm:text-xs font-bold text-[#0F172A] mt-1 focus:outline-none tabular-nums"

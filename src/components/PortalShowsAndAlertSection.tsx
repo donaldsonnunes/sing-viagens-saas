@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isSameCityAirports } from "@/data/airports";
@@ -180,6 +180,7 @@ export function PortalShowsAndAlertSection() {
   const [destinationIata, setDestinationIata] = useState("");
   const [targetDepartureDate, setTargetDepartureDate] = useState("");
   const [targetReturnDate, setTargetReturnDate] = useState("");
+  const alertReturnDateRef = useRef<HTMLInputElement | null>(null);
   const [customerWhatsapp, setCustomerWhatsapp] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [alertSaved, setAlertSaved] = useState(false);
@@ -721,8 +722,22 @@ export function PortalShowsAndAlertSection() {
                           onChange={(e) => {
                             const next = e.target.value;
                             setTargetDepartureDate(next);
-                            if (targetReturnDate && next && targetReturnDate < next) {
-                              setTargetReturnDate("");
+                            if (/^\d{4}-\d{2}-\d{2}$/.test(next)) {
+                              if (!targetReturnDate || targetReturnDate <= next) {
+                                const plus1 = shiftIsoDate(next, 1);
+                                if (plus1) setTargetReturnDate(plus1);
+                              }
+                              setTimeout(() => {
+                                const el = alertReturnDateRef.current;
+                                if (el) {
+                                  el.focus();
+                                  try {
+                                    (el as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                                  } catch {
+                                    // ignora se navegador bloquear
+                                  }
+                                }
+                              }, 60);
                             }
                           }}
                           className="w-full min-w-0 bg-transparent font-mono text-xs font-bold text-[#0F172A] focus:outline-none tabular-nums"
@@ -738,6 +753,7 @@ export function PortalShowsAndAlertSection() {
                       <div className="flex items-center gap-2 rounded-xl bg-[#F8FAFC] border border-slate-200 focus-within:border-[#2563EB] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2563EB]/15 px-3.5 py-2.5 transition">
                         <Calendar className="w-4 h-4 text-[#2563EB] shrink-0" />
                         <input
+                          ref={alertReturnDateRef}
                           type="date"
                           min={targetDepartureDate || undefined}
                           value={targetReturnDate}
