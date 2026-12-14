@@ -379,8 +379,14 @@ export default function AdminAssistedQuotesPage() {
     if (!found) return;
     setCustomerName(found.name || "");
     setCustomerEmail(found.email || "");
-    setCustomerPhone(found.phone || "");
-    setCustomerCpf(found.cpf || "");
+    const cleanFoundPhone = String(found.phone || "").trim();
+    const isFakePlaceholder = cleanFoundPhone.replace(/\D/g, "").endsWith("999990000");
+    if (cleanFoundPhone && !isFakePlaceholder) {
+      setCustomerPhone(cleanFoundPhone);
+    }
+    if (found.cpf) {
+      setCustomerCpf(found.cpf);
+    }
   };
 
   const applySelectedOffersToPricing = (
