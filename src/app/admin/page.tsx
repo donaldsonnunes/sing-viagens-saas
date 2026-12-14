@@ -28,6 +28,7 @@ import {
   Cpu,
   KanbanSquare,
   FileText,
+  Sparkles,
 } from "lucide-react";
 import { AdminV3ModulesPanel } from "@/components/AdminV3ModulesPanel";
 import { LcmMilesImporterCard } from "@/components/LcmMilesImporterCard";
@@ -99,8 +100,47 @@ export default function AdminPricingPage() {
   const [newShowRetDate, setNewShowRetDate] = useState("2027-03-22");
   const [newShowCategory, setNewShowCategory] = useState("Show em Destaque");
   const [newShowImageUrl, setNewShowImageUrl] = useState("");
+  const [generatingShowImage, setGeneratingShowImage] = useState(false);
   const [showStatusMsg, setShowStatusMsg] = useState("");
   const [showErrorMsg, setShowErrorMsg] = useState("");
+
+  const canGenerateShowAiImage = Boolean(
+    newShowTitle.trim() &&
+      newShowCity.trim() &&
+      newShowCategory.trim() &&
+      (newShowVenue.trim() || newShowArtist.trim())
+  );
+
+  const handleGenerateShowImageByAi = async () => {
+    if (!canGenerateShowAiImage || generatingShowImage) return;
+    setGeneratingShowImage(true);
+    setShowErrorMsg("");
+    setShowStatusMsg("");
+    try {
+      const res = await fetch("/api/admin/generate-event-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: newShowTitle,
+          artistOrTour: newShowArtist,
+          venueName: newShowVenue,
+          city: newShowCity,
+          categoryBadge: newShowCategory,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.imageUrl) {
+        setShowErrorMsg(data.error || "Não foi possível gerar a imagem por IA.");
+        return;
+      }
+      setNewShowImageUrl(data.imageUrl);
+      setShowStatusMsg(data.message || "Imagem gerada por IA inserida no evento!");
+    } catch {
+      setShowErrorMsg("Erro de rede ao solicitar imagem por IA.");
+    } finally {
+      setGeneratingShowImage(false);
+    }
+  };
 
   // Filtro de Período da Dashboard Admin (Padrão: últimos 30 dias até hoje)
   const [startDate, setStartDate] = useState("2026-10-15");
@@ -1889,40 +1929,82 @@ export default function AdminPricingPage() {
                     />
                   </div>
                 </div>
-                <div className="sm:col-span-2 space-y-1.5">
+                <div className="sm:col-span-2 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-[10px] font-semibold text-zinc-500">
-                      Imagem do Banner (URL personalizada ou escolha um tema abaixo)
+                      Imagem do Banner (Gere por IA livre de direitos autorais ou escolha um tema)
                     </label>
-                    <div className="flex flex-wrap gap-1">
-                      {[
-                        { label: "Festival Rio", url: "/shows/rock-in-rio-gig.jpg" },
-                        { label: "Estádio SP", url: "/shows/the-town-gru.jpg" },
-                        { label: "Festival Europa", url: "/shows/rock-in-rio-lis.jpg" },
-                        { label: "Arena Intl", url: "/shows/arenas-miami-mia.jpg" },
-                      ].map((preset) => (
-                        <button
-                          key={preset.url}
-                          type="button"
-                          onClick={() => setNewShowImageUrl(preset.url)}
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition ${
-                            newShowImageUrl === preset.url
-                              ? "bg-[#2563EB] text-white border-[#2563EB]"
-                              : "bg-white text-zinc-600 border-zinc-300 hover:border-[#2563EB]"
-                          }`}
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
+                    <button
+                      type="button"
+                      disabled={!canGenerateShowAiImage || generatingShowImage}
+                      onClick={handleGenerateShowImageByAi}
+                      title={
+                        canGenerateShowAiImage
+                          ? "Gerar arte exclusiva livre de direitos autorais com base nos dados do evento"
+                          : "Preencha Nome do Evento, Local/Subtítulo, Cidade e Categoria para habilitar"
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-zinc-200 disabled:text-zinc-500 disabled:cursor-not-allowed text-white text-[11px] font-extrabold transition shadow-xs"
+                    >
+                      <Sparkles className={`w-3.5 h-3.5 ${generatingShowImage ? "animate-spin" : ""}`} />
+                      <span>
+                        {generatingShowImage
+                          ? "Gerando imagem por IA..."
+                          : "Gerar Foto por IA"}
+                      </span>
+                    </button>
                   </div>
+
+                  {!canGenerateShowAiImage && (
+                    <p className="text-[10px] text-amber-700 font-medium">
+                      Preencha <strong>Nome do Evento</strong>, <strong>Local ou Subtítulo</strong>, <strong>Cidade</strong> e <strong>Categoria</strong> para habilitar o botão de gerar foto por IA.
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { label: "Festival Rio", url: "/shows/rock-in-rio-gig.jpg" },
+                      { label: "Estádio SP", url: "/shows/the-town-gru.jpg" },
+                      { label: "Festival Europa", url: "/shows/rock-in-rio-lis.jpg" },
+                      { label: "Eletrônico", url: "/shows/festival-electronic-stage.jpg" },
+                      { label: "Tênis Saibro", url: "/shows/tennis-clay-stadium.jpg" },
+                      { label: "Tênis Quadra Dura", url: "/shows/tennis-hard-court-night.jpg" },
+                      { label: "Tênis Juvenil", url: "/shows/tennis-junior-tournament.jpg" },
+                    ].map((preset) => (
+                      <button
+                        key={preset.url}
+                        type="button"
+                        onClick={() => setNewShowImageUrl(preset.url)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition ${
+                          newShowImageUrl === preset.url
+                            ? "bg-[#2563EB] text-white border-[#2563EB]"
+                            : "bg-white text-zinc-600 border-zinc-300 hover:border-[#2563EB]"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
                   <input
                     type="text"
                     value={newShowImageUrl}
                     onChange={(e) => setNewShowImageUrl(e.target.value)}
-                    placeholder="Opcional: https://... ou clique em um tema acima (vazio = automático pelo destino)"
+                    placeholder="Opcional: clique em 'Gerar Foto por IA', escolha um tema acima ou cole uma URL"
                     className="w-full rounded-xl bg-white border border-zinc-300 px-3 py-2 text-xs"
                   />
+
+                  {newShowImageUrl && (
+                    <div className="relative rounded-xl overflow-hidden border border-zinc-200 h-28 bg-zinc-900">
+                      <img
+                        src={newShowImageUrl}
+                        alt="Pré-visualização do banner do evento"
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute bottom-1.5 right-2 px-2 py-0.5 rounded bg-black/70 text-[10px] font-mono text-white">
+                        Prévia da foto selecionada
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-end sm:col-span-2">
                   <button
