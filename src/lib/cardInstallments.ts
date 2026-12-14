@@ -132,16 +132,17 @@ export function buildCardPaymentWhatsAppMessage(input: {
     }`,
     `🛫 *Trecho:* ${input.originCity} → ${input.destinationCity}`,
     ``,
-    `💳 *Opção Cartão de Crédito (com taxa de parcelamento inclusa):*`,
+    `💳 *Opção Cartão de Crédito (parcelado com juros da operadora do cartão):*`,
     `• *${input.installments}x de ${fmtBrl(input.installmentValueBrl)}* (Total: ${fmtBrl(
       input.grossTotalWithFeeBrl
     )})`,
+    `_Obs.: os valores no cartão de crédito são parcelados com os juros da operadora do cartão._`,
     ...(input.cardCheckoutUrl
       ? [`🔗 *Pagar no Cartão Agora:* ${input.cardCheckoutUrl}`]
       : []),
     ``,
-    `💠 *Prefere pagar à vista no PIX (sem juros)?*`,
-    `• *Valor no PIX:* *${fmtBrl(input.netPixAmountBrl)}*`,
+    `💠 *Quer pagar sem juros? Realize via PIX:*`,
+    `• *Valor à vista no PIX (sem juros):* *${fmtBrl(input.netPixAmountBrl)}*`,
     ...(input.trackingUrl
       ? [
           ``,

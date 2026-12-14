@@ -201,6 +201,7 @@ export default function AdminCrmPage() {
     pixKey: "",
     pixBeneficiary: "Sing Viagens e Turismo Ltda",
     whatsappWebhookConfigured: false,
+    recebeAquiConfigured: false,
     asaasConfigured: false,
     mercadoPagoConfigured: false,
     activePixGateway: "EMV_BACEN",
@@ -667,7 +668,13 @@ export default function AdminCrmPage() {
         setFormCardCheckoutUrl(data.card.checkoutUrl);
       }
       setFeedbackMsg(
-        data.card?.provider === "MERCADOPAGO"
+        data.card?.provider === "RECEBEAQUI"
+          ? `Link Cartão RecebeAqui gerado e preenchido (${data.card.installments}x de ${formatBRL(
+              data.card.installmentValueBrl
+            )} • Líquido Sing: ${formatBRL(
+              data.card.netAmountToSingBrl
+            )}). Baixa automática via webhook ativa!`
+          : data.card?.provider === "MERCADOPAGO"
           ? `Link Cartão Mercado Pago gerado (${data.card.installments}x de ${formatBRL(
               data.card.installmentValueBrl
             )} • Líquido Sing garantido: ${formatBRL(
@@ -2707,9 +2714,10 @@ export default function AdminCrmPage() {
                             <CreditCard className="w-3.5 h-3.5" />
                             <span>
                               {generatingCardLink
-                                ? "Gerando Link..."
-                                : defaults.mercadoPagoConfigured &&
-                                  !formCardCheckoutUrl.trim()
+                                ? "Gerando na RecebeAqui..."
+                                : !formCardCheckoutUrl.trim() && defaults.recebeAquiConfigured
+                                ? "Gerar Link na RecebeAqui"
+                                : !formCardCheckoutUrl.trim() && defaults.mercadoPagoConfigured
                                 ? "Gerar Link Cartão (Mercado Pago)"
                                 : "Salvar Link & Parcelamento"}
                             </span>
@@ -2790,16 +2798,20 @@ export default function AdminCrmPage() {
                           </span>
                         </div>
 
+                        <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">
+                          <strong>Aviso ao cliente:</strong> os valores no cartão de crédito são parcelados com os juros da operadora do cartão. Caso queira pagar <strong>sem juros</strong>, realizar via <strong>PIX</strong>.
+                        </div>
+
                         <div className="space-y-1.5">
                           <label className="block text-[10px] font-bold text-indigo-900">
-                            Link de Pagamento Cartão (preenchido pelo Mercado Pago ou cole link externo Asaas/PagBank/InfinitePay)
+                            Link de Pagamento Cartão (preenchido automaticamente pela RecebeAqui ou cole link externo)
                           </label>
                           <div className="flex flex-wrap gap-2">
                             <input
                               type="url"
                               value={formCardCheckoutUrl}
                               onChange={(e) => setFormCardCheckoutUrl(e.target.value)}
-                              placeholder="https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=..."
+                              placeholder="https://recebeaqui.com/pagar/..."
                               className="flex-1 min-w-[200px] rounded-xl border border-indigo-300 bg-white px-3 py-2 text-xs font-mono"
                             />
                             {formCardCheckoutUrl && (
