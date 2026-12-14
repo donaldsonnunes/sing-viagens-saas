@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { isSameCityAirports } from "@/data/airports";
+import { findNearbyAlternativeAirports } from "@/lib/logistics/geoService";
 import { AirportCombobox } from "@/components/AirportCombobox";
 import {
   fetchVisitorGeoSuggestion,
@@ -126,9 +128,53 @@ function formatWhatsAppInput(raw: string): string {
   return digits;
 }
 
+function shiftIsoDate(isoDate: string, daysDelta: number): string {
+  const clean = String(isoDate || "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return "";
+  const dt = new Date(`${clean}T12:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return "";
+  dt.setUTCDate(dt.getUTCDate() + daysDelta);
+  return dt.toISOString().slice(0, 10);
+}
+
+function getBrowserOriginIata(fallbackIata: string): Promise<string> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      resolve(fallbackIata);
+      return;
+    }
+    let settled = false;
+    const finish = (iata: string) => {
+      if (settled) return;
+      settled = true;
+      resolve(iata);
+    };
+    const safetyTimer = setTimeout(() => finish(fallbackIata), 5000);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        clearTimeout(safetyTimer);
+        const nearby = findNearbyAlternativeAirports(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          300,
+          1
+        );
+        finish(nearby[0]?.iata || fallbackIata);
+      },
+      () => {
+        clearTimeout(safetyTimer);
+        finish(fallbackIata);
+      },
+      { enableHighAccuracy: false, timeout: 4500, maximumAge: 300000 }
+    );
+  });
+}
+
 export function PortalShowsAndAlertSection() {
+  const router = useRouter();
   const [shows, setShows] = useState<FeaturedShowCard[]>([]);
   const [eventFilter, setEventFilter] = useState<EventCategoryFilter>("ALL");
+  const [simulatingShowId, setSimulatingShowId] = useState<string | null>(null);
   const [showOrEventName, setShowOrEventName] = useState("");
   const [originIata, setOriginIata] = useState("");
   const [destinationIata, setDestinationIata] = useState("");
@@ -250,6 +296,35 @@ export function PortalShowsAndAlertSection() {
     }
   };
 
+  const handleSimulateEventFlight = async (show: FeaturedShowCard) => {
+    setSimulatingShowId(show.id);
+    try {
+      const resolvedOrigin = await getBrowserOriginIata(originIata);
+      const destIata = String(show.destinationIata || "").trim().toUpperCase().slice(0, 3);
+      const safeOrigin =
+        resolvedOrigin && (!destIata || !isSameCityAirports(resolvedOrigin, destIata))
+          ? resolvedOrigin
+          : "";
+
+      const depMinus1 = shiftIsoDate(show.suggestedDepartureDate, -1);
+      const retPlus1 = shiftIsoDate(
+        show.suggestedReturnDate || show.suggestedDepartureDate,
+        1
+      );
+
+      const params = new URLSearchParams();
+      if (safeOrigin) params.set("origin", safeOrigin);
+      if (destIata) params.set("destination", destIata);
+      if (depMinus1) params.set("departureDate", depMinus1);
+      if (retPlus1) params.set("returnDate", retPlus1);
+      params.set("tripType", "ROUND_TRIP");
+
+      router.push(`/pesquisa?${params.toString()}`);
+    } finally {
+      setSimulatingShowId(null);
+    }
+  };
+
   return (
     <div id="shows-agenda" className="scroll-mt-20">
       {/* 3. SEÇÃO "AGENDA DE SHOWS & DESTINOS CONECTADOS" — 100% DINÂMICA VIA SUPABASE (/admin → Shows & Cupons) */}
@@ -307,12 +382,70 @@ export function PortalShowsAndAlertSection() {
                 { key: "DIVERSOS", label: "Eventos Diversos" },
               ];
 
-              return (
+              const handleSimulateEventFlight = async (show: FeaturedShowCard) => {
+    setSimulatingShowId(show.id);
+    try {
+      const resolvedOrigin = await getBrowserOriginIata(originIata);
+      const destIata = String(show.destinationIata || "").trim().toUpperCase().slice(0, 3);
+      const safeOrigin =
+        resolvedOrigin && (!destIata || !isSameCityAirports(resolvedOrigin, destIata))
+          ? resolvedOrigin
+          : "";
+
+      const depMinus1 = shiftIsoDate(show.suggestedDepartureDate, -1);
+      const retPlus1 = shiftIsoDate(
+        show.suggestedReturnDate || show.suggestedDepartureDate,
+        1
+      );
+
+      const params = new URLSearchParams();
+      if (safeOrigin) params.set("origin", safeOrigin);
+      if (destIata) params.set("destination", destIata);
+      if (depMinus1) params.set("departureDate", depMinus1);
+      if (retPlus1) params.set("returnDate", retPlus1);
+      params.set("tripType", "ROUND_TRIP");
+
+      router.push(`/pesquisa?${params.toString()}`);
+    } finally {
+      setSimulatingShowId(null);
+    }
+  };
+
+  return (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
                     {filterTabs.map((tab) => {
                       const active = eventFilter === tab.key;
-                      return (
+                      const handleSimulateEventFlight = async (show: FeaturedShowCard) => {
+    setSimulatingShowId(show.id);
+    try {
+      const resolvedOrigin = await getBrowserOriginIata(originIata);
+      const destIata = String(show.destinationIata || "").trim().toUpperCase().slice(0, 3);
+      const safeOrigin =
+        resolvedOrigin && (!destIata || !isSameCityAirports(resolvedOrigin, destIata))
+          ? resolvedOrigin
+          : "";
+
+      const depMinus1 = shiftIsoDate(show.suggestedDepartureDate, -1);
+      const retPlus1 = shiftIsoDate(
+        show.suggestedReturnDate || show.suggestedDepartureDate,
+        1
+      );
+
+      const params = new URLSearchParams();
+      if (safeOrigin) params.set("origin", safeOrigin);
+      if (destIata) params.set("destination", destIata);
+      if (depMinus1) params.set("departureDate", depMinus1);
+      if (retPlus1) params.set("returnDate", retPlus1);
+      params.set("tripType", "ROUND_TRIP");
+
+      router.push(`/pesquisa?${params.toString()}`);
+    } finally {
+      setSimulatingShowId(null);
+    }
+  };
+
+  return (
                         <button
                           key={tab.key}
                           type="button"
@@ -425,13 +558,19 @@ export function PortalShowsAndAlertSection() {
                     </div>
 
                     <div className="space-y-2 pt-1">
-                      <Link
-                        href={`/pesquisa?destination=${show.destinationIata}`}
-                        className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-display font-bold text-xs shadow-[0_8px_24px_rgba(37,99,235,0.45)] transition-all"
+                      <button
+                        type="button"
+                        disabled={simulatingShowId === show.id}
+                        onClick={() => handleSimulateEventFlight(show)}
+                        className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-70 text-white font-display font-bold text-xs shadow-[0_8px_24px_rgba(37,99,235,0.45)] transition-all"
                       >
                         <Plane className="w-3.5 h-3.5" />
-                        <span>Simular Voo para este Evento</span>
-                      </Link>
+                        <span>
+                          {simulatingShowId === show.id
+                            ? "Localizando sua cidade..."
+                            : "Simular Voo para este Evento"}
+                        </span>
+                      </button>
                       <Link
                         href={`/shows/${slugifyTitle(show.title)}`}
                         className="w-full inline-flex items-center justify-center gap-1 py-1.5 text-[11px] font-semibold text-slate-300 hover:text-white transition"

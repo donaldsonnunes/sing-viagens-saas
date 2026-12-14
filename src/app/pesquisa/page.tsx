@@ -8,8 +8,8 @@ import Link from "next/link";
 
 function SearchPageInner() {
   const searchParams = useSearchParams();
-  const origin = searchParams.get("origin") || "GRU";
-  const destination = searchParams.get("destination") || "GIG";
+  const origin = searchParams.get("origin") || "";
+  const destination = searchParams.get("destination") || "";
   const departureDate = searchParams.get("departureDate") || "";
   const returnDate = searchParams.get("returnDate") || "";
   const tripTypeParam = searchParams.get("tripType");
