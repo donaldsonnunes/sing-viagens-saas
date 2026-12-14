@@ -374,6 +374,16 @@ export function PortalShowsAndAlertSection() {
                     <img
                       src={resolveShowImage(show, idx)}
                       alt={`${show.title} — ${show.city}`}
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (!img.dataset.fallbackApplied) {
+                          img.dataset.fallbackApplied = "1";
+                          img.src =
+                            classifyEventCategory(show) === "ESPORTIVOS"
+                              ? "/shows/tennis-clay-stadium.jpg"
+                              : "/shows/rock-in-rio-gig.jpg";
+                        }
+                      }}
                       className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F19] via-[#0B0F19]/80 to-[#0B0F19]/30" />
