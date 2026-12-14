@@ -373,13 +373,12 @@ export default function AdminCrmPage() {
       d.pixBeneficiary || defaults.pixBeneficiary || "Sing Viagens e Turismo Ltda"
     );
     setFormPixCopyPaste(d.pixCopyPaste || "");
-    const initInst = Math.max(1, Math.min(12, Number(d.cardInstallments || 6)));
+    const initInst =
+      Number(d.cardInstallments || 0) >= 2
+        ? Math.min(21, Number(d.cardInstallments))
+        : 12;
     setFormCardInstallments(initInst);
-    setFormCardFeePercent(
-      d.cardFeePercent && d.cardFeePercent > 0
-        ? String(d.cardFeePercent)
-        : String(getDefaultCardFeePercent(initInst))
-    );
+    setFormCardFeePercent("0");
     setFormCardCheckoutUrl(d.cardCheckoutUrl || "");
     setCardLinkStatus(null);
     setFormNotes(d.crmNotes || "");
@@ -656,10 +655,10 @@ export default function AdminCrmPage() {
           finalAmountBrl: formFinalAmount
             ? Number(formFinalAmount)
             : selectedDemand.finalAmountBrl ?? selectedDemand.singTotalPrice,
-          installments: formCardInstallments,
-          feePercent:
-            formCardFeePercent !== "" ? Number(formCardFeePercent) : undefined,
-          manualCardUrl: formCardCheckoutUrl.trim(),
+          installments: formCardInstallments || 12,
+          feePercent: 0,
+          manualCardUrl: "",
+          forceGenerate: true,
         }),
       });
       const data = await res.json();
@@ -2755,8 +2754,10 @@ export default function AdminCrmPage() {
                             <span>
                               {generatingCardLink
                                 ? "Gerando na RecebeAqui..."
-                                : !formCardCheckoutUrl.trim() && defaults.recebeAquiConfigured
-                                ? "Gerar Link na RecebeAqui"
+                                : defaults.recebeAquiConfigured
+                                ? formCardCheckoutUrl.trim()
+                                  ? `Gerar Novo Link RecebeAqui (até ${formCardInstallments}x)`
+                                  : `Gerar Link na RecebeAqui (até ${formCardInstallments}x)`
                                 : !formCardCheckoutUrl.trim() && defaults.mercadoPagoConfigured
                                 ? "Gerar Link Cartão (Mercado Pago)"
                                 : "Salvar Link & Parcelamento"}
