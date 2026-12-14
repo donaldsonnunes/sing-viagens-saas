@@ -226,6 +226,57 @@ export function parseUserAgentContext(userAgent: string): DeviceContext {
   return { deviceType, osFamily };
 }
 
+const BOT_OR_AUTOMATION_UA_REGEX =
+  /headlesschrome|puppeteer|playwright|selenium|phantomjs|webdriver|vercel|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|datadog|checkly|statuscake|newrelic|googlebot|bingbot|applebot|facebookexternalhit|meta-externalagent|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|whatsapp|semrush|ahrefs|mj12bot|dotbot|yandex|baiduspider|duckduckbot|gptbot|claudebot|bytespider|petalbot|amazonbot|crawler|spider|\bbot\b|curl\/|wget\/|python-requests|axios\/|node-fetch|undici|go-http-client|postmanruntime/i;
+
+/**
+ * Detecta tráfego automatizado (bots, crawlers, navegadores headless como o
+ * screenshot pós-deploy da Vercel em San Jose/CA, testes locais e previews *.vercel.app)
+ * para não poluir as estatísticas de leads e GeoIP.
+ */
+export function isAutomatedOrBotTraffic(
+  userAgent: string,
+  headers?: Headers | null
+): { isAutomated: boolean; reason?: string } {
+  const ua = String(userAgent || "").trim();
+  if (!ua || ua.length < 15) {
+    return { isAutomated: true, reason: "EMPTY_OR_SHORT_UA" };
+  }
+  if (BOT_OR_AUTOMATION_UA_REGEX.test(ua)) {
+    return { isAutomated: true, reason: "BOT_OR_HEADLESS_UA" };
+  }
+
+  if (headers) {
+    const purpose = String(
+      headers.get("sec-purpose") || headers.get("purpose") || headers.get("x-purpose") || ""
+    ).toLowerCase();
+    if (purpose.includes("prefetch") || purpose.includes("preview")) {
+      return { isAutomated: true, reason: "PREFETCH_OR_PREVIEW" };
+    }
+
+    const host = String(
+      headers.get("x-forwarded-host") || headers.get("host") || ""
+    )
+      .toLowerCase()
+      .split(":")[0];
+    if (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host.endsWith(".vercel.app") ||
+      host.endsWith(".local")
+    ) {
+      return { isAutomated: true, reason: "NON_PROD_HOST" };
+    }
+
+    const vercelEnv = String(headers.get("x-vercel-env") || "").toLowerCase();
+    if (vercelEnv && vercelEnv !== "production") {
+      return { isAutomated: true, reason: "VERCEL_NON_PROD_ENV" };
+    }
+  }
+
+  return { isAutomated: false };
+}
+
 export function calculateLeadScore(input: LeadScoreInput): LeadScoreResult {
   let score = 0;
   const signals: string[] = [];

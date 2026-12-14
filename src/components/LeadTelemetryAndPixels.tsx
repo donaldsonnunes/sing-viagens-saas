@@ -7,6 +7,7 @@ import { Cookie, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import {
   captureAttributionFromWindow,
   getCookieConsent,
+  isAutomatedOrNonProdClient,
   isLoggedInAdminClient,
   saveCookieConsent,
   trackSingEvent,
@@ -86,7 +87,7 @@ export function LeadTelemetryAndPixels() {
       setShowBanner(true);
     }
 
-    if (!isLoggedInAdminClient()) {
+    if (!isLoggedInAdminClient() && !isAutomatedOrNonProdClient()) {
       if (current.analytics && GA4_ID) {
         injectGa4Once(GA4_ID);
       }

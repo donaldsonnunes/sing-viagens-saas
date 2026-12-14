@@ -304,6 +304,41 @@ export function isLoggedInAdminClient(): boolean {
   }
 }
 
+export function isAutomatedOrNonProdClient(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    const host = String(window.location.hostname || "").toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host.endsWith(".vercel.app") ||
+      host.endsWith(".local")
+    ) {
+      return true;
+    }
+    if (String(window.location.pathname || "").startsWith("/admin")) {
+      return true;
+    }
+    if (typeof navigator !== "undefined") {
+      if ((navigator as any).webdriver === true) {
+        return true;
+      }
+      const ua = String(navigator.userAgent || "");
+      if (
+        !ua ||
+        /headlesschrome|puppeteer|playwright|selenium|phantomjs|webdriver|vercel|lighthouse|pagespeed|googlebot|bingbot|crawler|spider|\bbot\b/i.test(
+          ua
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function trackSingEvent(
   eventType: LeadEventType,
   metadata: Record<string, any> = {},
@@ -315,7 +350,7 @@ export async function trackSingEvent(
   }
 ): Promise<void> {
   if (typeof window === "undefined") return;
-  if (isLoggedInAdminClient()) return;
+  if (isLoggedInAdminClient() || isAutomatedOrNonProdClient()) return;
   try {
     const consent = getCookieConsent();
     const isTransactional =

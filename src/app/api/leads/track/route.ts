@@ -4,6 +4,7 @@ import { getSessionFromRequest } from "@/lib/authSession";
 import {
   calculateLeadScore,
   extractVercelGeoFromHeaders,
+  isAutomatedOrBotTraffic,
   parseUserAgentContext,
   type LeadEventType,
 } from "@/lib/leadIntelligence";
@@ -54,8 +55,16 @@ export async function POST(request: Request) {
     if (session?.role === "ADMIN") {
       return NextResponse.json({ ok: true, skipped: "ADMIN_SESSION" });
     }
+    if (pagePath.startsWith("/admin")) {
+      return NextResponse.json({ ok: true, skipped: "ADMIN_PATH" });
+    }
+    const userAgent = request.headers.get("user-agent") || "";
+    const botCheck = isAutomatedOrBotTraffic(userAgent, request.headers);
+    if (botCheck.isAutomated) {
+      return NextResponse.json({ ok: true, skipped: botCheck.reason || "AUTOMATED_TRAFFIC" });
+    }
     const geo = extractVercelGeoFromHeaders(request.headers);
-    const device = parseUserAgentContext(request.headers.get("user-agent") || "");
+    const device = parseUserAgentContext(userAgent);
 
     const headers = buildSupabaseServerHeaders();
 
@@ -76,6 +85,20 @@ export async function POST(request: Request) {
       cleanStr(clientIdentity.userEmail, 160) ||
       cleanStr(existing?.user_email, 160)
     ).toLowerCase();
+
+    // Se o e-mail vinculado pertencer a um ADMIN (ex.: retorno OAuth antes do cookie), ignora telemetria
+    if (mergedEmail) {
+      const adminCheckRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/users?email=eq.${encodeURIComponent(mergedEmail)}&role=eq.ADMIN&select=id&limit=1`,
+        { headers, cache: "no-store" }
+      );
+      if (adminCheckRes.ok) {
+        const adminRows = await adminCheckRes.json();
+        if (Array.isArray(adminRows) && adminRows.length > 0) {
+          return NextResponse.json({ ok: true, skipped: "ADMIN_EMAIL" });
+        }
+      }
+    }
     const mergedName =
       cleanStr(clientIdentity.customerName, 120) ||
       cleanStr(session?.name, 120) ||

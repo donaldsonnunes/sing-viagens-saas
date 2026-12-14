@@ -1864,3 +1864,35 @@ test("CRM E-mail Automático: monta notificação completa para contato@singviag
   assert.match(mail.html, /\/admin\/crm\?demandId=ORD-TEST-555/);
   assert.match(mail.html, /LA8190/);
 });
+
+import { isAutomatedOrBotTraffic } from "@/lib/leadIntelligence";
+
+test("Filtro Anti-Bot & Preview: bloqueia HeadlessChrome, Vercel screenshot, bots e localhost/preview", () => {
+  const realChrome =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  const prodHeaders = new Headers({ host: "www.singviagens.com.br" });
+  assert.equal(isAutomatedOrBotTraffic(realChrome, prodHeaders).isAutomated, false);
+
+  // HeadlessChrome (ex.: screenshot pós-deploy da Vercel em San Jose/CA)
+  const headlessUa =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/130.0.0.0 Safari/537.36";
+  assert.equal(isAutomatedOrBotTraffic(headlessUa, prodHeaders).isAutomated, true);
+
+  // Preview *.vercel.app e localhost
+  assert.equal(
+    isAutomatedOrBotTraffic(realChrome, new Headers({ host: "sing-viagens-git-main.vercel.app" }))
+      .isAutomated,
+    true
+  );
+  assert.equal(
+    isAutomatedOrBotTraffic(realChrome, new Headers({ host: "localhost:3000" })).isAutomated,
+    true
+  );
+
+  // Bots conhecidos
+  assert.equal(
+    isAutomatedOrBotTraffic("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", prodHeaders)
+      .isAutomated,
+    true
+  );
+});
