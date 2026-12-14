@@ -765,10 +765,46 @@ export default function AdminCrmPage() {
 
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const [testingRecebeAqui, setTestingRecebeAqui] = useState(false);
+  const [testingPix, setTestingPix] = useState(false);
+  const [testPixCode, setTestPixCode] = useState("");
   const [testEmailStatus, setTestEmailStatus] = useState<{
     type: "ok" | "error";
     text: string;
   } | null>(null);
+
+  const handleTestPixEmv = async () => {
+    setTestingPix(true);
+    setTestEmailStatus(null);
+    setTestPixCode("");
+    try {
+      const res = await fetch("/api/admin/demands", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "TEST_PIX_EMV" }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok && data.pixCopyPaste) {
+        setTestPixCode(data.pixCopyPaste);
+        navigator.clipboard?.writeText(data.pixCopyPaste).catch(() => {});
+        setTestEmailStatus({
+          type: "ok",
+          text: `PIX Teste (R$ 1,00 • ${data.beneficiary}) gerado e copiado! Cole no app do seu banco em "PIX Copia e Cola" para validar o recebedor e valor.`,
+        });
+      } else {
+        setTestEmailStatus({
+          type: "error",
+          text: data.error || "Não foi possível gerar o PIX teste.",
+        });
+      }
+    } catch {
+      setTestEmailStatus({
+        type: "error",
+        text: "Erro de rede ao gerar o PIX teste.",
+      });
+    } finally {
+      setTestingPix(false);
+    }
+  };
 
   const handleTestRecebeAqui = async () => {
     setTestingRecebeAqui(true);
@@ -962,6 +998,16 @@ export default function AdminCrmPage() {
             </span>
             <button
               type="button"
+              onClick={handleTestPixEmv}
+              disabled={testingPix}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/40 text-xs font-bold text-teal-200 transition disabled:opacity-50"
+              title="Gera um PIX Copia e Cola BACEN de R$ 1,00 usando SING_PIX_KEY para validar no app do banco"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>{testingPix ? "Gerando PIX..." : "Testar PIX"}</span>
+            </button>
+            <button
+              type="button"
               onClick={handleTestRecebeAqui}
               disabled={testingRecebeAqui}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-xs font-bold text-sky-200 transition disabled:opacity-50"
@@ -1015,11 +1061,31 @@ export default function AdminCrmPage() {
                 : "bg-red-50 text-red-900 border-red-200"
             }`}
           >
-            <span>{testEmailStatus.text}</span>
+            <div className="space-y-1.5 min-w-0">
+              <span className="block">{testEmailStatus.text}</span>
+              {testPixCode ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="text-[11px] bg-white/80 border border-emerald-200 rounded-lg px-2.5 py-1 font-mono break-all select-all">
+                    {testPixCode}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => navigator.clipboard?.writeText(testPixCode)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700"
+                  >
+                    <ClipboardCopy className="w-3 h-3" />
+                    <span>Copiar PIX</span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
             <button
               type="button"
-              onClick={() => setTestEmailStatus(null)}
-              className="opacity-70 hover:opacity-100"
+              onClick={() => {
+                setTestEmailStatus(null);
+                setTestPixCode("");
+              }}
+              className="opacity-70 hover:opacity-100 shrink-0"
             >
               <X className="w-4 h-4" />
             </button>

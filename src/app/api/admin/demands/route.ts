@@ -238,6 +238,34 @@ export async function POST(request: Request) {
       });
     }
 
+    if (action === "TEST_PIX_EMV") {
+      const pixKey = process.env.SING_PIX_KEY?.trim() || "";
+      const beneficiary =
+        process.env.SING_PIX_BENEFICIARY?.trim() || "Sing Viagens e Turismo Ltda";
+      if (!pixKey) {
+        return NextResponse.json({
+          ok: false,
+          error:
+            "SING_PIX_KEY não está configurada nas variáveis de ambiente da Vercel.",
+        });
+      }
+      const pixCopyPaste = generateBacenPixPayload({
+        pixKey,
+        merchantName: beneficiary,
+        merchantCity: "SAO PAULO",
+        amount: 1.0,
+        txid: `TESTE${Date.now().toString().slice(-6)}`,
+        description: "Teste PIX Sing Viagens",
+      });
+      return NextResponse.json({
+        ok: true,
+        provider: "EMV_BACEN",
+        beneficiary,
+        amountBrl: 1.0,
+        pixCopyPaste,
+      });
+    }
+
     const orderId = String(body?.orderId || "").trim();
 
     if (!orderId) {
