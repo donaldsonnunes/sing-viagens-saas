@@ -133,9 +133,15 @@ export function buildCardPaymentWhatsAppMessage(input: {
     `🛫 *Trecho:* ${input.originCity} → ${input.destinationCity}`,
     ``,
     `💳 *Opção Cartão de Crédito (parcelado com juros da operadora do cartão):*`,
-    `• *${input.installments}x de ${fmtBrl(input.installmentValueBrl)}* (Total: ${fmtBrl(
-      input.grossTotalWithFeeBrl
-    )})`,
+    ...(input.grossTotalWithFeeBrl > input.netPixAmountBrl + 0.01
+      ? [
+          `• *${input.installments}x de ${fmtBrl(input.installmentValueBrl)}* (Total: ${fmtBrl(
+            input.grossTotalWithFeeBrl
+          )})`,
+        ]
+      : [
+          `• Parcele em até *${input.installments}x* diretamente no link seguro abaixo`,
+        ]),
     `_Obs.: os valores no cartão de crédito são parcelados com os juros da operadora do cartão._`,
     ...(input.cardCheckoutUrl
       ? [`🔗 *Pagar no Cartão Agora:* ${input.cardCheckoutUrl}`]

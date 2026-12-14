@@ -261,6 +261,7 @@ export interface ParsedRecebeAquiWebhook {
   status: string;
   billingType: string;
   amountBrl: number;
+  installments: number;
   isPaid: boolean;
 }
 
@@ -313,6 +314,18 @@ export function extractRecebeAquiWebhookEvent(payload: any): ParsedRecebeAquiWeb
   const amountBrl = Number(
     data.value ?? data.Value ?? data.amount ?? data.Amount ?? 0
   );
+  const rawInstallments = Number(
+    data.installments ??
+      data.Installments ??
+      data.installmentCount ??
+      data.InstallmentCount ??
+      data.installment_count ??
+      1
+  );
+  const installments =
+    Number.isFinite(rawInstallments) && rawInstallments >= 1
+      ? Math.round(rawInstallments)
+      : 1;
 
   const isPaid =
     PAID_STATUS_SET.has(status) ||
@@ -326,6 +339,7 @@ export function extractRecebeAquiWebhookEvent(payload: any): ParsedRecebeAquiWeb
     status,
     billingType,
     amountBrl: Number.isFinite(amountBrl) ? amountBrl : 0,
+    installments,
     isPaid,
   };
 }

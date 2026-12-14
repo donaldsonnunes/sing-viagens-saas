@@ -773,12 +773,12 @@ export async function POST(request: Request) {
       );
       const installments = Math.max(
         1,
-        Math.min(12, Math.round(Number(body?.installments) || 6))
+        Math.min(21, Math.round(Number(body?.installments) || 12))
       );
       const customFeePercent =
         body?.feePercent !== undefined && body?.feePercent !== ""
           ? Number(body.feePercent)
-          : undefined;
+          : 0;
       const manualCardUrl = String(body?.manualCardUrl || "").trim();
 
       if (!Number.isFinite(netAmountBrl) || netAmountBrl <= 0) {
@@ -793,7 +793,7 @@ export async function POST(request: Request) {
 
       const calc = calculateCardInstallmentOption(
         netAmountBrl,
-        installments,
+        Math.min(12, installments),
         customFeePercent
       );
       const trackingToken = order.trackingToken || generateTrackingToken();
@@ -807,10 +807,12 @@ export async function POST(request: Request) {
       let cardProvider = manualCardUrl ? "MANUAL" : "SIMULADO";
 
       if (!manualCardUrl && isRecebeAquiConfigured()) {
+        // Na RecebeAqui, enviamos o valor líquido Sing e a própria operadora/RecebeAqui
+        // exibe e calcula os juros de parcelamento conforme o cliente escolher (1x a 21x).
         const raqCard = await createRecebeAquiCheckout({
           orderId: order.id,
-          amountBrl: calc.grossTotalWithFeeBrl,
-          description: `Sing Viagens • ${order.origin}→${order.destination} (${installments}x c/ taxas • ${order.id})`,
+          amountBrl: netAmountBrl,
+          description: `Sing Viagens ${order.origin}-${order.destination} (${order.id})`,
           billingType: "CREDIT_CARD",
           installments,
           customerName: order.customerName || "Cliente Sing",

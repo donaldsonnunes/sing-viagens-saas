@@ -89,6 +89,8 @@ export async function POST(request: Request) {
               cardPaidAt: nowIso,
               cardProvider: "RECEBEAQUI",
               cardPaymentId: parsed.paymentId || parsed.checkoutId || existingOrder.cardPaymentId,
+              cardInstallments: parsed.installments,
+              cardTotalWithFeeBrl: paidAmount,
             }
           : {
               pixPaidAt: nowIso,

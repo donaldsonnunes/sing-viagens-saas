@@ -234,10 +234,8 @@ export default function AdminCrmPage() {
   const [formPixKey, setFormPixKey] = useState("");
   const [formPixBeneficiary, setFormPixBeneficiary] = useState("");
   const [formPixCopyPaste, setFormPixCopyPaste] = useState("");
-  const [formCardInstallments, setFormCardInstallments] = useState(6);
-  const [formCardFeePercent, setFormCardFeePercent] = useState(
-    String(getDefaultCardFeePercent(6))
-  );
+  const [formCardInstallments, setFormCardInstallments] = useState(12);
+  const [formCardFeePercent, setFormCardFeePercent] = useState("0");
   const [formCardCheckoutUrl, setFormCardCheckoutUrl] = useState("");
   const [generatingCardLink, setGeneratingCardLink] = useState(false);
   const [cardLinkStatus, setCardLinkStatus] = useState<{
@@ -2761,74 +2759,38 @@ export default function AdminCrmPage() {
                           </div>
                         )}
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <div>
                             <label className="block text-[10px] font-bold text-indigo-900 mb-1">
-                              Parcelas (1x a 12x)
+                              Parcelamento máximo no link (RecebeAqui)
                             </label>
                             <select
                               value={formCardInstallments}
                               onChange={(e) => {
-                                const n = Number(e.target.value);
-                                setFormCardInstallments(n);
-                                setFormCardFeePercent(
-                                  String(getDefaultCardFeePercent(n))
-                                );
+                                setFormCardInstallments(Number(e.target.value));
+                                setFormCardFeePercent("0");
                               }}
                               className="w-full rounded-xl border border-indigo-300 bg-white px-2.5 py-2 text-xs font-bold text-[#172C3B]"
                             >
-                              {Array.from({ length: 12 }, (_, idx) => idx + 1).map(
-                                (n) => (
-                                  <option key={n} value={n}>
-                                    {n}x ({getDefaultCardFeePercent(n)}% taxa)
-                                  </option>
-                                )
-                              )}
+                              {[1, 3, 6, 10, 12, 18, 21].map((n) => (
+                                <option key={n} value={n}>
+                                  Até {n}x no cartão (juros da operadora no link)
+                                </option>
+                              ))}
                             </select>
                           </div>
                           <div>
                             <label className="block text-[10px] font-bold text-indigo-900 mb-1">
-                              Taxa Gateway (% gross-up)
+                              Valor base enviado à RecebeAqui (Líquido Sing)
                             </label>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min={0}
-                              max={45}
-                              value={formCardFeePercent}
-                              onChange={(e) => setFormCardFeePercent(e.target.value)}
-                              className="w-full rounded-xl border border-indigo-300 bg-white px-2.5 py-2 text-xs font-mono font-bold text-indigo-950"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-indigo-900 mb-1">
-                              Total no Cartão (c/ taxa)
-                            </label>
-                            <div className="rounded-xl border border-indigo-200 bg-white px-2.5 py-2 font-mono text-xs font-black text-indigo-900">
-                              {cardCalc.installments}x de{" "}
-                              {formatBRL(cardCalc.installmentValueBrl)}
+                            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 font-mono text-xs font-black text-emerald-800">
+                              {formatBRL(cardCalc.netAmountToSingBrl)}
                             </div>
                           </div>
                         </div>
 
-                        <div className="rounded-xl bg-white border border-indigo-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                          <span className="text-gray-600">
-                            Total Cartão:{" "}
-                            <strong className="font-mono text-indigo-950">
-                              {formatBRL(cardCalc.grossTotalWithFeeBrl)}
-                            </strong>{" "}
-                            (+{formatBRL(cardCalc.feeAmountBrl)} taxa)
-                          </span>
-                          <span className="font-bold text-emerald-700">
-                            Líquido Garantido Sing:{" "}
-                            <strong className="font-mono">
-                              {formatBRL(cardCalc.netAmountToSingBrl)}
-                            </strong>
-                          </span>
-                        </div>
-
                         <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">
-                          <strong>Aviso ao cliente:</strong> os valores no cartão de crédito são parcelados com os juros da operadora do cartão. Caso queira pagar <strong>sem juros</strong>, realizar via <strong>PIX</strong>.
+                          <strong>Aviso ao cliente:</strong> os valores no cartão de crédito são parcelados com os juros da operadora escolhidos pelo cliente no link da RecebeAqui. Caso queira pagar <strong>sem juros</strong>, realizar via <strong>PIX</strong>.
                         </div>
 
                         <div className="space-y-1.5">
