@@ -6,6 +6,11 @@
  * Sem o token configurado, opera em modo `SANDBOX` para testes internos.
  */
 
+import {
+  createRecebeAquiCheckout,
+  isRecebeAquiConfigured,
+} from "@/lib/recebeAquiGateway";
+
 export interface CreatePaymentInput {
   orderId: string;
   pnr: string;
@@ -20,7 +25,7 @@ export interface CreatePaymentInput {
 }
 
 export interface PaymentIntentResult {
-  provider: "MERCADOPAGO" | "SING_SANDBOX";
+  provider: "RECEBEAQUI" | "MERCADOPAGO" | "SING_SANDBOX";
   mode: "PRODUCTION" | "SANDBOX";
   paymentId: string;
   status: "PENDING" | "APPROVED";
@@ -32,9 +37,42 @@ export interface PaymentIntentResult {
 export async function createPaymentIntent(
   input: CreatePaymentInput
 ): Promise<PaymentIntentResult> {
-  const token = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
   const baseUrl =
     process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br";
+
+  // 1. Prioridade: Gateway RecebeAqui API v2 (quando RECEBEAQUI_API_TOKEN estiver configurado)
+  if (isRecebeAquiConfigured()) {
+    const billingType =
+      input.paymentMethod === "PIX"
+        ? "PIX"
+        : input.paymentMethod === "CREDIT_CARD"
+        ? "CREDIT_CARD"
+        : "UNDEFINED";
+    const raq = await createRecebeAquiCheckout({
+      orderId: input.orderId,
+      amountBrl: input.amount,
+      description: input.description,
+      billingType,
+      installments: input.maxInstallments,
+      customerName: input.payerName,
+      customerEmail: input.payerEmail,
+      customerCpf: input.payerCpf,
+      callbackUrl: input.backUrl || `${baseUrl}/conta`,
+    });
+    if (raq.ok) {
+      return {
+        provider: "RECEBEAQUI",
+        mode: "PRODUCTION",
+        paymentId: raq.paymentId,
+        status: raq.status === "APPROVED" || raq.status === "PAID" ? "APPROVED" : "PENDING",
+        pixQrCode: raq.pixQrCode || undefined,
+        pixQrCodeBase64: raq.pixQrCodeBase64 || undefined,
+        checkoutUrl: raq.checkoutUrl || undefined,
+      };
+    }
+  }
+
+  const token = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
 
   if (!token) {
     return {

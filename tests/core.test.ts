@@ -1985,3 +1985,30 @@ test("E-mails Transacionais ao Cliente: monta Solicitação Recebida, Pagamento 
   assert.match(ticketMail.html, /SING7X/);
   assert.match(ticketMail.html, /98895-5409/);
 });
+
+import {
+  extractRecebeAquiWebhookEvent,
+  verifyRecebeAquiWebhookToken,
+} from "@/lib/recebeAquiGateway";
+
+test("Gateway RecebeAqui API v2: valida token webhook em tempo constante e extrai evento PIX/Cartão", () => {
+  assert.equal(verifyRecebeAquiWebhookToken("Bearer sec_123", "sec_123"), true);
+  assert.equal(verifyRecebeAquiWebhookToken("sec_123", "sec_123"), true);
+  assert.equal(verifyRecebeAquiWebhookToken("errado", "sec_123"), false);
+
+  const parsed = extractRecebeAquiWebhookEvent({
+    event: "payment.approved",
+    data: {
+      id: "pay_987",
+      checkout_id: "chk_456",
+      reference_id: "ORD-RAQ-100",
+      status: "APPROVED",
+      billing_type: "PIX",
+      value: 1490.5,
+    },
+  });
+  assert.equal(parsed.isPaid, true);
+  assert.equal(parsed.orderId, "ORD-RAQ-100");
+  assert.equal(parsed.billingType, "PIX");
+  assert.equal(parsed.amountBrl, 1490.5);
+});

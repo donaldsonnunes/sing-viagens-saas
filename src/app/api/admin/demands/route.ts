@@ -9,6 +9,7 @@ import {
 } from "@/lib/db";
 import { createPaymentIntent } from "@/lib/paymentGateway";
 import { createAsaasPixCharge, isAsaasConfigured } from "@/lib/asaasGateway";
+import { isRecebeAquiConfigured } from "@/lib/recebeAquiGateway";
 import { generateBacenPixPayload } from "@/lib/pixEmv";
 import {
   buildCardPaymentWhatsAppMessage,
@@ -115,9 +116,12 @@ export async function GET(request: Request) {
       pixBeneficiary:
         process.env.SING_PIX_BENEFICIARY?.trim() || "Sing Viagens e Turismo Ltda",
       whatsappWebhookConfigured: Boolean(process.env.WHATSAPP_WEBHOOK_URL?.trim()),
+      recebeAquiConfigured: isRecebeAquiConfigured(),
       asaasConfigured: isAsaasConfigured(),
       mercadoPagoConfigured: Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()),
-      activePixGateway: isAsaasConfigured()
+      activePixGateway: isRecebeAquiConfigured()
+        ? "RECEBEAQUI"
+        : isAsaasConfigured()
         ? "ASAAS"
         : process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()
         ? "MERCADOPAGO"
