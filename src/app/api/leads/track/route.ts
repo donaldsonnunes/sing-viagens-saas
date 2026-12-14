@@ -51,6 +51,9 @@ export async function POST(request: Request) {
     const consent = body?.consent && typeof body.consent === "object" ? body.consent : {};
 
     const session = getSessionFromRequest(request);
+    if (session?.role === "ADMIN") {
+      return NextResponse.json({ ok: true, skipped: "ADMIN_SESSION" });
+    }
     const geo = extractVercelGeoFromHeaders(request.headers);
     const device = parseUserAgentContext(request.headers.get("user-agent") || "");
 

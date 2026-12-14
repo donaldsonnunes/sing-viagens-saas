@@ -292,6 +292,18 @@ function fireExternalPixels(
   }
 }
 
+export function isLoggedInAdminClient(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = localStorage.getItem("sing_user");
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return String(parsed?.role || "").toUpperCase() === "ADMIN";
+  } catch {
+    return false;
+  }
+}
+
 export async function trackSingEvent(
   eventType: LeadEventType,
   metadata: Record<string, any> = {},
@@ -303,6 +315,7 @@ export async function trackSingEvent(
   }
 ): Promise<void> {
   if (typeof window === "undefined") return;
+  if (isLoggedInAdminClient()) return;
   try {
     const consent = getCookieConsent();
     const isTransactional =

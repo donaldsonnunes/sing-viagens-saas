@@ -7,6 +7,7 @@ import { Cookie, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import {
   captureAttributionFromWindow,
   getCookieConsent,
+  isLoggedInAdminClient,
   saveCookieConsent,
   trackSingEvent,
   type CookieConsentState,
@@ -85,11 +86,13 @@ export function LeadTelemetryAndPixels() {
       setShowBanner(true);
     }
 
-    if (current.analytics && GA4_ID) {
-      injectGa4Once(GA4_ID);
-    }
-    if (current.marketing && META_PIXEL_ID) {
-      injectMetaPixelOnce(META_PIXEL_ID);
+    if (!isLoggedInAdminClient()) {
+      if (current.analytics && GA4_ID) {
+        injectGa4Once(GA4_ID);
+      }
+      if (current.marketing && META_PIXEL_ID) {
+        injectMetaPixelOnce(META_PIXEL_ID);
+      }
     }
 
     const onOpenPrefs = () => {
@@ -130,9 +133,9 @@ export function LeadTelemetryAndPixels() {
     };
   }, []);
 
-  // 2. Rastreia PAGE_VIEW e SHOW_VIEW em mudanças de rota (ignora /admin para não poluir leads)
+  // 2. Rastreia PAGE_VIEW e SHOW_VIEW em mudanças de rota (ignora /admin e sessões ADMIN)
   useEffect(() => {
-    if (!pathname || pathname.startsWith("/admin")) return;
+    if (!pathname || pathname.startsWith("/admin") || isLoggedInAdminClient()) return;
     if (lastTrackedPathRef.current === pathname) return;
     lastTrackedPathRef.current = pathname;
 

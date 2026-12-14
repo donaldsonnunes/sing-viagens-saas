@@ -87,7 +87,12 @@ export async function POST(request: Request) {
       returnOffers: any[];
       telemetry: any;
     }) => {
-      if (result.offers.length === 0 || body.saveToHistory === false || !session) {
+      if (
+        result.offers.length === 0 ||
+        body.saveToHistory === false ||
+        !session ||
+        session.role === "ADMIN"
+      ) {
         return;
       }
       const lowestOutboundSing = Math.min(
