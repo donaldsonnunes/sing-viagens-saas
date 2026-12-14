@@ -60,6 +60,7 @@ import type {
 } from "@/lib/logistics/venueIntelligence";
 import type {
   AirChannelComparison,
+  CarRentalQuoteItem,
   ConsolidatorAdapterStatus,
   HotelQuoteItem,
   TravelConsolidatorItem,
@@ -122,9 +123,25 @@ export function LogisticsIntelligenceWorkspace({
   const [consolidators, setConsolidators] = useState<TravelConsolidatorItem[]>([]);
   const [passhubStatus, setPasshubStatus] = useState<ConsolidatorAdapterStatus | null>(null);
   const [hotelQuotes, setHotelQuotes] = useState<HotelQuoteItem[]>([]);
+  const [carRentalQuotes, setCarRentalQuotes] = useState<CarRentalQuoteItem[]>([]);
   const [airChannelComparison, setAirChannelComparison] =
     useState<AirChannelComparison | null>(null);
   const [manualAirSource, setManualAirSource] = useState("PassHub (Consolidadora B2B)");
+
+  // Formulário de Locação de Veículos (PassHub / Locadoras) na Etapa 4
+  const [carConsolidatorName, setCarConsolidatorName] = useState("PassHub (Consolidadora B2B)");
+  const [carAgency, setCarAgency] = useState("Localiza");
+  const [carCategory, setCarCategory] = useState("SUV / Minivan");
+  const [carModel, setCarModel] = useState("");
+  const [carPickup, setCarPickup] = useState("Aeroporto de Chegada");
+  const [carVehiclesCount, setCarVehiclesCount] = useState(1);
+  const [carDaysCount, setCarDaysCount] = useState(2);
+  const [carDailyRate, setCarDailyRate] = useState(240);
+  const [carInsurance, setCarInsurance] = useState(90);
+  const [carTaxes, setCarTaxes] = useState(0);
+  const [carUnlimitedKm, setCarUnlimitedKm] = useState(true);
+  const [carFreeCancel, setCarFreeCancel] = useState(true);
+  const [carPriceStatus, setCarPriceStatus] = useState<PriceClassification>("QUOTED");
 
   // Formulário de Hotel (PassHub / Consolidadora / Direto) na Etapa 4
   const [hConsolidatorName, setHConsolidatorName] = useState("PassHub (Consolidadora B2B)");
@@ -149,6 +166,8 @@ export function LogisticsIntelligenceWorkspace({
   const [venueInsights, setVenueInsights] = useState<VenueInsightsResult | null>(null);
   const [applyingSuggestionKey, setApplyingSuggestionKey] = useState<string | null>(null);
   const [approvingPlan, setApprovingPlan] = useState(false);
+  const [generatingProposalLink, setGeneratingProposalLink] = useState(false);
+  const [publicProposalUrl, setPublicProposalUrl] = useState<string>("");
   const [activePlanStatus, setActivePlanStatus] = useState<LogisticsPlanItem["status"]>("RASCUNHO");
   const [groupQuoteId, setGroupQuoteId] = useState<string>(initialGroupQuoteId || "");
 
@@ -344,6 +363,12 @@ export function LogisticsIntelligenceWorkspace({
         populatePlanForm(data.plan);
         setQuotes(data.quotes || []);
         setHotelQuotes(data.hotelQuotes || []);
+        setCarRentalQuotes(data.carRentalQuotes || []);
+        if (data.plan.proposalToken && typeof window !== "undefined") {
+          setPublicProposalUrl(`${window.location.origin}/proposta-logistica/${data.plan.proposalToken}`);
+        } else {
+          setPublicProposalUrl("");
+        }
         setOptimization(data.optimization || null);
         setVenueInsights(data.venueInsights || null);
         setAirChannelComparison(data.airChannelComparison || null);
@@ -721,6 +746,88 @@ export function LogisticsIntelligenceWorkspace({
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveCarRentalQuote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setErrorMsg("");
+    try {
+      let planIdToUse = activePlanId;
+      if (!planIdToUse) {
+        const saved = await handleSavePlan();
+        if (!saved) return;
+        planIdToUse = saved.id;
+      }
+      const res = await fetch("/api/logistics/consolidators", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "UPSERT_CAR_RENTAL_QUOTE",
+          logisticsPlanId: planIdToUse,
+          consolidatorName: carConsolidatorName,
+          rentalAgency: carAgency,
+          vehicleCategory: carCategory,
+          vehicleModel: carModel,
+          pickupLocation: carPickup,
+          dropoffLocation: carPickup,
+          vehiclesCount: carVehiclesCount,
+          daysCount: carDaysCount,
+          dailyRateBrl: carDailyRate,
+          insuranceBrl: carInsurance,
+          taxesFeesBrl: carTaxes,
+          unlimitedKm: carUnlimitedKm,
+          freeCancellation: carFreeCancel,
+          priceStatus: carPriceStatus,
+          passengersCount,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Erro ao salvar cotação de locação.");
+        return;
+      }
+      setCarModel("");
+      await loadPlanDetails(planIdToUse);
+      setFeedback(
+        `Locação "${data.carRentalQuote.rentalAgency} (${data.carRentalQuote.vehicleCategory})" salva: ${formatBRL(
+          data.carRentalQuote.totalCalculatedBrl
+        )}!`
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleGenerateProposalLink = async () => {
+    setGeneratingProposalLink(true);
+    setErrorMsg("");
+    try {
+      let planIdToUse = activePlanId;
+      if (!planIdToUse) {
+        const saved = await handleSavePlan();
+        if (!saved) return;
+        planIdToUse = saved.id;
+      }
+      const res = await fetch("/api/logistics/plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "GENERATE_PROPOSAL_LINK",
+          planId: planIdToUse,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.proposalUrl) {
+        setErrorMsg(data.error || "Não foi possível gerar o link público da proposta.");
+        return;
+      }
+      setPublicProposalUrl(data.proposalUrl);
+      navigator.clipboard?.writeText(data.proposalUrl).catch(() => {});
+      setFeedback(`Link público da proposta gerado e copiado: ${data.proposalUrl}`);
+    } finally {
+      setGeneratingProposalLink(false);
     }
   };
 
@@ -3197,6 +3304,220 @@ export function LogisticsIntelligenceWorkspace({
             </div>
           </div>
 
+          {/* Bloco de Locação de Veículos (PassHub / Locadoras) na Etapa 4 */}
+          <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                  <Car className="w-4 h-4 text-blue-600" />
+                  <span>Locação de Veículos (PassHub / Locadoras)</span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Lance tarifas de carros/SUVs/minivans cotados na PassHub, Localiza, Movida, Hertz ou Avis para compor o orçamento completo do grupo.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+              <form
+                onSubmit={handleSaveCarRentalQuote}
+                className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-3.5"
+              >
+                <div className="col-span-2">
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Consolidadora / Canal
+                  </label>
+                  <select
+                    value={carConsolidatorName}
+                    onChange={(e) => setCarConsolidatorName(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                  >
+                    <option value="PassHub (Consolidadora B2B)">PassHub (Consolidadora B2B)</option>
+                    <option value="Locadora Direta">Locadora Direta</option>
+                    {consolidators
+                      .filter((c) => !c.name.toLowerCase().includes("passhub"))
+                      .map((c) => (
+                        <option key={c.id} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Locadora
+                  </label>
+                  <input
+                    value={carAgency}
+                    onChange={(e) => setCarAgency(e.target.value)}
+                    placeholder="Localiza, Movida, Avis..."
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Categoria
+                  </label>
+                  <input
+                    value={carCategory}
+                    onChange={(e) => setCarCategory(e.target.value)}
+                    placeholder="SUV, Sedan, Minivan"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Modelo / Local Retirada
+                  </label>
+                  <input
+                    value={carPickup}
+                    onChange={(e) => setCarPickup(e.target.value)}
+                    placeholder="Ex: Aeroporto GRU / MIA"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Qtd. Carros
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={carVehiclesCount}
+                    onChange={(e) => setCarVehiclesCount(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Diárias
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={carDaysCount}
+                    onChange={(e) => setCarDaysCount(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Diária (R$)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={carDailyRate}
+                    onChange={(e) => setCarDailyRate(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Seguro (R$)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={carInsurance}
+                    onChange={(e) => setCarInsurance(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Taxas (R$)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={carTaxes}
+                    onChange={(e) => setCarTaxes(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Status
+                  </label>
+                  <select
+                    value={carPriceStatus}
+                    onChange={(e) => setCarPriceStatus(e.target.value as PriceClassification)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs font-semibold"
+                  >
+                    <option value="CONFIRMED">Confirmado</option>
+                    <option value="QUOTED">Cotado</option>
+                    <option value="ESTIMATED">Estimado</option>
+                  </select>
+                </div>
+                <div className="col-span-2 sm:col-span-4 flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-3">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={carUnlimitedKm}
+                        onChange={(e) => setCarUnlimitedKm(e.target.checked)}
+                      />
+                      Km Livre
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={carFreeCancel}
+                        onChange={(e) => setCarFreeCancel(e.target.checked)}
+                      />
+                      Cancelamento grátis
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Salvar Locação</span>
+                  </button>
+                </div>
+              </form>
+
+              <div className="lg:col-span-5 space-y-2 max-h-52 overflow-y-auto">
+                {carRentalQuotes.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-slate-500">
+                    Nenhuma locação de veículo cotada neste plano ainda.
+                  </div>
+                ) : (
+                  carRentalQuotes.map((cq) => (
+                    <div
+                      key={cq.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-start justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-extrabold text-slate-900">
+                          {cq.rentalAgency} • {cq.vehicleCategory}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {cq.consolidatorName} • {cq.vehiclesCount} carro(s) × {cq.daysCount} diária(s)
+                          {cq.unlimitedKm ? " • Km Livre" : ""}
+                          {cq.pickupLocation ? ` • ${cq.pickupLocation}` : ""}
+                        </div>
+                      </div>
+                      <div className="text-right font-mono font-black text-slate-900 shrink-0">
+                        {formatBRL(cq.totalCalculatedBrl)}
+                        <div className="text-[9px] font-bold text-slate-500 uppercase">
+                          {PRICE_CLASSIFICATION_META[cq.priceStatus]?.label}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <button
               type="button"
@@ -3261,6 +3582,24 @@ export function LogisticsIntelligenceWorkspace({
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>Gerar Proposta WhatsApp do Recomendado</span>
+                </button>
+              )}
+              {activePlanId && (
+                <button
+                  type="button"
+                  disabled={generatingProposalLink}
+                  onClick={handleGenerateProposalLink}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 text-xs font-extrabold"
+                  title="Gera link público /proposta-logistica/[token] para o produtor/delegação aprovar online em 1 clique"
+                >
+                  <ClipboardCopy className="w-4 h-4" />
+                  <span>
+                    {generatingProposalLink
+                      ? "Gerando Link..."
+                      : publicProposalUrl
+                      ? "Copiar Link Proposta Online"
+                      : "Gerar Link Proposta Online"}
+                  </span>
                 </button>
               )}
               {activePlanId && activePlanStatus !== "APROVADO" && (

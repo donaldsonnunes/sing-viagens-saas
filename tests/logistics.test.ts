@@ -971,3 +971,48 @@ test("Logística v5.3: Adaptador PassHub detecta modo híbrido vs API live e mem
   assert.equal(insights.recommendedHotels?.[0].hotelName, "Barretos Park Hotel");
   assert.equal(insights.recommendedHotels?.[0].avgNightlyBrl, 420);
 });
+
+import { computeCarRentalQuoteCost } from "@/lib/logistics/consolidatorAdapter";
+
+test("Logística v5.4: Cálculo de locação de veículos (PassHub/Locadoras) soma seguro+taxas e bloqueia vencida/zero", () => {
+  const validCalc = computeCarRentalQuoteCost({
+    quote: {
+      rentalAgency: "Localiza",
+      vehicleCategory: "SUV",
+      consolidatorName: "PassHub",
+      vehiclesCount: 2,
+      daysCount: 3,
+      dailyRateBrl: 250,
+      insuranceBrl: 180,
+      taxesFeesBrl: 120,
+      priceStatus: "CONFIRMED",
+      availabilityDeclared: true,
+      validUntil: "2099-12-31T23:59:59Z",
+    },
+    passengersCount: 6,
+  });
+  assert.equal(validCalc.valid, true);
+  assert.equal(validCalc.rentalSubtotalBrl, 1500);
+  assert.equal(validCalc.totalBrl, 1800);
+  assert.equal(validCalc.costPerPassengerBrl, 300);
+  assert.equal(validCalc.effectiveStatus, "CONFIRMED");
+
+  const zeroCalc = computeCarRentalQuoteCost({
+    quote: {
+      rentalAgency: "Movida",
+      vehicleCategory: "Minivan",
+      consolidatorName: "PassHub",
+      vehiclesCount: 1,
+      daysCount: 2,
+      dailyRateBrl: 0,
+      insuranceBrl: 0,
+      taxesFeesBrl: 0,
+      priceStatus: "QUOTED",
+      availabilityDeclared: true,
+      validUntil: null,
+    },
+    passengersCount: 5,
+  });
+  assert.equal(zeroCalc.valid, false);
+  assert.equal(zeroCalc.effectiveStatus, "PENDING");
+});

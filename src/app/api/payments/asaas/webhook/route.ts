@@ -7,6 +7,7 @@ import {
 } from "@/lib/db";
 import { notifyTeamPaymentConfirmed } from "@/lib/alertNotifier";
 import { sendPostSalePaymentConfirmedWhatsApp } from "@/lib/postSaleWhatsApp";
+import { sendClientPaymentConfirmedEmail } from "@/lib/clientEmailNotifier";
 
 /**
  * POST /api/payments/asaas/webhook
@@ -111,6 +112,25 @@ export async function POST(request: Request) {
           amountBrl: paidAmount,
           provider: `Asaas ${billingType}`,
         }).catch(() => {});
+
+        // E-mail automático de pagamento confirmado para o cliente via Resend
+        if (existingOrder.userEmail) {
+          sendClientPaymentConfirmedEmail({
+            orderId,
+            customerName: existingOrder.customerName || "Cliente Sing",
+            customerEmail: existingOrder.userEmail,
+            origin: existingOrder.origin,
+            originCity: existingOrder.originCity,
+            destination: existingOrder.destination,
+            destinationCity: existingOrder.destinationCity,
+            departureDate: existingOrder.departureDate,
+            returnDate: existingOrder.returnDate,
+            airline: existingOrder.airline,
+            flightCode: existingOrder.flightCode,
+            amountBrl: paidAmount,
+            trackingToken: existingOrder.trackingToken,
+          }).catch(() => {});
+        }
 
         // Pós-Venda Automático via Meta Cloud API: confirmação de pagamento ao cliente
         if (!existingOrder.paymentConfirmedWaSentAt && existingOrder.customerPhone) {

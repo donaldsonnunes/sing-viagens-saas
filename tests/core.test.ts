@@ -1946,3 +1946,42 @@ test("Voos Internacionais: inclui Azul Pelo Mundo (AZUL_INTERLINE), cias interna
     80.0
   );
 });
+
+import {
+  buildClientPaymentConfirmedEmail,
+  buildClientRequestReceivedEmail,
+  buildClientTicketIssuedEmail,
+} from "@/lib/clientEmailNotifier";
+
+test("E-mails Transacionais ao Cliente: monta Solicitação Recebida, Pagamento Confirmado e Bilhete com PNR", () => {
+  const base = {
+    orderId: "ORD-CLI-901",
+    customerName: "Mariana Tenista",
+    customerEmail: "mariana@tenis.com.br",
+    origin: "CNF",
+    originCity: "Belo Horizonte",
+    destination: "MIA",
+    destinationCity: "Miami",
+    departureDate: "2027-03-14",
+    returnDate: "2027-03-28",
+    airline: "LATAM",
+    flightCode: "LA8194",
+    pnr: "SING7X",
+    amountBrl: 4850,
+    trackingToken: "trk_abc123456",
+  };
+
+  const reqMail = buildClientRequestReceivedEmail(base);
+  assert.equal(reqMail.to, "mariana@tenis.com.br");
+  assert.match(reqMail.subject, /Recebemos sua solicitação/);
+  assert.match(reqMail.html, /\/acompanhar\/trk_abc123456/);
+
+  const payMail = buildClientPaymentConfirmedEmail(base);
+  assert.match(payMail.subject, /Pagamento confirmado/);
+  assert.match(payMail.text, /4\.850,00/);
+
+  const ticketMail = buildClientTicketIssuedEmail(base);
+  assert.match(ticketMail.subject, /Localizador SING7X/);
+  assert.match(ticketMail.html, /SING7X/);
+  assert.match(ticketMail.html, /98895-5409/);
+});

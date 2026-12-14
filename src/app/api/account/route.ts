@@ -25,6 +25,7 @@ import {
 import { bookAirfareOnApiViagens } from "@/lib/apiViagensService";
 import { createPaymentIntent } from "@/lib/paymentGateway";
 import { sendCrmDemandCreatedEmail } from "@/lib/crmEmailNotifier";
+import { sendClientRequestReceivedEmail } from "@/lib/clientEmailNotifier";
 import {
   attachSessionCookie,
   clearSessionCookie,
@@ -943,6 +944,24 @@ export async function POST(request: Request) {
         singTotalPrice: newOrder.singTotalPrice,
       }).catch(() => {});
       sendCrmDemandCreatedEmail(newOrder, "Checkout do Site").catch(() => {});
+      sendClientRequestReceivedEmail({
+        orderId: newOrder.id,
+        customerName: newOrder.customerName,
+        customerEmail: newOrder.userEmail,
+        origin: newOrder.origin,
+        originCity: newOrder.originCity,
+        destination: newOrder.destination,
+        destinationCity: newOrder.destinationCity,
+        departureDate: newOrder.departureDate,
+        returnDate: newOrder.returnDate,
+        airline: newOrder.airline,
+        flightCode: newOrder.flightCode,
+        returnAirline: newOrder.returnAirline,
+        returnFlightCode: newOrder.returnFlightCode,
+        amountBrl: newOrder.singTotalPrice,
+        passengersSummary: newOrder.passengersSummary,
+        trackingToken: newOrder.trackingToken,
+      }).catch(() => {});
 
       const updatedFrequentPassengers =
         await fetchFrequentPassengersFromSupabase(userEmail);

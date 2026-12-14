@@ -297,3 +297,118 @@ export function getPasshubAdapterStatus(
       "Modo Híbrido ativo: lance tarifas consultadas no portal PassHub (voos, hotéis, carros/Mobility e rodoviário/Buser). Assim que liberarem PASSHUB_API_BASE_URL e PASSHUB_API_KEY, o adaptador ativa automaticamente.",
   };
 }
+
+export interface CarRentalQuoteItem {
+  id: string;
+  logisticsPlanId: string;
+  consolidatorId?: string | null;
+  consolidatorName: string;
+  rentalAgency: string;
+  vehicleCategory: string;
+  vehicleModel: string;
+  pickupLocation: string;
+  dropoffLocation: string;
+  vehiclesCount: number;
+  daysCount: number;
+  dailyRateBrl: number;
+  insuranceBrl: number;
+  taxesFeesBrl: number;
+  unlimitedKm: boolean;
+  freeCancellation: boolean;
+  totalCalculatedBrl: number;
+  priceStatus: PriceClassification;
+  availabilityDeclared: boolean;
+  validUntil?: string | null;
+  sourceType: "MANUAL" | "API_ADAPTER";
+  conditionsNotes: string;
+  revisionNumber: number;
+  recordedByEmail: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CarRentalCostComputation {
+  valid: boolean;
+  expired: boolean;
+  missingPrice: boolean;
+  effectiveStatus: PriceClassification;
+  rentalSubtotalBrl: number;
+  insuranceBrl: number;
+  taxesBrl: number;
+  totalBrl: number;
+  costPerPassengerBrl: number;
+  warnings: string[];
+}
+
+/**
+ * Calcula o custo total de locação de veículos (veículos × diárias × valor diária + seguro + taxas)
+ * com verificação de validade e bloqueio de preço zero (nunca trata R$ 0 como válido).
+ */
+export function computeCarRentalQuoteCost(params: {
+  quote: Pick<
+    CarRentalQuoteItem,
+    | "rentalAgency"
+    | "vehicleCategory"
+    | "consolidatorName"
+    | "vehiclesCount"
+    | "daysCount"
+    | "dailyRateBrl"
+    | "insuranceBrl"
+    | "taxesFeesBrl"
+    | "priceStatus"
+    | "availabilityDeclared"
+    | "validUntil"
+  >;
+  passengersCount: number;
+  nowMs?: number;
+}): CarRentalCostComputation {
+  const { quote } = params;
+  const pax = Math.max(1, params.passengersCount);
+  const vehicles = Math.max(1, Math.floor(Number(quote.vehiclesCount || 1)));
+  const days = Math.max(1, Math.floor(Number(quote.daysCount || 1)));
+  const daily = Math.max(0, Number(quote.dailyRateBrl || 0));
+  const insurance = Math.max(0, Number(quote.insuranceBrl || 0));
+  const taxes = Math.max(0, Number(quote.taxesFeesBrl || 0));
+
+  const expired = isQuoteExpired(quote.validUntil, params.nowMs ?? Date.now());
+  const rentalSubtotalBrl = round2(vehicles * days * daily);
+  const totalBrl = round2(rentalSubtotalBrl + insurance + taxes);
+  const missingPrice = totalBrl <= 0;
+  const warnings: string[] = [];
+
+  if (expired) {
+    warnings.push(
+      `Cotação de locação "${quote.rentalAgency} — ${quote.vehicleCategory}" (${quote.consolidatorName}) vencida em ${quote.validUntil}. Recotar antes de fechar.`
+    );
+  }
+  if (missingPrice) {
+    warnings.push(
+      `Cotação de locação "${quote.rentalAgency}" sem valor informado — marcada como Pendente (nunca R$ 0).`
+    );
+  }
+  if (!quote.availabilityDeclared) {
+    warnings.push(
+      `Disponibilidade de ${vehicles} veículo(s) (${quote.vehicleCategory}) na ${quote.rentalAgency} ainda não confirmada.`
+    );
+  }
+
+  let effectiveStatus: PriceClassification = quote.priceStatus;
+  if (expired || missingPrice) {
+    effectiveStatus = "PENDING";
+  } else if (effectiveStatus === "CONFIRMED" && !quote.availabilityDeclared) {
+    effectiveStatus = "QUOTED";
+  }
+
+  return {
+    valid: !expired && !missingPrice,
+    expired,
+    missingPrice,
+    effectiveStatus,
+    rentalSubtotalBrl,
+    insuranceBrl: round2(insurance),
+    taxesBrl: round2(taxes),
+    totalBrl,
+    costPerPassengerBrl: round2(totalBrl / pax),
+    warnings,
+  };
+}

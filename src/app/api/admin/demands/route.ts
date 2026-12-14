@@ -40,6 +40,10 @@ import {
   buildCrmDemandNotificationEmail,
   sendCrmDemandCreatedEmail,
 } from "@/lib/crmEmailNotifier";
+import {
+  sendClientPaymentConfirmedEmail,
+  sendClientTicketIssuedEmail,
+} from "@/lib/clientEmailNotifier";
 
 async function dispatchWhatsAppWebhookIfConfigured(payload: {
   type: string;
@@ -1186,6 +1190,57 @@ export async function POST(request: Request) {
         whatsappSent: webhookSent,
         ...msg,
       };
+    }
+
+    // E-mail automático para o CLIENTE na transição para Pagamento Realizado
+    if (
+      nextDemandStatus === "PAGAMENTO_REALIZADO" &&
+      currentStatus !== "PAGAMENTO_REALIZADO" &&
+      updatedOrder.userEmail
+    ) {
+      sendClientPaymentConfirmedEmail({
+        orderId: updatedOrder.id,
+        customerName: updatedOrder.customerName,
+        customerEmail: updatedOrder.userEmail,
+        origin: updatedOrder.origin,
+        originCity: updatedOrder.originCity,
+        destination: updatedOrder.destination,
+        destinationCity: updatedOrder.destinationCity,
+        departureDate: updatedOrder.departureDate,
+        returnDate: updatedOrder.returnDate,
+        airline: updatedOrder.airline,
+        flightCode: updatedOrder.flightCode,
+        amountBrl: Number(updatedOrder.finalAmountBrl ?? updatedOrder.singTotalPrice ?? 0),
+        trackingToken: updatedOrder.trackingToken,
+      }).catch(() => {});
+    }
+
+    // E-mail automático para o CLIENTE na transição para Pedido Finalizado (Bilhete Emitido + PNR)
+    if (
+      nextDemandStatus === "PEDIDO_FINALIZADO" &&
+      updatedOrder.pnr &&
+      updatedOrder.pnr !== "AGUARDANDO" &&
+      (currentStatus !== "PEDIDO_FINALIZADO" || order.pnr !== updatedOrder.pnr) &&
+      updatedOrder.userEmail
+    ) {
+      sendClientTicketIssuedEmail({
+        orderId: updatedOrder.id,
+        customerName: updatedOrder.customerName,
+        customerEmail: updatedOrder.userEmail,
+        origin: updatedOrder.origin,
+        originCity: updatedOrder.originCity,
+        destination: updatedOrder.destination,
+        destinationCity: updatedOrder.destinationCity,
+        departureDate: updatedOrder.departureDate,
+        returnDate: updatedOrder.returnDate,
+        airline: updatedOrder.airline,
+        flightCode: updatedOrder.flightCode,
+        returnAirline: updatedOrder.returnAirline,
+        returnFlightCode: updatedOrder.returnFlightCode,
+        pnr: updatedOrder.pnr,
+        passengersDetails: updatedOrder.passengersDetails,
+        trackingToken: updatedOrder.trackingToken,
+      }).catch(() => {});
     }
 
     // Disparos automáticos de Pós-Venda na transição de etapa (Meta Cloud API Oficial)

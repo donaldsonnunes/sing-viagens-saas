@@ -2,6 +2,7 @@
  * Camada de Persistência Supabase + Auditoria Imutável do Módulo Logístico (v5.0.0).
  */
 
+import crypto from "crypto";
 import { buildSupabaseServerHeaders, SUPABASE_URL } from "@/lib/db";
 import type {
   EvaluatedLogisticsScenario,
@@ -12,6 +13,7 @@ import type {
 } from "@/lib/logistics/types";
 import type { VenueLogisticsHistoryRecord, VenueOutcome } from "@/lib/logistics/venueIntelligence";
 import type {
+  CarRentalQuoteItem,
   ConsolidatorVertical,
   HotelQuoteItem,
   TravelConsolidatorItem,
@@ -196,6 +198,12 @@ function mapPlanRow(r: any): LogisticsPlanItem {
     groundMarginPercent: Number(r.ground_margin_percent ?? 12),
     airOptionsSnapshot: Array.isArray(r.air_options_snapshot) ? r.air_options_snapshot : [],
     selectedScenarioId: r.selected_scenario_id || null,
+    proposalToken: r.proposal_token || null,
+    proposalApprovedScenarioCode: r.proposal_approved_scenario_code || null,
+    proposalApprovedByName: r.proposal_approved_by_name || null,
+    proposalApprovedByEmail: r.proposal_approved_by_email || null,
+    proposalApprovedAt: r.proposal_approved_at || null,
+    proposalClientNotes: r.proposal_client_notes || null,
     status: r.status || "RASCUNHO",
     createdByEmail: r.created_by_email || "",
     createdAt: r.created_at,
@@ -231,6 +239,83 @@ export async function getLogisticsPlanById(
   } catch {
     return null;
   }
+}
+
+export async function getLogisticsPlanByProposalToken(
+  token: string
+): Promise<LogisticsPlanItem | null> {
+  const clean = String(token || "").trim();
+  if (!clean || clean.length < 10) return null;
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/logistics_plans?proposal_token=eq.${encodeURIComponent(clean)}&select=*&limit=1`,
+      { headers: hdr(), cache: "no-store" }
+    );
+    if (!res.ok) return null;
+    const rows = await res.json();
+    return Array.isArray(rows) && rows[0] ? mapPlanRow(rows[0]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function ensureProposalTokenForPlan(
+  planId: string
+): Promise<{ ok: boolean; token?: string; error?: string }> {
+  const existing = await getLogisticsPlanById(planId);
+  if (!existing) return { ok: false, error: "Plano logístico não encontrado." };
+  if (existing.proposalToken) {
+    return { ok: true, token: existing.proposalToken };
+  }
+  const token = `plg_${crypto.randomBytes(12).toString("hex")}`;
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/logistics_plans?id=eq.${encodeURIComponent(planId)}`,
+    {
+      method: "PATCH",
+      headers: hdr({ Prefer: "return=minimal" }),
+      body: JSON.stringify({
+        proposal_token: token,
+        status: existing.status === "RASCUNHO" ? "PROPOSTA_PRONTA" : existing.status,
+        updated_at: new Date().toISOString(),
+      }),
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, error: await res.text().catch(() => `HTTP ${res.status}`) };
+  }
+  return { ok: true, token };
+}
+
+export async function approveLogisticsPlanByProposalToken(params: {
+  planId: string;
+  scenarioCode: string;
+  scenarioId?: string | null;
+  approverName: string;
+  approverEmail: string;
+  clientNotes?: string;
+}): Promise<{ ok: boolean; approvedAt?: string; error?: string }> {
+  const nowIso = new Date().toISOString();
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/logistics_plans?id=eq.${encodeURIComponent(params.planId)}`,
+    {
+      method: "PATCH",
+      headers: hdr({ Prefer: "return=minimal" }),
+      body: JSON.stringify({
+        status: "APROVADO",
+        selected_scenario_id: params.scenarioId || null,
+        proposal_approved_scenario_code: params.scenarioCode,
+        proposal_approved_by_name: params.approverName,
+        proposal_approved_by_email: params.approverEmail,
+        proposal_approved_at: nowIso,
+        proposal_client_notes: params.clientNotes || "",
+        updated_at: nowIso,
+      }),
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, error: await res.text().catch(() => `HTTP ${res.status}`) };
+  }
+  return { ok: true, approvedAt: nowIso };
 }
 
 export async function upsertLogisticsPlan(
@@ -782,6 +867,91 @@ export async function upsertHotelQuote(
         nightly_rate_brl: Number(item.nightlyRateBrl || 0),
         taxes_fees_brl: Number(item.taxesFeesBrl || 0),
         breakfast_included: item.breakfastIncluded !== false,
+        free_cancellation: Boolean(item.freeCancellation),
+        total_calculated_brl: Number(item.totalCalculatedBrl || 0),
+        price_status: item.priceStatus,
+        availability_declared: item.availabilityDeclared !== false,
+        valid_until: item.validUntil || null,
+        source_type: item.sourceType,
+        conditions_notes: item.conditionsNotes,
+        revision_number: item.revisionNumber,
+        recorded_by_email: item.recordedByEmail,
+        updated_at: new Date().toISOString(),
+      }),
+    }
+  );
+  if (!res.ok) return { ok: false, error: await res.text().catch(() => `HTTP ${res.status}`) };
+  return { ok: true };
+}
+
+export async function listCarRentalQuotes(planId?: string): Promise<CarRentalQuoteItem[]> {
+  try {
+    const filter = planId
+      ? `logistics_plan_id=eq.${encodeURIComponent(planId)}&`
+      : "";
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/car_rental_quotes?${filter}select=*&order=created_at.desc&limit=100`,
+      { headers: hdr(), cache: "no-store" }
+    );
+    if (!res.ok) return [];
+    const rows = await res.json();
+    return (Array.isArray(rows) ? rows : []).map((r: any) => ({
+      id: r.id,
+      logisticsPlanId: r.logistics_plan_id,
+      consolidatorId: r.consolidator_id || null,
+      consolidatorName: r.consolidator_name || "PassHub",
+      rentalAgency: r.rental_agency || "",
+      vehicleCategory: r.vehicle_category || "SUV",
+      vehicleModel: r.vehicle_model || "",
+      pickupLocation: r.pickup_location || "",
+      dropoffLocation: r.dropoff_location || "",
+      vehiclesCount: Number(r.vehicles_count || 1),
+      daysCount: Number(r.days_count || 1),
+      dailyRateBrl: Number(r.daily_rate_brl || 0),
+      insuranceBrl: Number(r.insurance_brl || 0),
+      taxesFeesBrl: Number(r.taxes_fees_brl || 0),
+      unlimitedKm: r.unlimited_km !== false,
+      freeCancellation: Boolean(r.free_cancellation),
+      totalCalculatedBrl: Number(r.total_calculated_brl || 0),
+      priceStatus: r.price_status || "QUOTED",
+      availabilityDeclared: r.availability_declared !== false,
+      validUntil: r.valid_until || null,
+      sourceType: r.source_type === "API_ADAPTER" ? "API_ADAPTER" : "MANUAL",
+      conditionsNotes: r.conditions_notes || "",
+      revisionNumber: Number(r.revision_number || 1),
+      recordedByEmail: r.recorded_by_email || "",
+      createdAt: r.created_at,
+      updatedAt: r.updated_at || r.created_at,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertCarRentalQuote(
+  item: CarRentalQuoteItem
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/car_rental_quotes?on_conflict=id`,
+    {
+      method: "POST",
+      headers: hdr({ Prefer: "resolution=merge-duplicates,return=minimal" }),
+      body: JSON.stringify({
+        id: item.id,
+        logistics_plan_id: item.logisticsPlanId,
+        consolidator_id: item.consolidatorId || null,
+        consolidator_name: item.consolidatorName,
+        rental_agency: item.rentalAgency,
+        vehicle_category: item.vehicleCategory,
+        vehicle_model: item.vehicleModel,
+        pickup_location: item.pickupLocation,
+        dropoff_location: item.dropoffLocation,
+        vehicles_count: Math.max(1, Math.round(item.vehiclesCount)),
+        days_count: Math.max(1, Math.round(item.daysCount)),
+        daily_rate_brl: Number(item.dailyRateBrl || 0),
+        insurance_brl: Number(item.insuranceBrl || 0),
+        taxes_fees_brl: Number(item.taxesFeesBrl || 0),
+        unlimited_km: item.unlimitedKm !== false,
         free_cancellation: Boolean(item.freeCancellation),
         total_calculated_brl: Number(item.totalCalculatedBrl || 0),
         price_status: item.priceStatus,

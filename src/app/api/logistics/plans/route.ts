@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { requireAnyAdminModule } from "@/lib/authSession";
 import {
   buildLogisticsProposalWhatsApp,
+  ensureProposalTokenForPlan,
   getLogisticsPlanById,
+  listCarRentalQuotes,
   listFeaturedShowVenues,
   listGroundQuotes,
   listGroundVehicleTypes,
@@ -54,12 +56,13 @@ export async function GET(request: Request) {
   const planId = searchParams.get("planId");
 
   if (planId) {
-    const [plan, quotes, vehicles, venueHistory, hotelQuotes] = await Promise.all([
+    const [plan, quotes, vehicles, venueHistory, hotelQuotes, carRentalQuotes] = await Promise.all([
       getLogisticsPlanById(planId),
       listGroundQuotes(planId),
       listGroundVehicleTypes(),
       listVenueLogisticsHistory(500),
       listHotelQuotes(planId),
+      listCarRentalQuotes(planId),
     ]);
     if (!plan) {
       return NextResponse.json({ error: "Plano logístico não encontrado." }, { status: 404 });
@@ -89,6 +92,7 @@ export async function GET(request: Request) {
       plan,
       quotes,
       hotelQuotes,
+      carRentalQuotes,
       vehicles,
       optimization,
       venueInsights,
@@ -123,6 +127,39 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const action = String(body?.action || "UPSERT_PLAN").toUpperCase();
+
+    if (action === "GENERATE_PROPOSAL_LINK") {
+      const planId = String(body?.planId || "").trim();
+      if (!planId) {
+        return NextResponse.json({ error: "planId é obrigatório." }, { status: 400 });
+      }
+      const tokenRes = await ensureProposalTokenForPlan(planId);
+      if (!tokenRes.ok || !tokenRes.token) {
+        return NextResponse.json(
+          { error: tokenRes.error || "Não foi possível gerar link da proposta." },
+          { status: 500 }
+        );
+      }
+      const siteUrl = (
+        process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.singviagens.com.br"
+      ).replace(/\/+$/, "");
+      const proposalUrl = `${siteUrl}/proposta-logistica/${encodeURIComponent(tokenRes.token)}`;
+
+      await logLogisticsAudit({
+        entityType: "logistics_plans",
+        entityId: planId,
+        actorEmail: session.email,
+        actorName: session.name,
+        action: "GENERATE_PROPOSAL_LINK",
+        newValue: { proposalToken: tokenRes.token, proposalUrl },
+      });
+
+      return NextResponse.json({
+        ok: true,
+        proposalToken: tokenRes.token,
+        proposalUrl,
+      });
+    }
 
     // 1. Criar / Atualizar Plano Logístico (reutilizando assisted_quote se informado)
     if (action === "UPSERT_PLAN") {

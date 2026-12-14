@@ -202,6 +202,12 @@ export interface LogisticsPlanItem {
   groundMarginPercent: number;
   airOptionsSnapshot: AirFlightOptionSnapshot[];
   selectedScenarioId?: string | null;
+  proposalToken?: string | null;
+  proposalApprovedScenarioCode?: string | null;
+  proposalApprovedByName?: string | null;
+  proposalApprovedByEmail?: string | null;
+  proposalApprovedAt?: string | null;
+  proposalClientNotes?: string | null;
   status: "RASCUNHO" | "EM_COTACAO" | "PROPOSTA_PRONTA" | "APROVADO" | "CANCELADO";
   createdByEmail: string;
   createdAt: string;

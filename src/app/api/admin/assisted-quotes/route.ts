@@ -29,6 +29,7 @@ import {
 } from "@/lib/assistedQuotesDb";
 import { notifyTeamNewTravelDemand } from "@/lib/alertNotifier";
 import { sendCrmDemandCreatedEmail } from "@/lib/crmEmailNotifier";
+import { sendClientRequestReceivedEmail } from "@/lib/clientEmailNotifier";
 import { isSameCityAirports } from "@/data/airports";
 
 async function dispatchWhatsAppWebhookIfConfigured(payload: {
@@ -660,6 +661,24 @@ export async function POST(request: Request) {
         newOrder,
         `Cotação Assistida ${quote.id} (${quote.originatedByAdminName || quote.originatedByAdminEmail})`
       ).catch(() => {});
+      sendClientRequestReceivedEmail({
+        orderId: newOrder.id,
+        customerName: newOrder.customerName,
+        customerEmail: newOrder.userEmail,
+        origin: newOrder.origin,
+        originCity: newOrder.originCity,
+        destination: newOrder.destination,
+        destinationCity: newOrder.destinationCity,
+        departureDate: newOrder.departureDate,
+        returnDate: newOrder.returnDate,
+        airline: newOrder.airline,
+        flightCode: newOrder.flightCode,
+        returnAirline: newOrder.returnAirline,
+        returnFlightCode: newOrder.returnFlightCode,
+        amountBrl: newOrder.singTotalPrice,
+        passengersSummary: newOrder.passengersSummary,
+        trackingToken: newOrder.trackingToken,
+      }).catch(() => {});
 
       const updatedQuote = await updateAssistedQuoteInSupabase(quote.id, {
         status: "CONVERTIDA_DEMANDA",
