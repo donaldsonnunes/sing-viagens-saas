@@ -36,6 +36,10 @@ import {
   sendPostSalePostTripNpsWhatsApp,
   sendPostSaleTicketIssuedWhatsApp,
 } from "@/lib/postSaleWhatsApp";
+import {
+  buildCrmDemandNotificationEmail,
+  sendCrmDemandCreatedEmail,
+} from "@/lib/crmEmailNotifier";
 
 async function dispatchWhatsAppWebhookIfConfigured(payload: {
   type: string;
@@ -136,6 +140,71 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const action = String(body?.action || "UPDATE_DEMAND").toUpperCase();
+
+    if (action === "SEND_TEST_EMAIL") {
+      const simulatedOrder = {
+        id: "ORD-TESTE-SIMULADO",
+        customerName: session.name || "Donaldson Nunes",
+        customerPhone: "(31) 98895-5409",
+        userEmail: session.email || "contato@singviagens.com.br",
+        customerCpf: "000.000.000-00",
+        origin: "CNF",
+        originCity: "Belo Horizonte (CNF)",
+        destination: "MIA",
+        destinationCity: "Miami (MIA)",
+        tripType: "ROUND_TRIP",
+        departureDate: "2027-03-25",
+        returnDate: "2027-03-29",
+        airline: "LATAM",
+        flightCode: "LA8194",
+        returnAirline: "LATAM",
+        returnFlightCode: "LA8195",
+        outboundDepartureTime: "22:15",
+        outboundArrivalTime: "06:30",
+        returnDepartureTime: "21:00",
+        returnArrivalTime: "07:15",
+        passengersCount: 2,
+        passengersSummary: "2 Adultos",
+        passengersDetails: [
+          {
+            fullName: session.name || "Donaldson Nunes",
+            cpf: "000.000.000-00",
+            birthDate: "1990-05-15",
+            phone: "(31) 98895-5409",
+          },
+          {
+            fullName: "Acompanhante Teste Sing",
+            cpf: "111.111.111-11",
+            birthDate: "1992-08-20",
+            phone: "(31) 98895-5409",
+          },
+        ],
+        totalMilesRequired: 148000,
+        milesCostTotal: 3626,
+        airlineDirectReferencePrice: 6890,
+        singTotalPrice: 5490,
+        singProfit: 1864,
+        paymentMethod: "PIX",
+        crmNotes:
+          "E-mail de teste simulado disparado pelo painel /admin/crm (nenhum registro foi gravado no banco de dados).",
+      };
+      const preview = buildCrmDemandNotificationEmail(
+        simulatedOrder,
+        "Teste Simulado — Painel CRM"
+      );
+      const sendRes = await sendCrmDemandCreatedEmail(
+        simulatedOrder,
+        "Teste Simulado — Painel CRM"
+      );
+      return NextResponse.json({
+        ok: sendRes.sent,
+        sent: sendRes.sent,
+        reason: sendRes.reason || null,
+        to: preview.to,
+        subject: preview.subject,
+      });
+    }
+
     const orderId = String(body?.orderId || "").trim();
 
     if (!orderId) {

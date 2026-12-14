@@ -25,6 +25,7 @@ import {
   Image as ImageIcon,
   KanbanSquare,
   ListFilter,
+  Mail,
   MessageCircle,
   Plane,
   QrCode,
@@ -762,6 +763,43 @@ export default function AdminCrmPage() {
     }
   };
 
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [testEmailStatus, setTestEmailStatus] = useState<{
+    type: "ok" | "error";
+    text: string;
+  } | null>(null);
+
+  const handleSendTestCrmEmail = async () => {
+    setSendingTestEmail(true);
+    setTestEmailStatus(null);
+    try {
+      const res = await fetch("/api/admin/demands", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "SEND_TEST_EMAIL" }),
+      });
+      const data = await res.json();
+      if (res.ok && data.sent) {
+        setTestEmailStatus({
+          type: "ok",
+          text: `E-mail teste enviado para ${data.to} • Assunto: "${data.subject}"`,
+        });
+      } else {
+        setTestEmailStatus({
+          type: "error",
+          text: `Falha no disparo (${data.reason || data.error || "erro desconhecido"}). Confira RESEND_API_KEY e o status Verified no Resend.`,
+        });
+      }
+    } catch {
+      setTestEmailStatus({
+        type: "error",
+        text: "Erro de rede ao tentar enviar o e-mail de teste.",
+      });
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
+
   const handleSendPassengerTicket = async (passengerIndex: number) => {
     if (!selectedDemand) return;
     setErrorMsg("");
@@ -888,6 +926,16 @@ export default function AdminCrmPage() {
             </span>
             <button
               type="button"
+              onClick={handleSendTestCrmEmail}
+              disabled={sendingTestEmail}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-xs font-bold text-emerald-200 transition disabled:opacity-50"
+              title="Dispara um e-mail simulado para contato@singviagens.com.br via Resend sem criar registro no banco"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>{sendingTestEmail ? "Enviando..." : "Enviar E-mail Teste"}</span>
+            </button>
+            <button
+              type="button"
               onClick={loadDemands}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition"
             >
@@ -913,6 +961,24 @@ export default function AdminCrmPage() {
       </section>
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {testEmailStatus ? (
+          <div
+            className={`rounded-2xl px-4 py-3 text-xs font-semibold flex items-center justify-between gap-3 border ${
+              testEmailStatus.type === "ok"
+                ? "bg-emerald-50 text-emerald-900 border-emerald-200"
+                : "bg-red-50 text-red-900 border-red-200"
+            }`}
+          >
+            <span>{testEmailStatus.text}</span>
+            <button
+              type="button"
+              onClick={() => setTestEmailStatus(null)}
+              className="opacity-70 hover:opacity-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        ) : null}
         {authError ? (
           <div className="rounded-2xl bg-red-50 border border-red-200 p-6 text-center space-y-3">
             <div className="text-sm font-bold text-red-800">{authError}</div>
