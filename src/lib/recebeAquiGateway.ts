@@ -89,6 +89,7 @@ export async function createRecebeAquiCheckout(
   const billingType = input.billingType || "UNDEFINED";
 
   const payload: Record<string, any> = {
+    Name: input.description || `Sing Viagens — Pedido ${input.orderId}`,
     Value: roundedAmount,
     BillingType: billingType,
     Description: input.description || `Sing Viagens — Pedido ${input.orderId}`,
@@ -132,6 +133,17 @@ export async function createRecebeAquiCheckout(
     }
 
     if (!res.ok) {
+      let fieldErrors = "";
+      if (json?.errors && typeof json.errors === "object") {
+        fieldErrors = Object.entries(json.errors)
+          .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
+          .join(" | ");
+      }
+      const baseMsg =
+        json?.message ||
+        json?.title ||
+        json?.error ||
+        `RecebeAqui HTTP ${res.status}`;
       return {
         ok: false,
         provider: "RECEBEAQUI",
@@ -140,11 +152,7 @@ export async function createRecebeAquiCheckout(
         pixQrCode: "",
         pixQrCodeBase64: "",
         status: `HTTP_${res.status}`,
-        error:
-          json?.message ||
-          json?.title ||
-          json?.error ||
-          `RecebeAqui HTTP ${res.status}`,
+        error: fieldErrors ? `${baseMsg} — ${fieldErrors}` : baseMsg,
         raw: json,
       };
     }
