@@ -1962,13 +1962,13 @@ export default function AdminPricingPage() {
 
                   <div className="flex flex-wrap gap-1">
                     {[
-                      { label: "Festival Rio", url: "/shows/rock-in-rio-gig.jpg" },
-                      { label: "Estádio SP", url: "/shows/the-town-gru.jpg" },
-                      { label: "Festival Europa", url: "/shows/rock-in-rio-lis.jpg" },
-                      { label: "Eletrônico", url: "/shows/festival-electronic-stage.jpg" },
-                      { label: "Tênis Saibro", url: "/shows/tennis-clay-stadium.jpg" },
-                      { label: "Tênis Quadra Dura", url: "/shows/tennis-hard-court-night.jpg" },
-                      { label: "Tênis Juvenil", url: "/shows/tennis-junior-tournament.jpg" },
+                      { label: "Festival Rio", url: "/event-media/rock-in-rio-gig.jpg" },
+                      { label: "Estádio SP", url: "/event-media/the-town-gru.jpg" },
+                      { label: "Festival Europa", url: "/event-media/rock-in-rio-lis.jpg" },
+                      { label: "Eletrônico", url: "/event-media/festival-electronic-stage.jpg" },
+                      { label: "Tênis Saibro", url: "/event-media/tennis-clay-stadium.jpg" },
+                      { label: "Tênis Quadra Dura", url: "/event-media/tennis-hard-court-night.jpg" },
+                      { label: "Tênis Juvenil", url: "/event-media/tennis-junior-tournament.jpg" },
                     ].map((preset) => (
                       <button
                         key={preset.url}

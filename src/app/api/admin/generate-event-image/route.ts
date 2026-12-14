@@ -40,26 +40,26 @@ function pickBestCuratedAiImage(input: Required<GenerateImageBody>): string {
     .toLowerCase();
 
   if (/tenis|tennis|atp|wta|itf|cbt|cosat|open|slam|bowl|cup|roland/.test(h)) {
-    if (/banana|saibro/.test(h)) return "/shows/banana-bowl-clay.jpg";
-    if (/juvenil|junior|gerdau|cbt|infanto/.test(h)) return "/shows/tennis-junior-tournament.jpg";
-    if (/rio|montanha/.test(h)) return "/shows/rio-open-clay-hills.jpg";
-    if (/roland|paris|europa/.test(h)) return "/shows/tennis-clay-stadium.jpg";
-    if (/miami|florida|orange/.test(h)) return "/shows/miami-open-stadium.jpg";
-    return "/shows/tennis-hard-court-night.jpg";
+    if (/banana|saibro/.test(h)) return "/event-media/banana-bowl-clay.jpg";
+    if (/juvenil|junior|gerdau|cbt|infanto/.test(h)) return "/event-media/tennis-junior-tournament.jpg";
+    if (/rio|montanha/.test(h)) return "/event-media/rio-open-clay-hills.jpg";
+    if (/roland|paris|europa/.test(h)) return "/event-media/tennis-clay-stadium.jpg";
+    if (/miami|florida|orange/.test(h)) return "/event-media/miami-open-stadium.jpg";
+    return "/event-media/tennis-hard-court-night.jpg";
   }
 
   if (/salvador|bahia|verao|praia|recife|fortaleza/.test(h)) {
-    return "/shows/salvador-summer-festival.jpg";
+    return "/event-media/salvador-summer-festival.jpg";
   }
-  if (/ultra|miami/.test(h)) return "/shows/ultra-miami-skyline.jpg";
+  if (/ultra|miami/.test(h)) return "/event-media/ultra-miami-skyline.jpg";
   if (/coachella|deserto|california|los angeles/.test(h)) {
-    return "/shows/coachella-desert-sunset.jpg";
+    return "/event-media/coachella-desert-sunset.jpg";
   }
-  if (/austin|parque|park|indie/.test(h)) return "/shows/austin-park-festival.jpg";
-  if (/eletronic|tomorrowland|dj/.test(h)) return "/shows/festival-electronic-stage.jpg";
-  if (/europa|lisboa|barcelona|madri|londres/.test(h)) return "/shows/rock-in-rio-lis.jpg";
-  if (/sao paulo|interlagos|allianz|lolla/.test(h)) return "/shows/the-town-gru.jpg";
-  return "/shows/rock-in-rio-gig.jpg";
+  if (/austin|parque|park|indie/.test(h)) return "/event-media/austin-park-festival.jpg";
+  if (/eletronic|tomorrowland|dj/.test(h)) return "/event-media/festival-electronic-stage.jpg";
+  if (/europa|lisboa|barcelona|madri|londres/.test(h)) return "/event-media/rock-in-rio-lis.jpg";
+  if (/sao paulo|interlagos|allianz|lolla/.test(h)) return "/event-media/the-town-gru.jpg";
+  return "/event-media/rock-in-rio-gig.jpg";
 }
 
 async function uploadToSupabaseStorage(

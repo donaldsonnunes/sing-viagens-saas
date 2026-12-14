@@ -75,32 +75,32 @@ function resolveShowImage(show: FeaturedShowCard, idx: number): string {
   if (cat === "ESPORTIVOS") {
     const t = `${show.title} ${show.artistOrTour}`.toLowerCase();
     if (t.includes("juvenil") || t.includes("junior") || t.includes("banana") || t.includes("cbt") || t.includes("orange")) {
-      return "/shows/tennis-junior-tournament.jpg";
+      return "/event-media/tennis-junior-tournament.jpg";
     }
     if (t.includes("saibro") || t.includes("rio open") || t.includes("roland")) {
-      return "/shows/tennis-clay-stadium.jpg";
+      return "/event-media/tennis-clay-stadium.jpg";
     }
-    return "/shows/tennis-hard-court-night.jpg";
+    return "/event-media/tennis-hard-court-night.jpg";
   }
   const code = String(show.destinationIata || "").toUpperCase();
   if (code === "GIG" || code === "SDU" || code === "RIO") {
-    return "/shows/rock-in-rio-gig.jpg";
+    return "/event-media/rock-in-rio-gig.jpg";
   }
   if (code === "GRU" || code === "CGH" || code === "VCP" || code === "SAO") {
-    return "/shows/the-town-gru.jpg";
+    return "/event-media/the-town-gru.jpg";
   }
   if (code === "LIS" || code === "OPO") {
-    return "/shows/rock-in-rio-lis.jpg";
+    return "/event-media/rock-in-rio-lis.jpg";
   }
   if (code === "MIA" || code === "MCO" || code === "JFK") {
-    return "/shows/arenas-miami-mia.jpg";
+    return "/event-media/arenas-miami-mia.jpg";
   }
   const fallbacks = [
-    "/shows/rock-in-rio-gig.jpg",
-    "/shows/the-town-gru.jpg",
-    "/shows/rock-in-rio-lis.jpg",
-    "/shows/arenas-miami-mia.jpg",
-    "/shows/festival-electronic-stage.jpg",
+    "/event-media/rock-in-rio-gig.jpg",
+    "/event-media/the-town-gru.jpg",
+    "/event-media/rock-in-rio-lis.jpg",
+    "/event-media/arenas-miami-mia.jpg",
+    "/event-media/festival-electronic-stage.jpg",
   ];
   return fallbacks[idx % fallbacks.length];
 }
@@ -513,8 +513,8 @@ export function PortalShowsAndAlertSection() {
                           img.dataset.fallbackApplied = "1";
                           img.src =
                             classifyEventCategory(show) === "ESPORTIVOS"
-                              ? "/shows/tennis-clay-stadium.jpg"
-                              : "/shows/rock-in-rio-gig.jpg";
+                              ? "/event-media/tennis-clay-stadium.jpg"
+                              : "/event-media/rock-in-rio-gig.jpg";
                         }
                       }}
                       className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
