@@ -86,48 +86,52 @@ export async function createRecebeAquiCheckout(
   ).replace(/\/+$/, "");
 
   const roundedAmount = Math.round(Number(input.amountBrl || 0) * 100) / 100;
-  // Na API v2 da RecebeAqui, "CREDIT_CARD" retorna erro de validação em BillingType;
-  // o valor oficial para checkout com cartão/todos os meios é "ALL" (ou "PIX" / "BOLETO").
+  // Contrato oficial RecebeAqui API v2:
+  // Opções válidas: CREDITO, PIX, BOLETO, CREDITO_PIX, CREDITO_BOLETO, PIX_BOLETO, CREDITO_PIX_BOLETO
   const billingType =
     input.billingType === "PIX"
       ? "PIX"
       : input.billingType === "BOLETO"
       ? "BOLETO"
-      : "ALL";
+      : input.billingType === "UNDEFINED"
+      ? "CREDITO_PIX"
+      : "CREDITO";
 
   const maxInstallmentCount = Math.min(
     21,
-    Math.max(1, Math.round(Number(input.installments || 1)))
+    Math.max(1, Math.round(Number(input.installments || 12)))
   );
 
-  const cleanName = String(
+  const cleanDescription = String(
     input.description || `Sing Viagens - Pedido ${input.orderId}`
   )
     .replace(/[→•]/g, "-")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 60);
+    .slice(0, 80);
+
+  const cleanTaxId = String(input.customerCpf || "").replace(/\D/g, "");
+  const callbackUrl = input.callbackUrl || `${siteUrl}/conta`;
 
   const payload: Record<string, any> = {
-    Name: cleanName,
-    Value: roundedAmount,
-    BillingType: billingType,
-    MaxInstallmentCount: maxInstallmentCount,
-    Description: cleanName,
-    ExternalReference: input.orderId,
-    ReferenceId: input.orderId,
-    CallbackUrl: input.callbackUrl || `${siteUrl}/conta`,
-    WebhookUrl: input.webhookUrl || `${siteUrl}/api/payments/recebeaqui/webhook`,
+    value: roundedAmount,
+    maxInstallmentCount,
+    billingType,
+    description: cleanDescription,
+    externalReference: input.orderId,
+    antifraud: true,
+    successCallback: callbackUrl,
+    errorCallback: callbackUrl,
   };
 
-  const cleanCpf = String(input.customerCpf || "").replace(/\D/g, "");
-  if (input.customerName || input.customerEmail || cleanCpf) {
-    payload.Customer = {
-      Name: input.customerName || "Cliente Sing Viagens",
-      Email: input.customerEmail || undefined,
-      CpfCnpj: cleanCpf || undefined,
-      Phone: String(input.customerPhone || "").replace(/\D/g, "") || undefined,
-    };
+  if (input.customerName) {
+    payload.customerName = String(input.customerName).trim().slice(0, 120);
+  }
+  if (input.customerEmail && input.customerEmail.includes("@")) {
+    payload.customerEmail = String(input.customerEmail).trim().toLowerCase();
+  }
+  if (cleanTaxId.length === 11 || cleanTaxId.length === 14) {
+    payload.taxId = cleanTaxId;
   }
 
   try {
