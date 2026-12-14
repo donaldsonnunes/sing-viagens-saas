@@ -113,6 +113,9 @@ export function buildCardPaymentWhatsAppMessage(input: {
   grossTotalWithFeeBrl: number;
   installmentValueBrl: number;
   cardCheckoutUrl: string;
+  pixKey?: string;
+  pixBeneficiary?: string;
+  pixCopyPaste?: string;
   trackingUrl?: string;
 }): {
   targetPhone: string;
@@ -149,6 +152,16 @@ export function buildCardPaymentWhatsAppMessage(input: {
     ``,
     `💠 *Quer pagar sem juros? Realize via PIX:*`,
     `• *Valor à vista no PIX (sem juros):* *${fmtBrl(input.netPixAmountBrl)}*`,
+    ...(input.pixKey
+      ? [
+          `• *Chave PIX:* ${input.pixKey}${
+            input.pixBeneficiary ? ` (${input.pixBeneficiary})` : ""
+          }`,
+        ]
+      : []),
+    ...(input.pixCopyPaste
+      ? [`• *PIX Copia e Cola:*`, input.pixCopyPaste]
+      : []),
     ...(input.trackingUrl
       ? [
           ``,

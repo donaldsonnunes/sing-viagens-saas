@@ -55,6 +55,7 @@ import {
   calculateCardInstallmentOption,
   getDefaultCardFeePercent,
 } from "@/lib/cardInstallments";
+import { generateBacenPixPayload } from "@/lib/pixEmv";
 import { parseAirlineConfirmationText } from "@/lib/ticketConfirmationParser";
 
 interface CrmAuditEntry {
@@ -2687,6 +2688,34 @@ export default function AdminCrmPage() {
                       typeof window !== "undefined"
                         ? window.location.origin
                         : defaults.siteUrl;
+                    const effectivePixKey = (formPixKey || defaults.pixKey || "").trim();
+                    const effectivePixBeneficiary = (
+                      formPixBeneficiary ||
+                      defaults.pixBeneficiary ||
+                      "Sing Viagens e Turismo Ltda"
+                    ).trim();
+                    let effectivePixCopyPaste = (
+                      formPixCopyPaste ||
+                      selectedDemand.pixCopyPaste ||
+                      ""
+                    ).trim();
+                    if (!effectivePixCopyPaste && effectivePixKey && baseNet > 0) {
+                      try {
+                        effectivePixCopyPaste = generateBacenPixPayload({
+                          pixKey: effectivePixKey,
+                          merchantName: effectivePixBeneficiary,
+                          merchantCity: "SAO PAULO",
+                          amount: baseNet,
+                          txid:
+                            formPnr.trim() && formPnr.trim() !== "AGUARDANDO"
+                              ? formPnr.trim()
+                              : selectedDemand.id,
+                          description: `Sing Viagens ${selectedDemand.origin}-${selectedDemand.destination}`,
+                        });
+                      } catch {
+                        // ignora se chave inválida
+                      }
+                    }
                     const cardWa = buildCardPaymentWhatsAppMessage({
                       id: selectedDemand.id,
                       pnr: formPnr.trim() || selectedDemand.pnr,
@@ -2696,10 +2725,13 @@ export default function AdminCrmPage() {
                       destinationCity:
                         selectedDemand.destinationCity || selectedDemand.destination,
                       netPixAmountBrl: cardCalc.netAmountToSingBrl,
-                      installments: cardCalc.installments,
+                      installments: formCardInstallments,
                       grossTotalWithFeeBrl: cardCalc.grossTotalWithFeeBrl,
                       installmentValueBrl: cardCalc.installmentValueBrl,
                       cardCheckoutUrl: formCardCheckoutUrl.trim(),
+                      pixKey: effectivePixKey || undefined,
+                      pixBeneficiary: effectivePixBeneficiary || undefined,
+                      pixCopyPaste: effectivePixCopyPaste || undefined,
                       trackingUrl: selectedDemand.trackingToken
                         ? `${originBase}/acompanhar/${selectedDemand.trackingToken}`
                         : undefined,
