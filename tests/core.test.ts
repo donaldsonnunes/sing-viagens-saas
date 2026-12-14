@@ -1857,9 +1857,10 @@ test("CRM E-mail Automático: monta notificação completa para contato@singviag
   );
 
   assert.equal(mail.to, "contato@singviagens.com.br");
-  assert.match(mail.subject, /148\.000 milhas/);
+  assert.equal(mail.subject, "[Sing] Nova solicitação de passagem - João");
   assert.match(mail.text, /ORD-TEST-555/);
   assert.match(mail.text, /148\.000 milhas/);
-  assert.match(mail.html, /contato@singviagens|Abrir Solicitação no CRM/);
+  assert.match(mail.text, /\/admin\/crm\?demandId=ORD-TEST-555/);
+  assert.match(mail.html, /\/admin\/crm\?demandId=ORD-TEST-555/);
   assert.match(mail.html, /LA8190/);
 });

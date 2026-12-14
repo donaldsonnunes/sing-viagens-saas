@@ -118,7 +118,13 @@ export function buildCrmDemandNotificationEmail(
       ? `${order.returnDepartureTime || "—"} → ${order.returnArrivalTime || "—"}`
       : "—";
 
-  const subject = `✈️ Nova Solicitação no CRM: ${order.customerName || "Cliente"} • ${routeTitle} • ${totalMiles.toLocaleString("pt-BR")} milhas (${fmtBRL(singTotal)})`;
+  const firstName =
+    String(order.customerName || "Cliente")
+      .trim()
+      .split(/\s+/)[0] || "Cliente";
+  const crmDemandUrl = `${siteUrl}/admin/crm?demandId=${encodeURIComponent(order.id)}`;
+
+  const subject = `[Sing] Nova solicitação de passagem - ${firstName}`;
 
   const paxLinesText =
     paxList.length > 0
@@ -168,7 +174,7 @@ export function buildCrmDemandNotificationEmail(
     `• Pagamento: ${order.paymentMethod || "A definir"}`,
     ...(order.crmNotes ? [``, `OBSERVAÇÕES / CRM:`, order.crmNotes] : []),
     ``,
-    `Abrir no CRM: ${siteUrl}/admin/crm`,
+    `Abrir registro no CRM: ${crmDemandUrl}`,
   ].join("\n");
 
   const paxRowsHtml =
@@ -277,8 +283,8 @@ export function buildCrmDemandNotificationEmail(
       }
 
       <div style="margin-top:22px;text-align:center;">
-        <a href="${siteUrl}/admin/crm" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;padding:12px 24px;border-radius:10px;">
-          Abrir Solicitação no CRM →
+        <a href="${crmDemandUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;padding:12px 24px;border-radius:10px;">
+          Abrir Registro ${escapeHtml(order.id)} no CRM →
         </a>
       </div>
     </div>
