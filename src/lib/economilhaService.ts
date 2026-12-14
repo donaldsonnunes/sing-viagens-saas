@@ -237,12 +237,17 @@ function findAirportOrFallback(iata: string, fallback: string): Airport {
   );
 }
 
+export const DEFAULT_OTHER_INTERNATIONAL_MILE_COST = 80.0;
+
 export function mapEconomilhaProgramToAirline(program: string): {
   code: AirlineKey;
   name: string;
   flightPrefix: string;
 } {
   const p = String(program || "").toLowerCase();
+  if (p.includes("azul_interline") || p.includes("azul pelo mundo") || p.includes("interline")) {
+    return { code: "AZUL", name: "Azul Pelo Mundo", flightPrefix: "AD" };
+  }
   if (p.includes("latam")) {
     return { code: "LATAM", name: "LATAM Airlines", flightPrefix: "LA" };
   }
@@ -255,16 +260,71 @@ export function mapEconomilhaProgramToAirline(program: string): {
   if (p.includes("tap")) {
     return { code: "TAP", name: "TAP Air Portugal", flightPrefix: "TP" };
   }
-  if (p.includes("aadvantage") || p.includes("american") || p.includes("delta")) {
+  if (p.includes("aadvantage") || p.includes("american")) {
     return { code: "AMERICAN", name: "American Airlines", flightPrefix: "AA" };
   }
-  if (p.includes("iberia") || p.includes("avios")) {
+  if (p.includes("copa") || p.includes("connectmiles")) {
+    return { code: "AMERICAN", name: "Copa Airlines (ConnectMiles)", flightPrefix: "CM" };
+  }
+  if (p.includes("delta")) {
+    return { code: "AMERICAN", name: "Delta Air Lines (SkyMiles)", flightPrefix: "DL" };
+  }
+  if (p.includes("iberia")) {
     return { code: "IBERIA", name: "Iberia Plus (Avios)", flightPrefix: "IB" };
   }
-  if (p.includes("airfrance") || p.includes("klm") || p.includes("turkish") || p.includes("british")) {
-    return { code: "AIRFRANCE", name: "Parceiros Internacionais", flightPrefix: "AF" };
+  if (p.includes("british")) {
+    return { code: "IBERIA", name: "British Airways (Avios)", flightPrefix: "BA" };
   }
-  return { code: "LATAM", name: "LATAM Airlines", flightPrefix: "LA" };
+  if (p.includes("turkish")) {
+    return { code: "AIRFRANCE", name: "Turkish Airlines (Miles&Smiles)", flightPrefix: "TK" };
+  }
+  if (p.includes("qatar")) {
+    return { code: "AIRFRANCE", name: "Qatar Airways (Privilege Club)", flightPrefix: "QR" };
+  }
+  if (p.includes("airfrance") || p.includes("air france") || p.includes("klm") || p.includes("flying")) {
+    return { code: "AIRFRANCE", name: "Air France / KLM (Flying Blue)", flightPrefix: "AF" };
+  }
+  return { code: "AIRFRANCE", name: program ? String(program) : "Cia Internacional", flightPrefix: "INT" };
+}
+
+/**
+ * Resolve o custo do milheiro (R$/1.000 milhas) para um programa da EconoMilha:
+ * - Se o programa tem tabela cadastrada e > 0 no Admin (LATAM, GOL/Smiles, AZUL/Azul Pelo Mundo,
+ *   TAP, IBERIA, AMERICAN/AAdvantage, AIRFRANCE/KLM), usa exatamente esse valor.
+ * - Para outras cias internacionais sem tabela própria (Copa, British, Delta, Turkish, Qatar, etc.)
+ *   ou valor ausente/zero, aplica a média padrão de R$ 80,00 (`pricingConfig.mileCostPerThousand.OUTRAS ?? 80`).
+ */
+export function resolveMileCostPerThousandForProgram(
+  programRaw: string,
+  pricingConfig?: PricingRuleConfig | null
+): number {
+  const table = pricingConfig?.mileCostPerThousand;
+  const fallbackOther =
+    Number(table?.OUTRAS) > 0
+      ? Number(table?.OUTRAS)
+      : DEFAULT_OTHER_INTERNATIONAL_MILE_COST;
+
+  const p = String(programRaw || "").toLowerCase().trim();
+  const pick = (key: AirlineKey): number => {
+    const val = Number(table?.[key]);
+    return Number.isFinite(val) && val > 0 ? val : fallbackOther;
+  };
+
+  if (p.includes("azul_interline") || p.includes("azul pelo mundo") || p.includes("interline")) {
+    const apm = Number(table?.AZUL_PELO_MUNDO);
+    return Number.isFinite(apm) && apm > 0 ? apm : fallbackOther;
+  }
+  if (p.includes("latam")) return pick("LATAM");
+  if (p.includes("smiles") || p.includes("gol")) return pick("GOL");
+  if (p.includes("azul") || p.includes("tudoazul")) return pick("AZUL");
+  if (p.includes("tap")) return pick("TAP");
+  if (p.includes("iberia")) return pick("IBERIA");
+  if (p.includes("aadvantage") || p.includes("american")) return pick("AMERICAN");
+  if (p.includes("airfrance") || p.includes("air france") || p.includes("klm") || p.includes("flying")) {
+    return pick("AIRFRANCE");
+  }
+
+  return fallbackOther;
 }
 
 function mapCabinToEconomilha(
@@ -318,23 +378,45 @@ function buildConnectionsFromLegs(legs: any[]): FlightStopConnection[] {
   return connections;
 }
 
-function selectProgramsForRoute(origin: Airport, dest: Airport): EconomilhaProgram[] {
+export function selectProgramsForRoute(origin: Airport, dest: Airport): EconomilhaProgram[] {
   const isIntl = origin.isInternational || dest.isInternational;
   if (!isIntl) {
     return ["LATAM", "SMILES", "AZUL"];
   }
-  const countries = [origin.country, dest.country];
-  if (
-    countries.includes("Portugal") ||
-    countries.includes("Espanha") ||
-    countries.includes("França")
-  ) {
-    return ["TAP", "LATAM", "SMILES"];
+  const countries = [origin.country, dest.country].map((c) => String(c || "").toLowerCase());
+  const isEurope = countries.some((c) =>
+    [
+      "portugal",
+      "espanha",
+      "frança",
+      "franca",
+      "reino unido",
+      "inglaterra",
+      "itália",
+      "italia",
+      "alemanha",
+      "holanda",
+      "suíça",
+      "suica",
+      "bélgica",
+      "belgica",
+      "irlanda",
+      "áustria",
+      "austria",
+      "grécia",
+      "grecia",
+    ].includes(c)
+  );
+  if (isEurope) {
+    return ["IBERIA", "TAP", "AZUL_INTERLINE", "LATAM", "SMILES"];
   }
-  if (countries.includes("EUA")) {
-    return ["AADVANTAGE", "LATAM", "SMILES"];
+  const isNorthAmerica = countries.some((c) =>
+    ["eua", "estados unidos", "usa", "canadá", "canada", "méxico", "mexico"].includes(c)
+  );
+  if (isNorthAmerica) {
+    return ["AADVANTAGE", "AZUL_INTERLINE", "LATAM", "SMILES", "COPA"];
   }
-  return ["LATAM", "SMILES", "TAP"];
+  return ["AZUL_INTERLINE", "LATAM", "SMILES", "TAP", "COPA"];
 }
 
 /**
@@ -660,8 +742,7 @@ export function normalizeEconomilhaResponseToOffers(
   }> = [];
 
   for (const [prog, outList] of outboundByProgram.entries()) {
-    const progAirline = mapEconomilhaProgramToAirline(prog);
-    const progMileCost = pricingConfig.mileCostPerThousand[progAirline.code] ?? 22.0;
+    const progMileCost = resolveMileCostPerThousandForProgram(prog, pricingConfig);
 
     const sortedOut = [...outList].sort((a, b) => {
       const fa = getLowestFareFromFlight(a, progMileCost);
@@ -730,8 +811,10 @@ export function normalizeEconomilhaResponseToOffers(
         "SMILES"
     );
     const airlineInfo = mapEconomilhaProgramToAirline(programRaw);
-    const mileCostPerThousandApplied =
-      pricingConfig.mileCostPerThousand[airlineInfo.code] ?? 22.0;
+    const mileCostPerThousandApplied = resolveMileCostPerThousandForProgram(
+      programRaw,
+      pricingConfig
+    );
 
     const outFareInfo = getLowestFareFromFlight(item, mileCostPerThousandApplied);
     const bestFare = outFareInfo.fare;
@@ -1055,8 +1138,7 @@ export function normalizeEconomilhaResponseToSplitOffers(
     const pickedItems: any[] = [];
 
     for (const [prog, list] of byProgram.entries()) {
-      const progAirline = mapEconomilhaProgramToAirline(prog);
-      const progMileCost = pricingConfig.mileCostPerThousand[progAirline.code] ?? 22.0;
+      const progMileCost = resolveMileCostPerThousandForProgram(prog, pricingConfig);
 
       const sorted = [...list]
         .filter((item) => {
@@ -1093,8 +1175,10 @@ export function normalizeEconomilhaResponseToSplitOffers(
           "SMILES"
       );
       const airlineInfo = mapEconomilhaProgramToAirline(programRaw);
-      const mileCostPerThousandApplied =
-        pricingConfig.mileCostPerThousand[airlineInfo.code] ?? 22.0;
+      const mileCostPerThousandApplied = resolveMileCostPerThousandForProgram(
+        programRaw,
+        pricingConfig
+      );
 
       const fareInfo = getLowestFareFromFlight(item, mileCostPerThousandApplied);
       const bestFare = fareInfo.fare;
@@ -1479,8 +1563,10 @@ export function parseEconomilhaHistoryPayloadToSummary(
   for (const f of rawFlights) {
     const progRaw = String(f?.airlineLoyalty || f?.program || "LATAM");
     const airInfo = mapEconomilhaProgramToAirline(progRaw);
-    const mileRate =
-      params.pricingConfig?.mileCostPerThousand?.[airInfo.code] ?? 22.0;
+    const mileRate = resolveMileCostPerThousandForProgram(
+      progRaw,
+      params.pricingConfig
+    );
 
     const firstFare = Array.isArray(f?.fares) && f.fares.length > 0 ? f.fares[0] : null;
     const miles = Math.round(
@@ -2002,7 +2088,10 @@ export async function searchFlightsOnEconomilha(params: {
 
     if (validIata && validRoundTripDates) {
       // Dispara 1 programa por requisição em paralelo via Promise.allSettled (timeout > 60s)
-      const targetPrograms = programs.slice(0, 2);
+      // Em voos internacionais consulta até 5 programas (incl. Azul Pelo Mundo e cias internacionais);
+      // em domésticos consulta os 3 programas (LATAM, Smiles, Azul).
+      const isIntlRoute = orig.isInternational || dest.isInternational;
+      const targetPrograms = programs.slice(0, isIntlRoute ? 5 : 3);
       const settledCalls = await Promise.allSettled(
         targetPrograms.map(async (program) => {
           const body = {

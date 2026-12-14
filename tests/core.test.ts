@@ -1862,6 +1862,8 @@ test("CRM E-mail Automático: monta notificação completa para contato@singviag
   assert.match(mail.text, /148\.000 milhas/);
   assert.match(mail.text, /\/admin\/crm\?demandId=ORD-TEST-555/);
   assert.match(mail.html, /\/admin\/crm\?demandId=ORD-TEST-555/);
+  assert.match(mail.text, /LATAM Pass \(LATAM\)/);
+  assert.match(mail.html, /LATAM Pass \(LATAM\)/);
   assert.match(mail.html, /LA8190/);
 });
 
@@ -1894,5 +1896,53 @@ test("Filtro Anti-Bot & Preview: bloqueia HeadlessChrome, Vercel screenshot, bot
     isAutomatedOrBotTraffic("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", prodHeaders)
       .isAutomated,
     true
+  );
+});
+
+import {
+  resolveMileCostPerThousandForProgram,
+  selectProgramsForRoute,
+} from "@/lib/economilhaService";
+import { findAirportByIata } from "@/data/airports";
+
+test("Voos Internacionais: inclui Azul Pelo Mundo (AZUL_INTERLINE), cias internacionais e milheiro R$ 80,00 para OUTRAS", () => {
+  const gru = findAirportByIata("GRU")!;
+  const mia = findAirportByIata("MIA")!;
+  const lis = findAirportByIata("LIS")!;
+
+  const usaPrograms = selectProgramsForRoute(gru, mia);
+  assert.ok(usaPrograms.includes("AZUL_INTERLINE"));
+  assert.ok(usaPrograms.includes("AADVANTAGE"));
+  assert.ok(usaPrograms.includes("COPA"));
+
+  const eurPrograms = selectProgramsForRoute(gru, lis);
+  assert.ok(eurPrograms.includes("AZUL_INTERLINE"));
+  assert.ok(eurPrograms.includes("TAP"));
+  assert.ok(eurPrograms.includes("IBERIA"));
+
+  // Azul Pelo Mundo usa milheiro próprio (separado da Azul doméstica); outras cias internacionais sem tabela usam média R$ 80,00
+  assert.equal(
+    resolveMileCostPerThousandForProgram("AZUL_INTERLINE", DEFAULT_DB.pricingConfig),
+    DEFAULT_DB.pricingConfig.mileCostPerThousand.AZUL_PELO_MUNDO
+  );
+  assert.equal(
+    resolveMileCostPerThousandForProgram("AZUL", DEFAULT_DB.pricingConfig),
+    DEFAULT_DB.pricingConfig.mileCostPerThousand.AZUL
+  );
+  assert.notEqual(
+    DEFAULT_DB.pricingConfig.mileCostPerThousand.AZUL_PELO_MUNDO,
+    DEFAULT_DB.pricingConfig.mileCostPerThousand.AZUL
+  );
+  assert.equal(
+    resolveMileCostPerThousandForProgram("COPA", DEFAULT_DB.pricingConfig),
+    80.0
+  );
+  assert.equal(
+    resolveMileCostPerThousandForProgram("QATAR", DEFAULT_DB.pricingConfig),
+    80.0
+  );
+  assert.equal(
+    resolveMileCostPerThousandForProgram("DELTA", DEFAULT_DB.pricingConfig),
+    80.0
   );
 });

@@ -49,10 +49,12 @@ export default function AdminPricingPage() {
       LATAM: 24.5,
       GOL: 17.5,
       AZUL: 21.0,
+      AZUL_PELO_MUNDO: 22.0,
       TAP: 42.0,
       IBERIA: 51.0,
       AMERICAN: 68.0,
       AIRFRANCE: 54.0,
+      OUTRAS: 80.0,
     },
     fallbackMarkupPercent: 10,
     fixedEmissionFeePerPassenger: 0,
@@ -1497,7 +1499,13 @@ export default function AdminPricingPage() {
                   className="p-3.5 rounded-2xl bg-[#FAFAFA] border border-zinc-200/90 hover:border-[#BD9472] transition"
                 >
                   <label className="block font-mono text-xs font-bold text-[#172C3B] mb-1">
-                    Milheiro {cia} (R$)
+                    Milheiro{" "}
+                    {cia === "AZUL_PELO_MUNDO"
+                      ? "Azul Pelo Mundo"
+                      : cia === "OUTRAS"
+                      ? "Outras Cias Intl"
+                      : cia}{" "}
+                    (R$)
                   </label>
                   <input
                     type="number"

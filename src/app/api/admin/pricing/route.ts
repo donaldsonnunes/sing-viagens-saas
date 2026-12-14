@@ -64,6 +64,11 @@ export async function PUT(request: Request) {
         AZUL: Number(
           body.mileCostPerThousand?.AZUL ?? db.pricingConfig.mileCostPerThousand.AZUL
         ),
+        AZUL_PELO_MUNDO: Number(
+          body.mileCostPerThousand?.AZUL_PELO_MUNDO ??
+            db.pricingConfig.mileCostPerThousand.AZUL_PELO_MUNDO ??
+            22.0
+        ),
         TAP: Number(
           body.mileCostPerThousand?.TAP ?? db.pricingConfig.mileCostPerThousand.TAP
         ),
@@ -79,6 +84,11 @@ export async function PUT(request: Request) {
         AIRFRANCE: Number(
           body.mileCostPerThousand?.AIRFRANCE ??
             db.pricingConfig.mileCostPerThousand.AIRFRANCE
+        ),
+        OUTRAS: Number(
+          body.mileCostPerThousand?.OUTRAS ??
+            db.pricingConfig.mileCostPerThousand.OUTRAS ??
+            80.0
         ),
       },
       fallbackMarkupPercent: Number(

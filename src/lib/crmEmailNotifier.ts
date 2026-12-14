@@ -67,6 +67,52 @@ function escapeHtml(raw: unknown): string {
     .replace(/"/g, "&quot;");
 }
 
+export function resolveLoyaltyProgramLabel(airline?: string | null): string {
+  const raw = String(airline || "").trim();
+  if (!raw) return "A confirmar";
+  const lower = raw.toLowerCase();
+  if (lower.includes("azul pelo mundo") || lower.includes("interline")) {
+    return "Azul Pelo Mundo (Azul)";
+  }
+  if (lower.includes("azul") || lower.includes("tudoazul")) {
+    return "Azul Fidelidade (Azul)";
+  }
+  if (lower.includes("latam")) {
+    return "LATAM Pass (LATAM)";
+  }
+  if (lower.includes("gol") || lower.includes("smiles")) {
+    return "Smiles (GOL)";
+  }
+  if (lower.includes("tap")) {
+    return "TAP Miles&Go (TAP)";
+  }
+  if (lower.includes("american") || lower.includes("aadvantage")) {
+    return "AAdvantage (American)";
+  }
+  if (lower.includes("iberia") || lower.includes("avios")) {
+    return "Iberia Plus (Avios)";
+  }
+  if (lower.includes("air france") || lower.includes("airfrance") || lower.includes("klm")) {
+    return "Flying Blue (Air France/KLM)";
+  }
+  if (lower.includes("copa") || lower.includes("connectmiles")) {
+    return "ConnectMiles (Copa)";
+  }
+  if (lower.includes("british")) {
+    return "Executive Club (British)";
+  }
+  if (lower.includes("delta")) {
+    return "SkyMiles (Delta)";
+  }
+  if (lower.includes("turkish")) {
+    return "Miles&Smiles (Turkish)";
+  }
+  if (lower.includes("qatar")) {
+    return "Privilege Club (Qatar)";
+  }
+  return raw;
+}
+
 export interface BuiltCrmDemandEmail {
   to: string;
   subject: string;
@@ -123,6 +169,14 @@ export function buildCrmDemandNotificationEmail(
       .trim()
       .split(/\s+/)[0] || "Cliente";
   const crmDemandUrl = `${siteUrl}/admin/crm?demandId=${encodeURIComponent(order.id)}`;
+  const outboundProgram = resolveLoyaltyProgramLabel(order.airline);
+  const returnProgram = order.returnAirline
+    ? resolveLoyaltyProgramLabel(order.returnAirline)
+    : outboundProgram;
+  const loyaltySummary =
+    order.returnDate && returnProgram !== outboundProgram
+      ? `Ida: ${outboundProgram} • Volta: ${returnProgram}`
+      : outboundProgram;
 
   const subject = `[Sing] Nova solicitação de passagem - ${firstName}`;
 
@@ -159,6 +213,7 @@ export function buildCrmDemandNotificationEmail(
     ...paxLinesText,
     ``,
     `MILHAS & FINANCEIRO:`,
+    `• Cia Aérea / Programa de Milhas: ${loyaltySummary}`,
     `• Total de Milhas Necessárias: ${totalMiles.toLocaleString("pt-BR")} milhas`,
     `• Custo Real das Milhas: ${fmtBRL(milesCost)}`,
     `• Valor Final de Venda Sing: ${fmtBRL(singTotal)}`,
@@ -218,6 +273,9 @@ export function buildCrmDemandNotificationEmail(
             <div style="font-size:10px;text-transform:uppercase;color:#64748b;font-weight:700;">Total de Milhas</div>
             <div style="font-size:18px;font-weight:800;color:#4f46e5;font-family:monospace;">
               ${totalMiles.toLocaleString("pt-BR")} milhas
+            </div>
+            <div style="font-size:11px;font-weight:700;color:#1e293b;margin-top:2px;">
+              ${escapeHtml(loyaltySummary)}
             </div>
             <div style="font-size:11px;color:#475569;">Custo milhas: ${fmtBRL(milesCost)}</div>
           </td>

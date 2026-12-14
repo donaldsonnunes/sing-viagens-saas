@@ -22,9 +22,14 @@ export interface PricingRuleConfig {
    */
   profitShareOnSavingsPercent: number;
   /**
-   * Valor de compra do milheiro (1.000 milhas) em R$ para cada companhia aérea
+   * Valor de compra do milheiro (1.000 milhas) em R$ para cada companhia aérea.
+   * `AZUL_PELO_MUNDO` define o milheiro separado para voos internacionais Azul Interline.
+   * `OUTRAS` define a média padrão (R$ 80,00) para cias internacionais sem tabela própria.
    */
-  mileCostPerThousand: Record<AirlineKey, number>;
+  mileCostPerThousand: Record<AirlineKey, number> & {
+    AZUL_PELO_MUNDO?: number;
+    OUTRAS?: number;
+  };
   fallbackMarkupPercent: number;
   fixedEmissionFeePerPassenger: number;
   childDiscountPercent: number;
@@ -303,10 +308,12 @@ export const DEFAULT_DB: DatabaseSchema = {
       LATAM: 24.5,
       GOL: 17.5,
       AZUL: 21.0,
+      AZUL_PELO_MUNDO: 22.0,
       TAP: 42.0,
       IBERIA: 51.0,
       AMERICAN: 68.0,
       AIRFRANCE: 54.0,
+      OUTRAS: 80.0,
     },
     fallbackMarkupPercent: 10,
     fixedEmissionFeePerPassenger: 0,
