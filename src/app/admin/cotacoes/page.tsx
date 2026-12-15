@@ -17,6 +17,7 @@ import {
   type AssistedQuoteStatus,
 } from "@/lib/assistedQuotes";
 import type { FlightOfferResult } from "@/lib/flightEngine";
+import type { FixedAwardOpportunity } from "@/lib/fixedAwardTable";
 import {
   QuoteProposalImageModal,
   type QuoteProposalCardInput,
@@ -131,6 +132,7 @@ export default function AdminAssistedQuotesPage() {
   const [searchFeedback, setSearchFeedback] = useState("");
   const [outboundOffers, setOutboundOffers] = useState<FlightOfferResult[]>([]);
   const [returnOffers, setReturnOffers] = useState<FlightOfferResult[]>([]);
+  const [fixedAwardOpps, setFixedAwardOpps] = useState<FixedAwardOpportunity[]>([]);
   const [selectedOutboundOfferId, setSelectedOutboundOfferId] = useState<string | null>(
     null
   );
@@ -504,6 +506,9 @@ export default function AdminAssistedQuotesPage() {
         : [];
       setOutboundOffers(outs);
       setReturnOffers(rets);
+      setFixedAwardOpps(
+        Array.isArray(data.fixedAwardOpportunities) ? data.fixedAwardOpportunities : []
+      );
 
       if (outs.length > 0) {
         const firstOut = outs[0];
@@ -1403,6 +1408,82 @@ export default function AdminAssistedQuotesPage() {
                   {searchFeedback && (
                     <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-semibold">
                       {searchFeedback}
+                    </div>
+                  )}
+
+                  {/* Inteligência de Tabelas Fixas / Sweet Spots (Acordos entre Cias) */}
+                  {fixedAwardOpps.length > 0 && (
+                    <div className="rounded-2xl border border-amber-300 bg-amber-50/75 p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                          <Sparkles className="w-4 h-4 text-amber-600" />
+                          <span>
+                            Inteligência de Tabelas Fixas (Acordos entre Cias) —{" "}
+                            {fixedAwardOpps.filter((o) => o.isSweetSpot).length > 0
+                              ? "Sweet Spot Detectado!"
+                              : "Referência de Emissão Parceira"}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-semibold text-amber-800">
+                          Uso interno • Conferir assento parceiro antes de fechar
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {fixedAwardOpps.slice(0, 4).map((opp) => (
+                          <div
+                            key={opp.rule.id}
+                            className={`rounded-xl p-3 border text-xs flex items-start justify-between gap-2 ${
+                              opp.isSweetSpot && opp.potentialSavingsBrl > 0
+                                ? "bg-emerald-50 border-emerald-300"
+                                : "bg-white border-amber-200"
+                            }`}
+                          >
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="font-extrabold text-slate-900 flex flex-wrap items-center gap-1.5">
+                                <span>{opp.rule.programName}</span>
+                                {opp.isSweetSpot && opp.potentialSavingsBrl > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold uppercase">
+                                    Economiza ~{formatBRL(opp.potentialSavingsBrl)}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-600">
+                                Opera: <strong>{opp.rule.operatingPartners}</strong>
+                                {opp.rule.seasonLabel ? ` • ${opp.rule.seasonLabel}` : ""}
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-500">
+                                {opp.totalMilesRequired.toLocaleString("pt-BR")} mi (
+                                {opp.rule.milesPerLegPerPax.toLocaleString("pt-BR")}/trecho) × R${" "}
+                                {opp.mileCostPerThousandApplied.toFixed(2)} + taxas est.{" "}
+                                {formatBRL(opp.estimatedTaxesBrl)}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0 space-y-1">
+                              <div className="font-mono font-black text-sm text-slate-900">
+                                ~{formatBRL(opp.estimatedTotalCostBrl)}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAirline(`${opp.rule.programName} (${opp.rule.operatingPartners})`);
+                                  setTotalMilesRequired(String(opp.totalMilesRequired));
+                                  setMilesCostTotal(String(opp.estimatedTotalCostBrl));
+                                  setFeedbackMsg(
+                                    `Referência Tabela Fixa "${opp.rule.programName}" aplicada (${opp.totalMilesRequired.toLocaleString(
+                                      "pt-BR"
+                                    )} mi • Custo est. ${formatBRL(
+                                      opp.estimatedTotalCostBrl
+                                    )}). Confirme disponibilidade de assento parceiro antes de enviar ao cliente.`
+                                  );
+                                }}
+                                className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold"
+                              >
+                                Aplicar Referência
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
 

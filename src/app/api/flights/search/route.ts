@@ -15,6 +15,7 @@ import {
 } from "@/lib/flightGateway";
 import { getSessionFromRequest } from "@/lib/authSession";
 import { isSameCityAirports } from "@/data/airports";
+import { evaluateFixedAwardOpportunities } from "@/lib/fixedAwardTable";
 
 export async function POST(request: Request) {
   const startMs = Date.now();
@@ -247,6 +248,43 @@ export async function POST(request: Request) {
 
     await persistHistoryAndLog(result);
 
+    // Inteligência de Tabelas Fixas / Sweet Spots (visível apenas para ADMIN/Atendente)
+    let fixedAwardOpportunities: ReturnType<typeof evaluateFixedAwardOpportunities> | undefined;
+    if (session?.role === "ADMIN") {
+      const paidSeats =
+        Math.max(1, searchParams.adults) +
+        (searchParams.childrenAges || []).filter((a) => a >= 2).length;
+      const minOutCost =
+        result.offers.length > 0
+          ? Math.min(
+              ...result.offers
+                .map((o) => Number(o.pricingBreakdown?.totalMilesCostWithTaxes || 0))
+                .filter((n) => n > 0)
+            )
+          : 0;
+      const minRetCost =
+        searchParams.tripType === "ROUND_TRIP" && result.returnOffers.length > 0
+          ? Math.min(
+              ...result.returnOffers
+                .map((o) => Number(o.pricingBreakdown?.totalMilesCostWithTaxes || 0))
+                .filter((n) => n > 0)
+            )
+          : 0;
+      const bestDynamicCostBrl =
+        (Number.isFinite(minOutCost) ? minOutCost : 0) +
+        (Number.isFinite(minRetCost) ? minRetCost : 0);
+
+      fixedAwardOpportunities = evaluateFixedAwardOpportunities({
+        origin: searchParams.origin,
+        destination: searchParams.destination,
+        cabinClass: searchParams.cabinClass,
+        tripType: searchParams.tripType,
+        paidSeatsCount: paidSeats,
+        bestDynamicCostBrl,
+        pricingConfig,
+      });
+    }
+
     return NextResponse.json({
       offers: result.offers,
       returnOffers: result.returnOffers,
@@ -259,6 +297,7 @@ export async function POST(request: Request) {
       gatewaySummary: result.gatewaySummary,
       monthlyCalendarSummary: result.monthlyCalendarSummary,
       routeIntelligence: result.routeIntelligence,
+      ...(fixedAwardOpportunities ? { fixedAwardOpportunities } : {}),
     });
   } catch (err) {
     console.error("Error in /api/flights/search:", err);

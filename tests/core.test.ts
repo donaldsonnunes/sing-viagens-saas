@@ -2038,3 +2038,41 @@ test("Cotação Assistida v5.5: abate crédito/reembolso anterior e cobra apenas
   assert.match(wa.formattedMessage, /2\.333,99/);
   assert.match(wa.formattedMessage, /Reembolso passagem MCO → CNF/);
 });
+
+import {
+  classifyAwardRouteZone,
+  evaluateFixedAwardOpportunities,
+} from "@/lib/fixedAwardTable";
+
+test("Tabelas Fixas & Sweet Spots v5.6: detecta AAdvantage GOL 7.500 mi (doméstico) e Iberia Avios 50.500 (Executiva Europa)", () => {
+  assert.equal(classifyAwardRouteZone("GRU", "REC"), "BR_DOMESTIC");
+  assert.equal(classifyAwardRouteZone("GRU", "MAD"), "EUROPE");
+  assert.equal(classifyAwardRouteZone("CNF", "MIA"), "NORTH_AMERICA");
+
+  const domOpps = evaluateFixedAwardOpportunities({
+    origin: "GRU",
+    destination: "REC",
+    cabinClass: "ECONOMY",
+    tripType: "ONE_WAY",
+    paidSeatsCount: 1,
+    bestDynamicCostBrl: 1150,
+    pricingConfig: DEFAULT_DB.pricingConfig,
+  });
+  assert.equal(domOpps.length, 1);
+  assert.equal(domOpps[0].rule.id, "aa-gol-br-dom-eco");
+  assert.equal(domOpps[0].totalMilesRequired, 7500);
+  assert.equal(domOpps[0].isSweetSpot, true);
+  assert.ok(domOpps[0].potentialSavingsBrl > 400);
+
+  const eurBizOpps = evaluateFixedAwardOpportunities({
+    origin: "GRU",
+    destination: "MAD",
+    cabinClass: "BUSINESS",
+    tripType: "ONE_WAY",
+    paidSeatsCount: 1,
+    bestDynamicCostBrl: 6500,
+    pricingConfig: DEFAULT_DB.pricingConfig,
+  });
+  assert.ok(eurBizOpps.some((o) => o.rule.id === "iberia-eur-offpeak-biz" && o.isSweetSpot));
+  assert.equal(eurBizOpps[0].rule.id, "iberia-eur-offpeak-biz");
+});

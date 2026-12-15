@@ -6,6 +6,7 @@ import {
   type AdminModule,
   type AdminProfile,
 } from "@/lib/adminRbac";
+import type { FixedAwardRule } from "@/lib/fixedAwardTable";
 
 export type AirlineKey =
   | "LATAM"
@@ -34,6 +35,7 @@ export interface PricingRuleConfig {
   fixedEmissionFeePerPassenger: number;
   childDiscountPercent: number;
   infantDiscountPercent: number;
+  fixedAwardRules?: FixedAwardRule[];
   updatedAt: string;
 }
 
@@ -483,6 +485,9 @@ export async function fetchPricingConfigFromSupabase(): Promise<PricingRuleConfi
           ),
           childDiscountPercent: Number(pRow.child_discount_percent ?? 25),
           infantDiscountPercent: Number(pRow.infant_discount_percent ?? 85),
+          fixedAwardRules: Array.isArray(pRow.fixed_award_rules)
+            ? pRow.fixed_award_rules
+            : undefined,
           updatedAt: pRow.updated_at || new Date().toISOString(),
         }
       : fallback;
@@ -538,6 +543,9 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
           fixedEmissionFeePerPassenger: Number(pRow.fixed_emission_fee_per_passenger ?? 0),
           childDiscountPercent: Number(pRow.child_discount_percent ?? 25),
           infantDiscountPercent: Number(pRow.infant_discount_percent ?? 85),
+          fixedAwardRules: Array.isArray(pRow.fixed_award_rules)
+            ? pRow.fixed_award_rules
+            : undefined,
           updatedAt: pRow.updated_at || new Date().toISOString(),
         }
       : fallback.pricingConfig;
@@ -737,6 +745,9 @@ export async function savePricingToSupabase(config: PricingRuleConfig): Promise<
         fixed_emission_fee_per_passenger: config.fixedEmissionFeePerPassenger,
         child_discount_percent: config.childDiscountPercent,
         infant_discount_percent: config.infantDiscountPercent,
+        ...(config.fixedAwardRules !== undefined
+          ? { fixed_award_rules: config.fixedAwardRules }
+          : {}),
         updated_at: config.updatedAt,
       }),
     });

@@ -41,6 +41,11 @@ import {
   ADMIN_PROFILE_META,
   resolveEffectiveAdminAccess,
 } from "@/lib/adminRbac";
+import {
+  AWARD_ZONE_LABELS,
+  DEFAULT_FIXED_AWARD_RULES,
+  type FixedAwardRule,
+} from "@/lib/fixedAwardTable";
 
 export default function AdminPricingPage() {
   const [config, setConfig] = useState({
@@ -63,6 +68,9 @@ export default function AdminPricingPage() {
   });
 
   const [allSearches, setAllSearches] = useState<any[]>([]);
+  const [fixedAwardRules, setFixedAwardRules] = useState<FixedAwardRule[]>(
+    DEFAULT_FIXED_AWARD_RULES
+  );
   const [allOrders, setAllOrders] = useState<any[]>([]);
   const [showsList, setShowsList] = useState<any[]>([]);
   const [alertsList, setAlertsList] = useState<any[]>([]);
@@ -242,6 +250,9 @@ export default function AdminPricingPage() {
       .then(([data, portalData, apiAcc, monthsData]) => {
         if (data.pricingConfig) {
           setConfig(data.pricingConfig);
+        }
+        if (data.pricingConfig?.fixedAwardRules?.length) {
+          setFixedAwardRules(data.pricingConfig.fixedAwardRules);
         }
         if (Array.isArray(data.searchHistory)) {
           setAllSearches(data.searchHistory);
@@ -522,7 +533,7 @@ export default function AdminPricingPage() {
     const res = await fetch("/api/admin/pricing", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(config),
+      body: JSON.stringify({ ...config, fixedAwardRules }),
     });
     const data = await res.json();
     if (data.success) {
@@ -1612,6 +1623,117 @@ export default function AdminPricingPage() {
                     Aplicado para bebês de colo
                   </span>
                 </div>
+              </div>
+            </div>
+
+            {/* Seção 3: Tabelas Fixas de Parceiras (Acordos & Sweet Spots) */}
+            <div className="pt-5 border-t border-zinc-100 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-lg font-extrabold text-[#09090B]">
+                    3. Tabelas Fixas de Parceiras (Acordos &amp; Sweet Spots)
+                  </h2>
+                  <p className="text-xs text-zinc-500">
+                    Referências automáticas exibidas ao atendente em /admin/cotacoes quando uma emissão parceira (ex.: AAdvantage GOL 7.500 mi, Iberia Avios, TAP Star Alliance, LATAM Parceiras) pode sair mais barata que a tarifa dinâmica.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFixedAwardRules(DEFAULT_FIXED_AWARD_RULES)}
+                  className="text-[11px] font-bold text-[#172C3B] hover:underline"
+                >
+                  Restaurar padrão 2026
+                </button>
+              </div>
+
+              <div className="overflow-x-auto max-h-80 overflow-y-auto rounded-2xl border border-zinc-200">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="sticky top-0 z-10">
+                    <tr className="bg-zinc-50 border-b border-zinc-200 text-[10px] uppercase text-zinc-500 font-mono">
+                      <th className="py-2.5 px-3">Ativo</th>
+                      <th className="py-2.5 px-3">Programa / Parceiras</th>
+                      <th className="py-2.5 px-3">Zona &amp; Cabine</th>
+                      <th className="py-2.5 px-3">Milhas / Trecho</th>
+                      <th className="py-2.5 px-3 text-right">Custo Est. (c/ milheiro atual)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100">
+                    {fixedAwardRules.map((rule, idx) => {
+                      const rate =
+                        Number((config.mileCostPerThousand as any)[rule.programKey]) ||
+                        Number((config.mileCostPerThousand as any).OUTRAS) ||
+                        80;
+                      const estBrl = Math.round(
+                        (rule.milesPerLegPerPax / 1000) * rate + rule.estimatedTaxPerLegBrl
+                      );
+                      return (
+                        <tr
+                          key={rule.id}
+                          className={rule.active ? "bg-white" : "bg-zinc-50/70 opacity-60"}
+                        >
+                          <td className="py-2 px-3">
+                            <input
+                              type="checkbox"
+                              checked={rule.active}
+                              onChange={(e) =>
+                                setFixedAwardRules((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, active: e.target.checked } : item
+                                  )
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="py-2 px-3">
+                            <div className="font-bold text-[#172C3B]">{rule.programName}</div>
+                            <div className="text-[10px] text-zinc-500">
+                              {rule.operatingPartners}
+                              {rule.seasonLabel ? ` • ${rule.seasonLabel}` : ""}
+                            </div>
+                          </td>
+                          <td className="py-2 px-3">
+                            <div className="font-semibold text-zinc-800">
+                              {AWARD_ZONE_LABELS[rule.zone]}
+                            </div>
+                            <div className="text-[10px] font-mono text-zinc-500">
+                              {rule.cabinClass}
+                            </div>
+                          </td>
+                          <td className="py-2 px-3">
+                            <input
+                              type="number"
+                              step="500"
+                              min={1000}
+                              value={rule.milesPerLegPerPax}
+                              onChange={(e) =>
+                                setFixedAwardRules((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          milesPerLegPerPax: Math.max(
+                                            0,
+                                            Math.round(Number(e.target.value) || 0)
+                                          ),
+                                        }
+                                      : item
+                                  )
+                                )
+                              }
+                              className="w-24 rounded-lg border border-zinc-300 px-2 py-1 font-mono text-xs font-bold text-[#09090B]"
+                            />
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono font-bold text-emerald-700">
+                            ~R$ {estBrl.toLocaleString("pt-BR")}
+                            <span className="block text-[9px] text-zinc-400 font-normal">
+                              (R$ {rate.toFixed(2)}/mil + taxa)
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </div>
 

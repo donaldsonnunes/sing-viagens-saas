@@ -103,6 +103,11 @@ export async function PUT(request: Request) {
       infantDiscountPercent: Number(
         body.infantDiscountPercent ?? db.pricingConfig.infantDiscountPercent
       ),
+      ...(Array.isArray(body.fixedAwardRules)
+        ? { fixedAwardRules: body.fixedAwardRules }
+        : db.pricingConfig.fixedAwardRules
+        ? { fixedAwardRules: db.pricingConfig.fixedAwardRules }
+        : {}),
       updatedAt: new Date().toISOString(),
     };
 
