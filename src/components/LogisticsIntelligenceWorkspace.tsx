@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -1468,6 +1469,12 @@ export function LogisticsIntelligenceWorkspace({
 
   return (
     <div className="space-y-5">
+      <SingFlightLoadingModal
+        open={geoLoading || Boolean(importingIata)}
+        origin={originCity}
+        destination={importingIata || eventCity}
+        variant={importingIata ? "FLIGHT_SEARCH" : "LOGISTICS"}
+      />
       {/* Barra Superior Compacta: Planos Salvos + Botão Fixo de Fornecedores & Frota */}
       <div className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
 import {
   Activity,
   Tag,
@@ -405,6 +406,12 @@ export function AdminV3ModulesPanel({
 
   return (
     <div className="space-y-6">
+      <SingFlightLoadingModal
+        open={loadingHist}
+        origin={histOrigin}
+        destination={histDest}
+        variant="RADAR"
+      />
       {/* 5. Monitoramento EconoMilha API v1 + Testador de Histórico (Módulo Operação) */}
       {showEcoAndRoutes && (
       <div className="rounded-2xl bg-[#09090B] text-white border border-[#BD9472]/40 p-7 shadow-lg space-y-5">

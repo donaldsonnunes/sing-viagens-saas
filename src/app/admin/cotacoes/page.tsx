@@ -22,6 +22,7 @@ import {
   QuoteProposalImageModal,
   type QuoteProposalCardInput,
 } from "@/components/QuoteProposalImageModal";
+import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
 import {
   ArrowLeft,
   ArrowRight,
@@ -831,6 +832,12 @@ export default function AdminAssistedQuotesPage() {
 
   return (
     <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] pb-20">
+      <SingFlightLoadingModal
+        open={searchingFlights}
+        origin={origin}
+        destination={destination}
+        variant="FLIGHT_SEARCH"
+      />
       {/* Header */}
       <section className="bg-[#0E1B24] text-[#E8E2D9] border-b border-[#BD9472]/35 py-8">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4">

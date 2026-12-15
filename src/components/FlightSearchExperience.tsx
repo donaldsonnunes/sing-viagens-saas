@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { findAirportByIata, isSameCityAirports } from "@/data/airports";
 import { AirportCombobox } from "@/components/AirportCombobox";
 import { QuickSearchPriceAlertBanner } from "@/components/QuickSearchPriceAlertBanner";
+import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
 import { fetchVisitorGeoSuggestion, trackSingEvent } from "@/lib/clientTracking";
 import { FlightOfferResult } from "@/lib/flightEngine";
 import {
@@ -750,6 +751,12 @@ export function FlightSearchExperience({
 
   return (
     <div className="space-y-8">
+      <SingFlightLoadingModal
+        open={loading}
+        origin={originIata}
+        destination={destinationIata}
+        variant="FLIGHT_SEARCH"
+      />
       {/* BUSCADOR EXCLUSIVO DE PASSAGENS AÉREAS */}
       <div
         className={`rounded-3xl bg-white border border-slate-200/90 text-[#0F172A] ${

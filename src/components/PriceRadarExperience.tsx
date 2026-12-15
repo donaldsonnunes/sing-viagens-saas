@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { isSameCityAirports } from "@/data/airports";
 import { AirportCombobox } from "@/components/AirportCombobox";
+import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -256,6 +257,12 @@ export function PriceRadarExperience({
 
   return (
     <div className="space-y-8">
+      <SingFlightLoadingModal
+        open={loading}
+        origin={origin}
+        destination={destination}
+        variant="RADAR"
+      />
       {/* Aviso exclusivo para Admin sobre status da chave de Histórico */}
       {isAdmin && history && history.accessStatus && history.accessStatus !== "LIVE_OK" && (
         <div className="rounded-2xl bg-[#172C3B] text-[#E8E2D9] border border-[#BD9472]/50 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
