@@ -293,6 +293,7 @@ export async function POST(request: Request) {
       searchParams,
       telemetry: result.telemetry,
       preSearchCalendar: result.preSearchCalendar,
+      monthlyCalendarDays: result.monthlyCalendarDays,
       priceHistory: result.priceHistory,
       gatewaySummary: result.gatewaySummary,
       monthlyCalendarSummary: result.monthlyCalendarSummary,

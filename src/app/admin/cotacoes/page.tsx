@@ -18,11 +18,14 @@ import {
 } from "@/lib/assistedQuotes";
 import type { FlightOfferResult } from "@/lib/flightEngine";
 import type { FixedAwardOpportunity } from "@/lib/fixedAwardTable";
+import type { PreSearchCalendarDay } from "@/lib/apiViagensService";
+import type { MonthlyCalendarIntelligenceSummary } from "@/lib/monthlyCrawlerService";
 import {
   QuoteProposalImageModal,
   type QuoteProposalCardInput,
 } from "@/components/QuoteProposalImageModal";
 import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
+import { AttendantMonthlyCalendar } from "@/components/AttendantMonthlyCalendar";
 import {
   ArrowLeft,
   ArrowRight,
@@ -134,6 +137,9 @@ export default function AdminAssistedQuotesPage() {
   const [outboundOffers, setOutboundOffers] = useState<FlightOfferResult[]>([]);
   const [returnOffers, setReturnOffers] = useState<FlightOfferResult[]>([]);
   const [fixedAwardOpps, setFixedAwardOpps] = useState<FixedAwardOpportunity[]>([]);
+  const [monthlyCalendarDays, setMonthlyCalendarDays] = useState<PreSearchCalendarDay[]>([]);
+  const [monthlyCalendarSummary, setMonthlyCalendarSummary] =
+    useState<MonthlyCalendarIntelligenceSummary | null>(null);
   const [selectedOutboundOfferId, setSelectedOutboundOfferId] = useState<string | null>(
     null
   );
@@ -318,6 +324,8 @@ export default function AdminAssistedQuotesPage() {
     setChildrenAgesInput("");
     setOutboundOffers([]);
     setReturnOffers([]);
+    setMonthlyCalendarDays([]);
+    setMonthlyCalendarSummary(null);
     setSelectedOutboundOfferId(null);
     setSelectedReturnOfferId(null);
     setSearchFeedback("");
@@ -375,6 +383,8 @@ export default function AdminAssistedQuotesPage() {
     setPassengers(Array.isArray(q.passengersDetails) ? q.passengersDetails : []);
     setOutboundOffers([]);
     setReturnOffers([]);
+    setMonthlyCalendarDays([]);
+    setMonthlyCalendarSummary(null);
     setSelectedOutboundOfferId(null);
     setSelectedReturnOfferId(null);
     setActiveTab("NEW");
@@ -461,9 +471,16 @@ export default function AdminAssistedQuotesPage() {
     }
   };
 
-  const handleRunFlightSearch = async (allowLiveCreditSpend: boolean) => {
+  const handleRunFlightSearch = async (
+    allowLiveCreditSpend: boolean,
+    overrideDepartureDate?: string,
+    overrideReturnDate?: string
+  ) => {
     const cleanOrigin = origin.trim().toUpperCase();
     const cleanDestination = destination.trim().toUpperCase();
+    const targetDepartureDate = overrideDepartureDate || departureDate;
+    const targetReturnDate =
+      overrideReturnDate !== undefined ? overrideReturnDate : returnDate;
     if (!cleanOrigin || !cleanDestination) {
       setErrorMsg("Informe os códigos IATA de origem e destino para pesquisar.");
       return;
@@ -484,8 +501,8 @@ export default function AdminAssistedQuotesPage() {
         body: JSON.stringify({
           origin: origin.trim().toUpperCase(),
           destination: destination.trim().toUpperCase(),
-          departureDate,
-          returnDate: tripType === "ROUND_TRIP" ? returnDate : undefined,
+          departureDate: targetDepartureDate,
+          returnDate: tripType === "ROUND_TRIP" ? targetReturnDate : undefined,
           tripType,
           adults,
           childrenAges: parsedChildrenAges,
@@ -510,6 +527,10 @@ export default function AdminAssistedQuotesPage() {
       setFixedAwardOpps(
         Array.isArray(data.fixedAwardOpportunities) ? data.fixedAwardOpportunities : []
       );
+      setMonthlyCalendarDays(
+        Array.isArray(data.monthlyCalendarDays) ? data.monthlyCalendarDays : []
+      );
+      setMonthlyCalendarSummary(data.monthlyCalendarSummary || null);
 
       if (outs.length > 0) {
         const firstOut = outs[0];
@@ -534,6 +555,24 @@ export default function AdminAssistedQuotesPage() {
     } finally {
       setSearchingFlights(false);
     }
+  };
+
+  const handleSelectCalendarDate = (newDepartureIso: string) => {
+    if (!newDepartureIso) return;
+    let nextReturnIso = returnDate;
+    if (tripType === "ROUND_TRIP" && departureDate && returnDate) {
+      const oldDepMs = new Date(`${departureDate}T12:00:00`).getTime();
+      const oldRetMs = new Date(`${returnDate}T12:00:00`).getTime();
+      const newDepMs = new Date(`${newDepartureIso}T12:00:00`).getTime();
+      if (!Number.isNaN(oldDepMs) && !Number.isNaN(oldRetMs) && !Number.isNaN(newDepMs)) {
+        const stayDays = Math.max(1, Math.round((oldRetMs - oldDepMs) / 86400000));
+        const shiftedRet = new Date(newDepMs + stayDays * 86400000);
+        nextReturnIso = shiftedRet.toISOString().slice(0, 10);
+        setReturnDate(nextReturnIso);
+      }
+    }
+    setDepartureDate(newDepartureIso);
+    handleRunFlightSearch(true, newDepartureIso, nextReturnIso);
   };
 
   const handleSaveQuote = async (
@@ -1416,6 +1455,19 @@ export default function AdminAssistedQuotesPage() {
                     <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-semibold">
                       {searchFeedback}
                     </div>
+                  )}
+
+                  {/* Calendário de 30 dias do mês com valores por dia (Ida) */}
+                  {monthlyCalendarDays.length > 0 && (
+                    <AttendantMonthlyCalendar
+                      days={monthlyCalendarDays}
+                      summary={monthlyCalendarSummary}
+                      selectedDate={departureDate}
+                      origin={origin}
+                      destination={destination}
+                      loading={searchingFlights}
+                      onSelectDate={handleSelectCalendarDate}
+                    />
                   )}
 
                   {/* Inteligência de Tabelas Fixas / Sweet Spots (Acordos entre Cias) */}

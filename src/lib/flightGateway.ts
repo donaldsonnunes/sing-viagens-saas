@@ -65,6 +65,7 @@ export type FlightSearchProgressEvent =
   | {
       type: "CALENDAR";
       preSearchCalendar: PreSearchCalendarDay[];
+      monthlyCalendarDays: PreSearchCalendarDay[];
       monthlyCalendarSummary: MonthlyCalendarIntelligenceSummary;
       routeIntelligence: RouteIntelligenceRecord | null;
     };
@@ -132,6 +133,7 @@ export async function searchFlightsUnifiedGateway(params: {
   returnOffers: FlightOfferResult[];
   telemetry: ApiViagensOptimizationTelemetry;
   preSearchCalendar: PreSearchCalendarDay[];
+  monthlyCalendarDays: PreSearchCalendarDay[];
   priceHistory: EconomilhaPriceHistory;
   gatewaySummary: UnifiedGatewaySummary;
   monthlyCalendarSummary: MonthlyCalendarIntelligenceSummary;
@@ -571,6 +573,7 @@ export async function searchFlightsUnifiedGateway(params: {
     params.onProgress({
       type: "CALENDAR",
       preSearchCalendar,
+      monthlyCalendarDays: monthlyIndexed.allMonthDays,
       monthlyCalendarSummary: monthlyIndexed.summary,
       routeIntelligence,
     });
@@ -581,6 +584,7 @@ export async function searchFlightsUnifiedGateway(params: {
     returnOffers: mergedReturnOffers,
     telemetry: defaultTelemetry,
     preSearchCalendar,
+    monthlyCalendarDays: monthlyIndexed.allMonthDays,
     priceHistory,
     gatewaySummary,
     monthlyCalendarSummary: monthlyIndexed.summary,
