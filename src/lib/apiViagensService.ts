@@ -778,20 +778,29 @@ function normalizeLiveApiViagensToSplitOffers(
       ? f.complete_path
       : [];
 
+    const rawIataAirline = String(
+      airfareSeg?.airline || f?.airlines?.[0] || firstSegment?.airline_code || ""
+    )
+      .trim()
+      .toUpperCase();
     const airlineKey = mapIataAirlineToKey(
-      airfareSeg?.airline || f?.airlines?.[0] || firstSegment?.airline_code,
+      rawIataAirline,
       mapProviderToAirlineKey(provider)
     );
 
-    const rawMiles = Number(
-      f?.raw_pricing?.miles ||
-        f?.raw_pricing?.points ||
-        f?.miles ||
-        baseTemplate.pricingBreakdown.totalMilesRequired
-    );
-    const milesRequired = Math.round(
-      splitHalfPrice ? rawMiles / 2 : rawMiles
-    );
+    const rawMiles =
+      provider === "tarifado"
+        ? 0
+        : Number(
+            f?.raw_pricing?.miles ||
+              f?.raw_pricing?.points ||
+              f?.miles ||
+              baseTemplate.pricingBreakdown.totalMilesRequired
+          );
+    const milesRequired =
+      provider === "tarifado"
+        ? 0
+        : Math.round(splitHalfPrice ? rawMiles / 2 : rawMiles);
 
     const rawTaxes = Number(
       f?.raw_pricing?.tax_amount ??
@@ -874,7 +883,36 @@ function normalizeLiveApiViagensToSplitOffers(
       AMERICAN: "American Airlines",
       AIRFRANCE: "Air France / KLM",
     };
-    const companyName = airlineNames[airlineKey] || `${airlineKey}`;
+    const iataAirlineNames: Record<string, string> = {
+      LA: "LATAM Airlines",
+      JJ: "LATAM Airlines",
+      G3: "GOL Linhas Aéreas",
+      AD: "Azul Linhas Aéreas",
+      TP: "TAP Air Portugal",
+      IB: "Iberia",
+      AA: "American Airlines",
+      AF: "Air France",
+      KL: "KLM",
+      UA: "United Airlines",
+      CM: "Copa Airlines",
+      DL: "Delta Air Lines",
+      AV: "Avianca",
+      AC: "Air Canada",
+      LH: "Lufthansa",
+      BA: "British Airways",
+      AR: "Aerolíneas Argentinas",
+      EK: "Emirates",
+      QR: "Qatar Airways",
+      TK: "Turkish Airlines",
+      UX: "Air Europa",
+      AZ: "ITA Airways",
+      LX: "SWISS",
+      AM: "Aeroméxico",
+      B6: "JetBlue",
+    };
+    const companyName =
+      (rawIataAirline && iataAirlineNames[rawIataAirline]) ||
+      (rawIataAirline ? `Cia ${rawIataAirline}` : airlineNames[airlineKey] || `${airlineKey}`);
     const flightCode =
       airfareSeg?.airline && airfareSeg?.flight_number
         ? `${airfareSeg.airline}${airfareSeg.flight_number}`

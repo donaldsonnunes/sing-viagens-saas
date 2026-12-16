@@ -1768,10 +1768,23 @@ export default function AdminAssistedQuotesPage() {
                                   <div className="text-[10px] text-gray-500">
                                     {Number(
                                       o.pricingBreakdown.totalMilesRequired || 0
-                                    ).toLocaleString("pt-BR")}{" "}
-                                    milhas • Custo{" "}
-                                    {formatBRL(
-                                      o.pricingBreakdown.totalMilesCostWithTaxes
+                                    ) > 0 ? (
+                                      <>
+                                        {Number(
+                                          o.pricingBreakdown.totalMilesRequired || 0
+                                        ).toLocaleString("pt-BR")}{" "}
+                                        milhas • Custo{" "}
+                                        {formatBRL(
+                                          o.pricingBreakdown.totalMilesCostWithTaxes
+                                        )}
+                                      </>
+                                    ) : (
+                                      <>
+                                        Tarifado (Dinheiro) • Custo{" "}
+                                        {formatBRL(
+                                          o.pricingBreakdown.totalMilesCostWithTaxes
+                                        )}
+                                      </>
                                     )}
                                   </div>
                                 </div>
@@ -1884,10 +1897,23 @@ export default function AdminAssistedQuotesPage() {
                                     <div className="text-[10px] text-gray-500">
                                       {Number(
                                         r.pricingBreakdown.totalMilesRequired || 0
-                                      ).toLocaleString("pt-BR")}{" "}
-                                      milhas • Custo{" "}
-                                      {formatBRL(
-                                        r.pricingBreakdown.totalMilesCostWithTaxes
+                                      ) > 0 ? (
+                                        <>
+                                          {Number(
+                                            r.pricingBreakdown.totalMilesRequired || 0
+                                          ).toLocaleString("pt-BR")}{" "}
+                                          milhas • Custo{" "}
+                                          {formatBRL(
+                                            r.pricingBreakdown.totalMilesCostWithTaxes
+                                          )}
+                                        </>
+                                      ) : (
+                                        <>
+                                          Tarifado (Dinheiro) • Custo{" "}
+                                          {formatBRL(
+                                            r.pricingBreakdown.totalMilesCostWithTaxes
+                                          )}
+                                        </>
                                       )}
                                     </div>
                                   </div>
