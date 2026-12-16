@@ -1809,21 +1809,27 @@ export default function AdminAssistedQuotesPage() {
                                   <div
                                     className={`text-[10px] ${
                                       o.pricingBreakdown.airlineCashPriceSource ===
-                                      "ESTIMATED_FALLBACK"
-                                        ? "text-amber-700 font-semibold"
-                                        : "text-gray-500"
+                                        "REAL_TARIFADO" ||
+                                      o.pricingBreakdown.airlineCashPriceSource ===
+                                        "REAL_ECONOMILHA_MONEY"
+                                        ? "text-gray-500"
+                                        : "text-amber-700 font-semibold"
                                     }`}
                                     title={
                                       o.pricingBreakdown.airlineCashPriceSource ===
-                                      "ESTIMATED_FALLBACK"
-                                        ? "Tarifa em dinheiro não retornada pelas APIs para este trecho (usando estimativa +35%). Confira na Cia e clique em Recalcular na Etapa 3."
-                                        : "Tarifa em dinheiro real retornada pelo tarifado"
+                                        "REAL_TARIFADO" ||
+                                      o.pricingBreakdown.airlineCashPriceSource ===
+                                        "REAL_ECONOMILHA_MONEY"
+                                        ? "Tarifa em dinheiro real retornada pela Cia Aérea"
+                                        : "Tarifa em dinheiro desta Cia não retornada pelas APIs (usando estimativa +35%). Confira na Cia e clique em Recalcular Sing (50%) na Etapa 3."
                                     }
                                   >
                                     {o.pricingBreakdown.airlineCashPriceSource ===
-                                    "ESTIMATED_FALLBACK"
-                                      ? "Cia (est. +35%): "
-                                      : "Cia (real): "}
+                                      "REAL_TARIFADO" ||
+                                    o.pricingBreakdown.airlineCashPriceSource ===
+                                      "REAL_ECONOMILHA_MONEY"
+                                      ? "Cia (real): "
+                                      : "Cia (est. +35%): "}
                                     {formatBRL(
                                       o.pricingBreakdown.airlineDirectCashPriceTotal
                                     )}
@@ -1919,21 +1925,27 @@ export default function AdminAssistedQuotesPage() {
                                     <div
                                       className={`text-[10px] ${
                                         r.pricingBreakdown.airlineCashPriceSource ===
-                                        "ESTIMATED_FALLBACK"
-                                          ? "text-amber-700 font-semibold"
-                                          : "text-gray-500"
+                                          "REAL_TARIFADO" ||
+                                        r.pricingBreakdown.airlineCashPriceSource ===
+                                          "REAL_ECONOMILHA_MONEY"
+                                          ? "text-gray-500"
+                                          : "text-amber-700 font-semibold"
                                       }`}
                                       title={
                                         r.pricingBreakdown.airlineCashPriceSource ===
-                                        "ESTIMATED_FALLBACK"
-                                          ? "Tarifa em dinheiro não retornada pelas APIs para este trecho (usando estimativa +35%). Confira na Cia e clique em Recalcular na Etapa 3."
-                                          : "Tarifa em dinheiro real retornada pelo tarifado"
+                                          "REAL_TARIFADO" ||
+                                        r.pricingBreakdown.airlineCashPriceSource ===
+                                          "REAL_ECONOMILHA_MONEY"
+                                          ? "Tarifa em dinheiro real retornada pela Cia Aérea"
+                                          : "Tarifa em dinheiro desta Cia não retornada pelas APIs (usando estimativa +35%). Confira na Cia e clique em Recalcular Sing (50%) na Etapa 3."
                                       }
                                     >
                                       {r.pricingBreakdown.airlineCashPriceSource ===
-                                      "ESTIMATED_FALLBACK"
-                                        ? "Cia (est. +35%): "
-                                        : "Cia (real): "}
+                                        "REAL_TARIFADO" ||
+                                      r.pricingBreakdown.airlineCashPriceSource ===
+                                        "REAL_ECONOMILHA_MONEY"
+                                        ? "Cia (real): "
+                                        : "Cia (est. +35%): "}
                                       {formatBRL(
                                         r.pricingBreakdown.airlineDirectCashPriceTotal
                                       )}

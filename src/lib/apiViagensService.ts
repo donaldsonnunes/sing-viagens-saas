@@ -679,7 +679,7 @@ function buildSimulatedSplitOffers(
 }
 
 function mapIataAirlineToKey(iataCode?: string, fallback: AirlineKey = "LATAM"): AirlineKey {
-  switch ((iataCode || "").toUpperCase()) {
+  switch ((iataCode || "").trim().toUpperCase()) {
     case "LA":
     case "JJ":
       return "LATAM";

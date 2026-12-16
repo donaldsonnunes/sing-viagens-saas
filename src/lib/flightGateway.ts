@@ -328,11 +328,26 @@ export async function searchFlightsUnifiedGateway(params: {
         realCashByFlight.set(flKey, cashVal);
       }
 
-      const prevAir = realCashByAirline[offer.operatingAirlineCode];
-      if (!prevAir || cashVal < prevAir) {
-        realCashByAirline[offer.operatingAirlineCode] = cashVal;
-        if (offer.flightNumber && !offer.flightNumber.endsWith("—")) {
-          realFlightByAirline[offer.operatingAirlineCode] = offer.flightNumber;
+      // Garante que o prefixo do voo realmente pertence àquela Cia antes de usar como referência da Cia
+      // (evita que um voo UA6170 da United mapeado com fallback LATAM contamine o preço real da LATAM)
+      const flPrefix = String(offer.flightNumber || "").trim().toUpperCase().slice(0, 2);
+      const prefixMatchesAirline =
+        !flPrefix ||
+        (offer.operatingAirlineCode === "LATAM" && (flPrefix === "LA" || flPrefix === "JJ")) ||
+        (offer.operatingAirlineCode === "GOL" && flPrefix === "G3") ||
+        (offer.operatingAirlineCode === "AZUL" && flPrefix === "AD") ||
+        (offer.operatingAirlineCode === "TAP" && flPrefix === "TP") ||
+        (offer.operatingAirlineCode === "IBERIA" && flPrefix === "IB") ||
+        (offer.operatingAirlineCode === "AMERICAN" && flPrefix === "AA") ||
+        (offer.operatingAirlineCode === "AIRFRANCE" && flPrefix === "AF");
+
+      if (prefixMatchesAirline) {
+        const prevAir = realCashByAirline[offer.operatingAirlineCode];
+        if (!prevAir || cashVal < prevAir) {
+          realCashByAirline[offer.operatingAirlineCode] = cashVal;
+          if (offer.flightNumber && !offer.flightNumber.endsWith("—")) {
+            realFlightByAirline[offer.operatingAirlineCode] = offer.flightNumber;
+          }
         }
       }
 
@@ -353,10 +368,11 @@ export async function searchFlightsUnifiedGateway(params: {
 
     const ecoRepriced: FlightOfferResult[] = rawEcoLegOffers.map((eco) => {
       const flKey = `${eco.operatingAirlineCode}|${eco.flightNumber}`;
+      // Compara SOMENTE com o mesmo voo ou mesma cia aérea real (nunca mistura tarifa de outra cia ex.: United vs LATAM)
       const matchedRealCash =
         realCashByFlight.get(flKey) ||
         realCashByAirline[eco.operatingAirlineCode] ||
-        lowestRouteRealCash;
+        0;
 
       if (matchedRealCash > 0) {
         return repriceOfferWithRealAirlineCash(

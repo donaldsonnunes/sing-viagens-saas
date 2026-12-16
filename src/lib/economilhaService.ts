@@ -2050,11 +2050,13 @@ export async function fetchRoutePriceHistoryFromEconomilha(params: {
     availableMonths,
   };
 
-  historyCache.set(cacheKey, {
-    data: historyObj,
-    createdAtMs: Date.now(),
-    expiresAtMs: Date.now() + HISTORY_CACHE_TTL_MS,
-  });
+  if (historyObj.cheapestByDate.length > 0) {
+    historyCache.set(cacheKey, {
+      data: historyObj,
+      createdAtMs: Date.now(),
+      expiresAtMs: Date.now() + HISTORY_CACHE_TTL_MS,
+    });
+  }
 
   return historyObj;
 }
