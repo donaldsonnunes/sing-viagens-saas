@@ -699,6 +699,7 @@ export function repriceOfferWithRealAirlineCash(
     pricingBreakdown: {
       ...offer.pricingBreakdown,
       airlineDirectCashPriceTotal: realCash,
+      airlineCashPriceSource: "REAL_TARIFADO",
       grossSpreadDifference,
       profitSharePercentApplied,
       singProfitAmount,
@@ -1094,6 +1095,10 @@ export function normalizeEconomilhaResponseToOffers(
         boardingTaxesTotal,
         totalMilesCostWithTaxes,
         airlineDirectCashPriceTotal,
+        airlineCashPriceSource:
+          rawCashPrice > totalMilesCostWithTaxes
+            ? "REAL_ECONOMILHA_MONEY"
+            : "ESTIMATED_FALLBACK",
         grossSpreadDifference,
         profitSharePercentApplied,
         singProfitAmount,
@@ -1425,6 +1430,10 @@ export function normalizeEconomilhaResponseToSplitOffers(
           boardingTaxesTotal,
           totalMilesCostWithTaxes,
           airlineDirectCashPriceTotal,
+          airlineCashPriceSource:
+            rawCashPrice > totalMilesCostWithTaxes
+              ? "REAL_ECONOMILHA_MONEY"
+              : "ESTIMATED_FALLBACK",
           grossSpreadDifference,
           profitSharePercentApplied,
           singProfitAmount,

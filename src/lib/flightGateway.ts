@@ -205,12 +205,23 @@ export async function searchFlightsUnifiedGateway(params: {
     });
   };
 
+  const isEconomilhaConfigured = Boolean(process.env.ECONOMILHA_API_KEY?.trim());
+  // Em modo HYBRID com EconoMilha ativa, evita consulta DUPLICADA de milhas nas 2 APIs:
+  // -> EconoMilha faz TODAS as buscas de milhas (LATAM, Smiles, Azul, Internacionais)
+  // -> APIVIAGENS faz SOMENTE `tarifado` (1 chamada) exclusivamente para preço real em dinheiro da Cia!
+  const effectiveApiViagensStrategy: SearchOptimizationStrategy =
+    providerMode === "HYBRID" &&
+    isEconomilhaConfigured &&
+    (!params.customProviders || params.customProviders.length === 0)
+      ? "CASH_FIRST"
+      : params.strategy || "SMART_ECONOMY";
+
   const [apiViagensRes, economilhaRes, fallbackHistory] = await Promise.all([
     shouldCallApiViagens
       ? searchFlightsWithApiViagensOptimization({
           searchParams: params.searchParams,
           pricingConfig: params.pricingConfig,
-          strategy: params.strategy || "SMART_ECONOMY",
+          strategy: effectiveApiViagensStrategy,
           customProviders: params.customProviders,
           forceRefresh: params.forceRefresh,
           allowLiveCreditSpend: params.allowLiveCreditSpend,
@@ -298,6 +309,12 @@ export async function searchFlightsUnifiedGateway(params: {
     let lowestRouteRealCash = 0;
 
     for (const offer of refPool) {
+      // Só usa como referência de preço real em dinheiro da Cia se realmente veio de `tarifado` (nunca fallback +35%)
+      const isRealCashOffer =
+        offer.loyaltyProgram === "tarifado" ||
+        offer.pricingBreakdown.airlineCashPriceSource === "REAL_TARIFADO";
+      if (!isRealCashOffer) continue;
+
       const cashVal = Number(offer.pricingBreakdown.airlineDirectCashPriceTotal || 0);
       if (cashVal <= 0) continue;
 

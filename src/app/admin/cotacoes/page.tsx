@@ -1806,8 +1806,24 @@ export default function AdminAssistedQuotesPage() {
                                       /pax
                                     </div>
                                   )}
-                                  <div className="text-[10px] text-gray-500">
-                                    Cia:{" "}
+                                  <div
+                                    className={`text-[10px] ${
+                                      o.pricingBreakdown.airlineCashPriceSource ===
+                                      "ESTIMATED_FALLBACK"
+                                        ? "text-amber-700 font-semibold"
+                                        : "text-gray-500"
+                                    }`}
+                                    title={
+                                      o.pricingBreakdown.airlineCashPriceSource ===
+                                      "ESTIMATED_FALLBACK"
+                                        ? "Tarifa em dinheiro não retornada pelas APIs para este trecho (usando estimativa +35%). Confira na Cia e clique em Recalcular na Etapa 3."
+                                        : "Tarifa em dinheiro real retornada pelo tarifado"
+                                    }
+                                  >
+                                    {o.pricingBreakdown.airlineCashPriceSource ===
+                                    "ESTIMATED_FALLBACK"
+                                      ? "Cia (est. +35%): "
+                                      : "Cia (real): "}
                                     {formatBRL(
                                       o.pricingBreakdown.airlineDirectCashPriceTotal
                                     )}
@@ -1900,8 +1916,24 @@ export default function AdminAssistedQuotesPage() {
                                         /pax
                                       </div>
                                     )}
-                                    <div className="text-[10px] text-gray-500">
-                                      Cia:{" "}
+                                    <div
+                                      className={`text-[10px] ${
+                                        r.pricingBreakdown.airlineCashPriceSource ===
+                                        "ESTIMATED_FALLBACK"
+                                          ? "text-amber-700 font-semibold"
+                                          : "text-gray-500"
+                                      }`}
+                                      title={
+                                        r.pricingBreakdown.airlineCashPriceSource ===
+                                        "ESTIMATED_FALLBACK"
+                                          ? "Tarifa em dinheiro não retornada pelas APIs para este trecho (usando estimativa +35%). Confira na Cia e clique em Recalcular na Etapa 3."
+                                          : "Tarifa em dinheiro real retornada pelo tarifado"
+                                      }
+                                    >
+                                      {r.pricingBreakdown.airlineCashPriceSource ===
+                                      "ESTIMATED_FALLBACK"
+                                        ? "Cia (est. +35%): "
+                                        : "Cia (real): "}
                                       {formatBRL(
                                         r.pricingBreakdown.airlineDirectCashPriceTotal
                                       )}
@@ -2058,9 +2090,34 @@ export default function AdminAssistedQuotesPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Valor Referência na Cia Aérea (R$)
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-[11px] font-bold text-gray-700">
+                          Valor Referência na Cia Aérea (R$)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const refVal = Number(airlineDirectReferencePrice || 0);
+                            const costVal = Number(milesCostTotal || 0);
+                            if (refVal > costVal && costVal > 0) {
+                              const spread = refVal - costVal;
+                              const recalculated = Math.round((costVal + spread * 0.5) * 100) / 100;
+                              setSingTotalPrice(String(recalculated));
+                              setFeedbackMsg(
+                                `Valor Sing recalculado (50% sobre economia real de ${formatBRL(spread)}): ${formatBRL(recalculated)}.`
+                              );
+                            } else {
+                              setErrorMsg(
+                                "Informe um Valor Referência na Cia maior que o Custo Milhas para recalcular."
+                              );
+                            }
+                          }}
+                          className="text-[10px] font-extrabold text-[#172C3B] hover:text-[#BD9472] underline"
+                          title="Recalcula o Valor Final Sing usando 50% da diferença entre o preço real da Cia e o custo das milhas"
+                        >
+                          Recalcular Sing (50%)
+                        </button>
+                      </div>
                       <input
                         type="number"
                         step="0.01"

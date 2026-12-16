@@ -80,6 +80,10 @@ export interface FlightOfferResult {
     boardingTaxesTotal: number;
     totalMilesCostWithTaxes: number;
     airlineDirectCashPriceTotal: number;
+    airlineCashPriceSource?:
+      | "REAL_TARIFADO"
+      | "REAL_ECONOMILHA_MONEY"
+      | "ESTIMATED_FALLBACK";
     grossSpreadDifference: number;
     profitSharePercentApplied: number;
     singProfitAmount: number;

@@ -746,8 +746,9 @@ function normalizeLiveApiViagensToSplitOffers(
       lowestCashOffer?.raw_pricing?.total ||
       0
   );
+  const hasRealTarifadoCash = rawLowestCash > 0;
   const referencePerLegCash =
-    rawLowestCash > 0
+    hasRealTarifadoCash
       ? Math.round(isTarifadoCombinedRt ? rawLowestCash / 2 : rawLowestCash)
       : baseOut.pricingBreakdown.airlineDirectCashPriceTotal;
 
@@ -929,6 +930,10 @@ function normalizeLiveApiViagensToSplitOffers(
         boardingTaxesTotal,
         totalMilesCostWithTaxes,
         airlineDirectCashPriceTotal,
+        airlineCashPriceSource:
+          provider === "tarifado" || hasRealTarifadoCash
+            ? "REAL_TARIFADO"
+            : "ESTIMATED_FALLBACK",
         grossSpreadDifference,
         profitSharePercentApplied: pricingConfig.profitShareOnSavingsPercent,
         singProfitAmount,
