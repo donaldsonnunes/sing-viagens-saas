@@ -37,8 +37,8 @@ export interface BuiltClientEmail {
   html: string;
 }
 
-const WHATSAPP_DISPLAY = "(31) 98895-5409";
-const WHATSAPP_URL = "https://wa.me/5531988955409";
+const WHATSAPP_DISPLAY = "(48) 99180-7905";
+const WHATSAPP_URL = "https://wa.me/5548991807905";
 
 function fmtBRL(value?: number | null): string {
   return Number(value || 0).toLocaleString("pt-BR", {

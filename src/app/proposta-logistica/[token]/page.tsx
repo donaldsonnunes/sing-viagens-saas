@@ -260,13 +260,13 @@ export default function PublicLogisticsProposalPage() {
               </div>
             </div>
             <a
-              href="https://wa.me/5531988955409"
+              href="https://wa.me/5548991807905"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
             >
               <MessageCircle className="w-4 h-4" />
-              <span>Falar no WhatsApp (31) 98895-5409</span>
+              <span>Falar no WhatsApp (48) 99180-7905</span>
             </a>
           </div>
         )}
@@ -508,13 +508,13 @@ export default function PublicLogisticsProposalPage() {
               </div>
               <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-1">
                 <a
-                  href="https://wa.me/5531988955409"
+                  href="https://wa.me/5548991807905"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:underline"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  <span>Tirar dúvida no WhatsApp (31) 98895-5409</span>
+                  <span>Tirar dúvida no WhatsApp (48) 99180-7905</span>
                 </a>
                 <button
                   type="submit"

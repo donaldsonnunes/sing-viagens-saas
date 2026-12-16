@@ -1983,7 +1983,7 @@ test("E-mails Transacionais ao Cliente: monta Solicitação Recebida, Pagamento 
   const ticketMail = buildClientTicketIssuedEmail(base);
   assert.match(ticketMail.subject, /Localizador SING7X/);
   assert.match(ticketMail.html, /SING7X/);
-  assert.match(ticketMail.html, /98895-5409/);
+  assert.match(ticketMail.html, /99180-7905/);
 });
 
 import {

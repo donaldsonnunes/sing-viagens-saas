@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 const WHATSAPP_URL =
-  "https://wa.me/5531988955409?text=Ol%C3%A1%20Sing%20Turismo!%20Gostaria%20de%20falar%20com%20um%20especialista.";
+  "https://wa.me/5548991807905?text=Ol%C3%A1%20Sing%20Turismo!%20Gostaria%20de%20falar%20com%20um%20especialista.";
 
 export function Footer() {
   return (
@@ -79,7 +79,7 @@ export function Footer() {
               className="flex items-center gap-2 hover:text-emerald-400 transition"
             >
               <Phone className="w-3.5 h-3.5 text-[#10B981]" />
-              <span className="tabular-nums">(31) 98895-5409 (WhatsApp)</span>
+              <span className="tabular-nums">(48) 99180-7905 (WhatsApp)</span>
             </a>
             <a
               href="mailto:contato@singviagens.com.br"

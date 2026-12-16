@@ -38,7 +38,7 @@ export default function ContatoPage() {
             </p>
 
             <a
-              href="https://wa.me/5531988955409?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20Sing%20Viagens%20e%20gostaria%20de%20um%20or%C3%A7amento."
+              href="https://wa.me/5548991807905?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20Sing%20Viagens%20e%20gostaria%20de%20um%20or%C3%A7amento."
               target="_blank"
               rel="noreferrer"
               className="w-full flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl bg-[#BD9472] text-[#0E1B24] font-bold text-sm hover:bg-[#D4AF8E] transition shadow"
@@ -48,6 +48,10 @@ export default function ContatoPage() {
             </a>
 
             <div className="space-y-3 pt-4 border-t border-white/10 text-xs sm:text-sm">
+              <div className="flex items-center gap-3">
+                <Phone className="w-4 h-4 text-[#BD9472]" />
+                <span className="tabular-nums">(48) 99180-7905 (WhatsApp Oficial)</span>
+              </div>
               <div className="flex items-center gap-3">
                 <Mail className="w-4 h-4 text-[#BD9472]" />
                 <span>contato@singviagens.com.br</span>

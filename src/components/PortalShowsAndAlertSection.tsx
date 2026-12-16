@@ -776,7 +776,7 @@ export function PortalShowsAndAlertSection() {
                           onChange={(e) =>
                             setCustomerWhatsapp(formatWhatsAppInput(e.target.value))
                           }
-                          placeholder="(31) 98895-5409"
+                          placeholder="(48) 99180-7905"
                           className="w-full bg-transparent text-xs sm:text-sm font-semibold text-[#0F172A] placeholder:text-slate-400 focus:outline-none tabular-nums"
                         />
                       </div>
