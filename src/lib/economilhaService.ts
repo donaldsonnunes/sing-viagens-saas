@@ -352,15 +352,65 @@ function extractTimeHHMM(isoLocal?: string): string {
   return "08:00";
 }
 
+function extractAirportCodeAndMeta(raw: unknown): {
+  code: string;
+  city: string;
+  name: string;
+} {
+  if (!raw) return { code: "", city: "", name: "" };
+  if (typeof raw === "string") {
+    return { code: raw.trim().toUpperCase(), city: "", name: "" };
+  }
+  if (typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    const rawCode =
+      obj.iata ?? obj.code ?? obj.iataCode ?? obj.airportCode ?? obj.airport ?? "";
+    const code =
+      typeof rawCode === "string"
+        ? rawCode.trim().toUpperCase()
+        : "";
+    const rawCity = obj.city ?? obj.cityName ?? obj.municipality ?? "";
+    const city = typeof rawCity === "string" ? rawCity.trim() : "";
+    const rawName = obj.name ?? obj.airportName ?? obj.description ?? "";
+    const name = typeof rawName === "string" ? rawName.trim() : "";
+    return { code, city, name };
+  }
+  return { code: "", city: "", name: "" };
+}
+
+function formatStopsDescription(
+  stops: number,
+  connections: FlightStopConnection[]
+): string {
+  if (stops <= 0) return "Voo Direto";
+  if (connections.length === 0) {
+    return stops === 1 ? "1 conexão" : `${stops} conexões`;
+  }
+  if (stops === 1 || connections.length === 1) {
+    const c = connections[0];
+    const label = stops === 1 ? "1 conexão" : `${stops} conexões`;
+    return `${label} em ${c.city} (${c.airportCode}) • ${c.layoverDuration}`;
+  }
+  const codes = connections.map((c) => c.airportCode).filter(Boolean).join(", ");
+  return `${stops} conexões (${codes}) • ${connections[0].layoverDuration}`;
+}
+
 function buildConnectionsFromLegs(legs: any[]): FlightStopConnection[] {
   if (!Array.isArray(legs) || legs.length <= 1) return [];
   const connections: FlightStopConnection[] = [];
   for (let i = 0; i < legs.length - 1; i++) {
     const legA = legs[i];
     const legB = legs[i + 1];
-    const code = String(legA?.arrivalAirport || legB?.departureAirport || "").toUpperCase();
+    const metaA = extractAirportCodeAndMeta(
+      legA?.arrivalAirport ?? legA?.destination ?? legA?.arrival?.airport
+    );
+    const metaB = extractAirportCodeAndMeta(
+      legB?.departureAirport ?? legB?.origin ?? legB?.departure?.airport
+    );
+    const code = metaA.code || metaB.code;
     if (!code) continue;
-    const airportInfo = AIRPORTS.find((a) => a.iata === code);
+    const airportInfo =
+      findAirportByIata(code) || AIRPORTS.find((a) => a.iata === code);
     const arrMs = legA?.arrivalDate ? new Date(legA.arrivalDate).getTime() : NaN;
     const depMs = legB?.departureDate ? new Date(legB.departureDate).getTime() : NaN;
     const layoverMins =
@@ -369,8 +419,8 @@ function buildConnectionsFromLegs(legs: any[]): FlightStopConnection[] {
         : 75;
     connections.push({
       airportCode: code,
-      city: airportInfo?.city || code,
-      airportName: airportInfo?.name || `Aeroporto ${code}`,
+      city: airportInfo?.city || metaA.city || metaB.city || code,
+      airportName: airportInfo?.name || metaA.name || metaB.name || `Aeroporto ${code}`,
       layoverDuration: formatDurationMinutes(layoverMins),
       arrivalAtConnection: extractTimeHHMM(legA?.arrivalDate),
       departureFromConnection: extractTimeHHMM(legB?.departureDate),
@@ -991,12 +1041,7 @@ export function normalizeEconomilhaResponseToOffers(
         `eco_${programRaw}_${originAirport.iata}_${destinationAirport.iata}_${idx + 1}`
     );
 
-    const stopsDescription =
-      stops === 0
-        ? "Voo Direto"
-        : connections.length > 0
-        ? `${stops} conexão em ${connections[0].city} (${connections[0].airportCode}) • ${connections[0].layoverDuration}`
-        : `${stops} conexão(ões)`;
+    const stopsDescription = formatStopsDescription(stops, connections);
 
     return {
       id: `eco-offer-${airlineInfo.code}-${idx + 1}-${programRaw.toLowerCase()}`,
@@ -1328,12 +1373,7 @@ export function normalizeEconomilhaResponseToSplitOffers(
           `eco_${dirTag}_${programRaw}_${legOrigin.iata}_${legDestination.iata}_${idx + 1}`
       );
 
-      const stopsDescription =
-        stops === 0
-          ? "Voo Direto"
-          : connections.length > 0
-          ? `${stops} conexão em ${connections[0].city} (${connections[0].airportCode}) • ${connections[0].layoverDuration}`
-          : `${stops} conexão(ões)`;
+      const stopsDescription = formatStopsDescription(stops, connections);
 
       return {
         id: `eco-${dirTag}-${airlineInfo.code}-${idx + 1}-${programRaw.toLowerCase()}`,

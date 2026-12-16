@@ -602,9 +602,17 @@ function buildConnectionsFromSegments(segments: any[]) {
   for (let i = 0; i < segments.length - 1; i++) {
     const segA = segments[i];
     const segB = segments[i + 1];
-    const code = String(
-      segA?.destination || segA?.arrival?.airport || segB?.origin || segB?.departure?.airport || ""
-    ).toUpperCase();
+    const rawStop =
+      segA?.destination || segA?.arrival?.airport || segB?.origin || segB?.departure?.airport || "";
+    const code = (
+      typeof rawStop === "string"
+        ? rawStop
+        : rawStop && typeof rawStop === "object"
+        ? String(rawStop.iata || rawStop.code || rawStop.iataCode || "")
+        : ""
+    )
+      .trim()
+      .toUpperCase();
     if (!code) continue;
     const airportInfo = findAirportInfo(code);
     const arrIso = segA?.arrive_at || segA?.arrival?.date;
@@ -906,9 +914,11 @@ function normalizeLiveApiViagensToSplitOffers(
       stopsDescription:
         stopsCount === 0
           ? "Voo Direto"
-          : connections.length > 0
-          ? `${stopsCount} conexão em ${connections[0].city} (${connections[0].airportCode}) • ${connections[0].layoverDuration}`
-          : `${stopsCount} conexão (${formatDurationObj(f?.stops_duration)})`,
+          : connections.length === 1
+          ? `${stopsCount === 1 ? "1 conexão" : `${stopsCount} conexões`} em ${connections[0].city} (${connections[0].airportCode}) • ${connections[0].layoverDuration}`
+          : connections.length > 1
+          ? `${stopsCount} conexões (${connections.map((c) => c.airportCode).join(", ")}) • ${connections[0].layoverDuration}`
+          : `${stopsCount === 1 ? "1 conexão" : `${stopsCount} conexões`} (${formatDurationObj(f?.stops_duration)})`,
       connections,
       baggageIncluded,
       eventRecommendationBadge: "Tarifa Otimizada Sing",
