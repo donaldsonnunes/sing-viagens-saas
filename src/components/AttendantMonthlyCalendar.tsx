@@ -25,6 +25,7 @@ interface AttendantMonthlyCalendarProps {
   selectedDate: string;
   origin: string;
   destination: string;
+  paidSeatsCount?: number;
   realPricesByDate: Record<string, RealCalendarDayPrice>;
   loading?: boolean;
   scanningRange?: boolean;
@@ -77,6 +78,7 @@ export function AttendantMonthlyCalendar({
   selectedDate,
   origin,
   destination,
+  paidSeatsCount = 1,
   realPricesByDate,
   loading = false,
   scanningRange = false,
@@ -175,6 +177,11 @@ export function AttendantMonthlyCalendar({
               </h3>
               <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-mono font-bold text-[#E8E2D9]">
                 {origin.toUpperCase()} → {destination.toUpperCase()}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-200">
+                {paidSeatsCount > 1
+                  ? `Total p/ ${paidSeatsCount} pax`
+                  : "1 passageiro"}
               </span>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300">
                 100% Preços Reais (Sem Estimativa)
@@ -409,6 +416,15 @@ export function AttendantMonthlyCalendar({
                       >
                         {formatBRLCompact(entry.priceBrl)}
                       </div>
+                      {paidSeatsCount > 1 && (
+                        <div
+                          className={`text-[9px] font-mono font-bold leading-tight ${
+                            isSelected ? "text-[#BD9472]" : "text-slate-600"
+                          }`}
+                        >
+                          {formatBRLCompact(entry.priceBrl / paidSeatsCount)}/pax
+                        </div>
+                      )}
                       <div
                         className={`text-[9px] font-semibold truncate mt-0.5 ${
                           isSelected ? "text-[#E8E2D9]/80" : "text-gray-500"

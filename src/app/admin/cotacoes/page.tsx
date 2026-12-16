@@ -533,12 +533,16 @@ export default function AdminAssistedQuotesPage() {
       );
 
       // Atualiza calendário 100% REAL (sem projeções fictícias)
-      const nextRouteKey = `${cleanOrigin}|${cleanDestination}|${cabinClass}|${adults}`;
+      const currentPaidSeats = Math.max(
+        1,
+        adults + parsedChildrenAges.filter((a) => a >= 2).length
+      );
+      const nextRouteKey = `${cleanOrigin}|${cleanDestination}|${cabinClass}|${currentPaidSeats}`;
       setRealCalendarPrices((prev) => {
         const base: Record<string, RealCalendarDayPrice> =
           realCalendarRouteKey === nextRouteKey ? { ...prev } : {};
 
-        // 1) Datas reais observadas no histórico (Supabase real ou EconoMilha History Live)
+        // 1) Datas reais observadas no histórico (Supabase real ou EconoMilha History Live — gravadas p/ 1 pax, escaladas p/ grupo)
         const histSource = String(data.priceHistory?.source || "");
         const isRealHistory =
           histSource === "ECONOMILHA_API_LIVE" ||
@@ -552,8 +556,8 @@ export default function AdminAssistedQuotesPage() {
             if (base[dIso]?.source === "LIVE") continue;
             base[dIso] = {
               date: dIso,
-              priceBrl: Math.round(price),
-              miles: Number(entry?.lowestMiles || 0),
+              priceBrl: Math.round(price * currentPaidSeats),
+              miles: Number(entry?.lowestMiles || 0) * currentPaidSeats,
               providerLabel: String(entry?.airlineName || entry?.airlineCode || "Real"),
               source:
                 histSource === "ECONOMILHA_API_LIVE"
@@ -1624,6 +1628,10 @@ export default function AdminAssistedQuotesPage() {
                       selectedDate={departureDate}
                       origin={origin}
                       destination={destination}
+                      paidSeatsCount={Math.max(
+                        1,
+                        adults + parsedChildrenAges.filter((a) => a >= 2).length
+                      )}
                       realPricesByDate={realCalendarPrices}
                       loading={searchingFlights}
                       scanningRange={scanningNearbyDays}
@@ -1773,6 +1781,31 @@ export default function AdminAssistedQuotesPage() {
                                       o.pricingBreakdown.singFinalSalePriceTotal
                                     )}
                                   </div>
+                                  {Math.max(
+                                    1,
+                                    adults +
+                                      parsedChildrenAges.filter((a) => a >= 2).length
+                                  ) > 1 && (
+                                    <div className="text-[10px] font-mono font-bold text-[#172C3B]">
+                                      Total{" "}
+                                      {adults +
+                                        parsedChildrenAges.filter((a) => a >= 2)
+                                          .length}{" "}
+                                      pax •{" "}
+                                      {formatBRL(
+                                        o.pricingBreakdown.singPricePerPersonAvg ||
+                                          o.pricingBreakdown.singFinalSalePriceTotal /
+                                            Math.max(
+                                              1,
+                                              adults +
+                                                parsedChildrenAges.filter(
+                                                  (a) => a >= 2
+                                                ).length
+                                            )
+                                      )}
+                                      /pax
+                                    </div>
+                                  )}
                                   <div className="text-[10px] text-gray-500">
                                     Cia:{" "}
                                     {formatBRL(
@@ -1842,6 +1875,31 @@ export default function AdminAssistedQuotesPage() {
                                         r.pricingBreakdown.singFinalSalePriceTotal
                                       )}
                                     </div>
+                                    {Math.max(
+                                      1,
+                                      adults +
+                                        parsedChildrenAges.filter((a) => a >= 2).length
+                                    ) > 1 && (
+                                      <div className="text-[10px] font-mono font-bold text-[#172C3B]">
+                                        Total{" "}
+                                        {adults +
+                                          parsedChildrenAges.filter((a) => a >= 2)
+                                            .length}{" "}
+                                        pax •{" "}
+                                        {formatBRL(
+                                          r.pricingBreakdown.singPricePerPersonAvg ||
+                                            r.pricingBreakdown.singFinalSalePriceTotal /
+                                              Math.max(
+                                                1,
+                                                adults +
+                                                  parsedChildrenAges.filter(
+                                                    (a) => a >= 2
+                                                  ).length
+                                              )
+                                        )}
+                                        /pax
+                                      </div>
+                                    )}
                                     <div className="text-[10px] text-gray-500">
                                       Cia:{" "}
                                       {formatBRL(
