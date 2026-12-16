@@ -18,14 +18,15 @@ import {
 } from "@/lib/assistedQuotes";
 import type { FlightOfferResult } from "@/lib/flightEngine";
 import type { FixedAwardOpportunity } from "@/lib/fixedAwardTable";
-import type { PreSearchCalendarDay } from "@/lib/apiViagensService";
-import type { MonthlyCalendarIntelligenceSummary } from "@/lib/monthlyCrawlerService";
 import {
   QuoteProposalImageModal,
   type QuoteProposalCardInput,
 } from "@/components/QuoteProposalImageModal";
 import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
-import { AttendantMonthlyCalendar } from "@/components/AttendantMonthlyCalendar";
+import {
+  AttendantMonthlyCalendar,
+  type RealCalendarDayPrice,
+} from "@/components/AttendantMonthlyCalendar";
 import {
   ArrowLeft,
   ArrowRight,
@@ -137,9 +138,12 @@ export default function AdminAssistedQuotesPage() {
   const [outboundOffers, setOutboundOffers] = useState<FlightOfferResult[]>([]);
   const [returnOffers, setReturnOffers] = useState<FlightOfferResult[]>([]);
   const [fixedAwardOpps, setFixedAwardOpps] = useState<FixedAwardOpportunity[]>([]);
-  const [monthlyCalendarDays, setMonthlyCalendarDays] = useState<PreSearchCalendarDay[]>([]);
-  const [monthlyCalendarSummary, setMonthlyCalendarSummary] =
-    useState<MonthlyCalendarIntelligenceSummary | null>(null);
+  const [realCalendarPrices, setRealCalendarPrices] = useState<
+    Record<string, RealCalendarDayPrice>
+  >({});
+  const [realCalendarRouteKey, setRealCalendarRouteKey] = useState("");
+  const [scanningNearbyDays, setScanningNearbyDays] = useState(false);
+  const [scanProgressText, setScanProgressText] = useState("");
   const [selectedOutboundOfferId, setSelectedOutboundOfferId] = useState<string | null>(
     null
   );
@@ -324,8 +328,8 @@ export default function AdminAssistedQuotesPage() {
     setChildrenAgesInput("");
     setOutboundOffers([]);
     setReturnOffers([]);
-    setMonthlyCalendarDays([]);
-    setMonthlyCalendarSummary(null);
+    setRealCalendarPrices({});
+    setRealCalendarRouteKey("");
     setSelectedOutboundOfferId(null);
     setSelectedReturnOfferId(null);
     setSearchFeedback("");
@@ -383,8 +387,8 @@ export default function AdminAssistedQuotesPage() {
     setPassengers(Array.isArray(q.passengersDetails) ? q.passengersDetails : []);
     setOutboundOffers([]);
     setReturnOffers([]);
-    setMonthlyCalendarDays([]);
-    setMonthlyCalendarSummary(null);
+    setRealCalendarPrices({});
+    setRealCalendarRouteKey("");
     setSelectedOutboundOfferId(null);
     setSelectedReturnOfferId(null);
     setActiveTab("NEW");
@@ -527,10 +531,64 @@ export default function AdminAssistedQuotesPage() {
       setFixedAwardOpps(
         Array.isArray(data.fixedAwardOpportunities) ? data.fixedAwardOpportunities : []
       );
-      setMonthlyCalendarDays(
-        Array.isArray(data.monthlyCalendarDays) ? data.monthlyCalendarDays : []
-      );
-      setMonthlyCalendarSummary(data.monthlyCalendarSummary || null);
+
+      // Atualiza calendário 100% REAL (sem projeções fictícias)
+      const nextRouteKey = `${cleanOrigin}|${cleanDestination}|${cabinClass}|${adults}`;
+      setRealCalendarPrices((prev) => {
+        const base: Record<string, RealCalendarDayPrice> =
+          realCalendarRouteKey === nextRouteKey ? { ...prev } : {};
+
+        // 1) Datas reais observadas no histórico (Supabase real ou EconoMilha History Live)
+        const histSource = String(data.priceHistory?.source || "");
+        const isRealHistory =
+          histSource === "ECONOMILHA_API_LIVE" ||
+          histSource === "SUPABASE_REAL_INVENTORY";
+        if (isRealHistory && Array.isArray(data.priceHistory?.cheapestByDate)) {
+          for (const entry of data.priceHistory.cheapestByDate) {
+            const dIso = String(entry?.departureDate || "").slice(0, 10);
+            const price = Number(entry?.estimatedBrl || 0);
+            if (!dIso || price <= 0) continue;
+            // Não sobrescreve um preço já cotado ao vivo nesta sessão
+            if (base[dIso]?.source === "LIVE") continue;
+            base[dIso] = {
+              date: dIso,
+              priceBrl: Math.round(price),
+              miles: Number(entry?.lowestMiles || 0),
+              providerLabel: String(entry?.airlineName || entry?.airlineCode || "Real"),
+              source:
+                histSource === "ECONOMILHA_API_LIVE"
+                  ? "ECONOMILHA_HISTORY"
+                  : "HISTORY_DB",
+            };
+          }
+        }
+
+        // 2) Preço EXATO retornado agora ao vivo para a data pesquisada (sempre prevalece!)
+        if (outs.length > 0 && targetDepartureDate) {
+          const cheapestOut = [...outs].sort(
+            (a, b) =>
+              (a.pricingBreakdown?.singFinalSalePriceTotal || 0) -
+              (b.pricingBreakdown?.singFinalSalePriceTotal || 0)
+          )[0];
+          const exactBrl = Number(
+            cheapestOut?.pricingBreakdown?.singFinalSalePriceTotal || 0
+          );
+          if (exactBrl > 0) {
+            base[targetDepartureDate] = {
+              date: targetDepartureDate,
+              priceBrl: Math.round(exactBrl),
+              miles: Number(cheapestOut?.pricingBreakdown?.totalMilesRequired || 0),
+              providerLabel:
+                cheapestOut?.operatingAirlineName ||
+                cheapestOut?.operatingAirlineCode ||
+                "Ao Vivo",
+              source: "LIVE",
+            };
+          }
+        }
+        return base;
+      });
+      setRealCalendarRouteKey(nextRouteKey);
 
       if (outs.length > 0) {
         const firstOut = outs[0];
@@ -573,6 +631,108 @@ export default function AdminAssistedQuotesPage() {
     }
     setDepartureDate(newDepartureIso);
     handleRunFlightSearch(true, newDepartureIso, nextReturnIso);
+  };
+
+  const handleScanNearbyDays = async () => {
+    const cleanOrigin = origin.trim().toUpperCase();
+    const cleanDestination = destination.trim().toUpperCase();
+    if (!cleanOrigin || !cleanDestination || !departureDate) return;
+    const baseMs = new Date(`${departureDate}T12:00:00`).getTime();
+    if (Number.isNaN(baseMs)) return;
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const candidateDates: string[] = [];
+    for (let offset = -3; offset <= 3; offset++) {
+      if (offset === 0) continue;
+      const dIso = new Date(baseMs + offset * 86400000).toISOString().slice(0, 10);
+      if (dIso < todayIso) continue;
+      if (realCalendarPrices[dIso]?.source === "LIVE") continue;
+      candidateDates.push(dIso);
+    }
+
+    if (candidateDates.length === 0) {
+      setSearchFeedback("Todos os dias de ±3 dias ao redor já foram cotados ao vivo!");
+      return;
+    }
+
+    setScanningNearbyDays(true);
+    setErrorMsg("");
+    let doneCount = 0;
+    setScanProgressText(`Cotando 0/${candidateDates.length} dias reais...`);
+
+    const batchSize = 3;
+    try {
+      for (let i = 0; i < candidateDates.length; i += batchSize) {
+        const batch = candidateDates.slice(i, i + batchSize);
+        await Promise.all(
+          batch.map(async (dIso) => {
+            try {
+              const res = await fetch("/api/flights/search", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  origin: cleanOrigin,
+                  destination: cleanDestination,
+                  departureDate: dIso,
+                  tripType: "ONE_WAY",
+                  adults,
+                  childrenAges: parsedChildrenAges,
+                  cabinClass,
+                  providerMode: "HYBRID",
+                  strategy: "SMART_ECONOMY",
+                  allowLiveCreditSpend: true,
+                  saveToHistory: true,
+                }),
+              });
+              if (res.ok) {
+                const payload = await res.json();
+                const dayOffers: FlightOfferResult[] = Array.isArray(payload.offers)
+                  ? payload.offers
+                  : [];
+                if (dayOffers.length > 0) {
+                  const best = [...dayOffers].sort(
+                    (a, b) =>
+                      (a.pricingBreakdown?.singFinalSalePriceTotal || 0) -
+                      (b.pricingBreakdown?.singFinalSalePriceTotal || 0)
+                  )[0];
+                  const exactBrl = Number(
+                    best?.pricingBreakdown?.singFinalSalePriceTotal || 0
+                  );
+                  if (exactBrl > 0) {
+                    setRealCalendarPrices((prev) => ({
+                      ...prev,
+                      [dIso]: {
+                        date: dIso,
+                        priceBrl: Math.round(exactBrl),
+                        miles: Number(best?.pricingBreakdown?.totalMilesRequired || 0),
+                        providerLabel:
+                          best?.operatingAirlineName ||
+                          best?.operatingAirlineCode ||
+                          "Ao Vivo",
+                        source: "LIVE",
+                      },
+                    }));
+                  }
+                }
+              }
+            } catch {
+              // segue nos demais dias
+            } finally {
+              doneCount += 1;
+              setScanProgressText(
+                `Cotando ${doneCount}/${candidateDates.length} dias reais...`
+              );
+            }
+          })
+        );
+      }
+      setSearchFeedback(
+        `Varredura concluída: ${candidateDates.length} dia(s) ao redor de ${departureDate} cotados ao vivo com preços 100% reais.`
+      );
+    } finally {
+      setScanningNearbyDays(false);
+      setScanProgressText("");
+    }
   };
 
   const handleSaveQuote = async (
@@ -1457,16 +1617,19 @@ export default function AdminAssistedQuotesPage() {
                     </div>
                   )}
 
-                  {/* Calendário de 30 dias do mês com valores por dia (Ida) */}
-                  {monthlyCalendarDays.length > 0 && (
+                  {/* Calendário Real do Mês (100% preços reais, sem estimativa fictícia) */}
+                  {(Object.keys(realCalendarPrices).length > 0 ||
+                    outboundOffers.length > 0) && (
                     <AttendantMonthlyCalendar
-                      days={monthlyCalendarDays}
-                      summary={monthlyCalendarSummary}
                       selectedDate={departureDate}
                       origin={origin}
                       destination={destination}
+                      realPricesByDate={realCalendarPrices}
                       loading={searchingFlights}
+                      scanningRange={scanningNearbyDays}
+                      scanProgressText={scanProgressText}
                       onSelectDate={handleSelectCalendarDate}
+                      onScanNearbyDays={handleScanNearbyDays}
                     />
                   )}
 

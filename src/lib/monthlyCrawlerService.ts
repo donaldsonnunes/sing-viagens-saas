@@ -339,16 +339,13 @@ export async function ensureMonthlyCalendarIndexedForRoute(params: {
     }
   }
 
-  // Atualiza o dia selecionado com o menor preço real encontrado agora (se disponível)
+  // Atualiza o dia selecionado com o menor preço real encontrado agora (sempre sobrescrevendo projeção)
   if (params.baseReferencePriceBRL && params.baseReferencePriceBRL > 0) {
     allMonthDays = allMonthDays.map((d) =>
       d.date === params.departureDate
         ? {
             ...d,
-            estimatedLowestSingBRL: Math.min(
-              d.estimatedLowestSingBRL,
-              Math.round(params.baseReferencePriceBRL!)
-            ),
+            estimatedLowestSingBRL: Math.round(params.baseReferencePriceBRL!),
             source: params.allowLiveAnchorCall ? "CACHE_REAL" : d.source,
           }
         : d
