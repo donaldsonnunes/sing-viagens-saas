@@ -422,6 +422,11 @@ export async function POST(request: Request) {
         );
       if (body.savingsAmount !== undefined)
         patch.savingsAmount = Math.max(0, Number(body.savingsAmount || 0));
+      if (
+        body.selectedOptionsSnapshot &&
+        typeof body.selectedOptionsSnapshot === "object"
+      )
+        patch.selectedOptionsSnapshot = body.selectedOptionsSnapshot;
       if (body.internalNotes !== undefined)
         patch.internalNotes = String(body.internalNotes).trim();
 

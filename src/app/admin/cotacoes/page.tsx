@@ -90,6 +90,20 @@ function getDefaultDatePlusDays(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+const LAST_SEARCH_STORAGE_KEY = "sing_attendant_last_search_v1";
+
+function formatSavedAtLabel(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export default function AdminAssistedQuotesPage() {
   const [quotes, setQuotes] = useState<AssistedQuoteItem[]>([]);
   const [stats, setStats] = useState<AssistedQuoteStatsSummary | null>(null);
@@ -144,6 +158,8 @@ export default function AdminAssistedQuotesPage() {
   const [realCalendarRouteKey, setRealCalendarRouteKey] = useState("");
   const [scanningNearbyDays, setScanningNearbyDays] = useState(false);
   const [scanProgressText, setScanProgressText] = useState("");
+  const [lastSearchSavedAt, setLastSearchSavedAt] = useState<string | null>(null);
+  const [isRestoredSnapshot, setIsRestoredSnapshot] = useState(false);
   const [selectedOutboundOfferId, setSelectedOutboundOfferId] = useState<string | null>(
     null
   );
@@ -263,6 +279,85 @@ export default function AdminAssistedQuotesPage() {
             pOrigin && pDest ? ` — rota ${pOrigin} → ${pDest}` : ""
           }. Basta clicar em Buscar Voos para gerar a proposta!`
         );
+      } else {
+        // Restaura automaticamente a última pesquisa realizada (0 consumo de API ao fechar/reabrir a tela!)
+        try {
+          const rawSaved = window.localStorage.getItem(LAST_SEARCH_STORAGE_KEY);
+          if (rawSaved) {
+            const snap = JSON.parse(rawSaved);
+            if (
+              snap &&
+              typeof snap === "object" &&
+              ((Array.isArray(snap.outboundOffers) && snap.outboundOffers.length > 0) ||
+                (snap.realCalendarPrices &&
+                  Object.keys(snap.realCalendarPrices).length > 0))
+            ) {
+              if (snap.origin) setOrigin(snap.origin);
+              if (snap.destination) setDestination(snap.destination);
+              if (snap.tripType === "ONE_WAY" || snap.tripType === "ROUND_TRIP") {
+                setTripType(snap.tripType);
+              }
+              if (snap.departureDate) setDepartureDate(snap.departureDate);
+              if (snap.returnDate !== undefined) setReturnDate(snap.returnDate || "");
+              if (
+                snap.cabinClass === "ECONOMY" ||
+                snap.cabinClass === "PREMIUM_ECONOMY" ||
+                snap.cabinClass === "BUSINESS"
+              ) {
+                setCabinClass(snap.cabinClass);
+              }
+              if (snap.adults) setAdults(Math.max(1, Number(snap.adults) || 1));
+              if (typeof snap.childrenAgesInput === "string") {
+                setChildrenAgesInput(snap.childrenAgesInput);
+              }
+              if (Array.isArray(snap.outboundOffers)) {
+                setOutboundOffers(snap.outboundOffers);
+              }
+              if (Array.isArray(snap.returnOffers)) {
+                setReturnOffers(snap.returnOffers);
+              }
+              if (Array.isArray(snap.fixedAwardOpps)) {
+                setFixedAwardOpps(snap.fixedAwardOpps);
+              }
+              if (snap.realCalendarPrices && typeof snap.realCalendarPrices === "object") {
+                setRealCalendarPrices(snap.realCalendarPrices);
+              }
+              if (typeof snap.realCalendarRouteKey === "string") {
+                setRealCalendarRouteKey(snap.realCalendarRouteKey);
+              }
+              setSelectedOutboundOfferId(snap.selectedOutboundOfferId || null);
+              setSelectedReturnOfferId(snap.selectedReturnOfferId || null);
+              if (snap.airline) setAirline(snap.airline);
+              if (snap.flightCode) setFlightCode(snap.flightCode);
+              if (snap.outboundDepartureTime) {
+                setOutboundDepartureTime(snap.outboundDepartureTime);
+              }
+              if (snap.outboundArrivalTime) {
+                setOutboundArrivalTime(snap.outboundArrivalTime);
+              }
+              if (snap.returnAirline) setReturnAirline(snap.returnAirline);
+              if (snap.returnFlightCode) setReturnFlightCode(snap.returnFlightCode);
+              if (snap.returnDepartureTime) {
+                setReturnDepartureTime(snap.returnDepartureTime);
+              }
+              if (snap.returnArrivalTime) {
+                setReturnArrivalTime(snap.returnArrivalTime);
+              }
+              if (snap.totalMilesRequired) {
+                setTotalMilesRequired(String(snap.totalMilesRequired));
+              }
+              if (snap.milesCostTotal) setMilesCostTotal(String(snap.milesCostTotal));
+              if (snap.singTotalPrice) setSingTotalPrice(String(snap.singTotalPrice));
+              if (snap.airlineDirectReferencePrice) {
+                setAirlineDirectReferencePrice(String(snap.airlineDirectReferencePrice));
+              }
+              setLastSearchSavedAt(snap.searchedAt || null);
+              setIsRestoredSnapshot(true);
+            }
+          }
+        } catch {
+          // ignora JSON inválido no localStorage
+        }
       }
     }
   }, []);
@@ -328,11 +423,21 @@ export default function AdminAssistedQuotesPage() {
     setChildrenAgesInput("");
     setOutboundOffers([]);
     setReturnOffers([]);
+    setFixedAwardOpps([]);
     setRealCalendarPrices({});
     setRealCalendarRouteKey("");
+    setLastSearchSavedAt(null);
+    setIsRestoredSnapshot(false);
     setSelectedOutboundOfferId(null);
     setSelectedReturnOfferId(null);
     setSearchFeedback("");
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem(LAST_SEARCH_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    }
     setAirline("");
     setFlightCode("");
     setOutboundDepartureTime("");
@@ -385,12 +490,68 @@ export default function AdminAssistedQuotesPage() {
     setCreditDeductionReason(q.creditDeductionReason || "");
     setAirlineDirectReferencePrice(String(q.airlineDirectReferencePrice || ""));
     setPassengers(Array.isArray(q.passengersDetails) ? q.passengersDetails : []);
-    setOutboundOffers([]);
-    setReturnOffers([]);
-    setRealCalendarPrices({});
-    setRealCalendarRouteKey("");
-    setSelectedOutboundOfferId(null);
-    setSelectedReturnOfferId(null);
+
+    // Restaura a última pesquisa vinculada a esta cotação (Supabase selectedOptionsSnapshot ou cache local da mesma rota/data)
+    let snap: any =
+      q.selectedOptionsSnapshot &&
+      typeof q.selectedOptionsSnapshot === "object" &&
+      ((Array.isArray(q.selectedOptionsSnapshot.outboundOffers) &&
+        q.selectedOptionsSnapshot.outboundOffers.length > 0) ||
+        (q.selectedOptionsSnapshot.realCalendarPrices &&
+          Object.keys(q.selectedOptionsSnapshot.realCalendarPrices).length > 0))
+        ? q.selectedOptionsSnapshot
+        : null;
+
+    if (!snap && typeof window !== "undefined") {
+      try {
+        const rawLocal = window.localStorage.getItem(LAST_SEARCH_STORAGE_KEY);
+        if (rawLocal) {
+          const parsedLocal = JSON.parse(rawLocal);
+          if (
+            parsedLocal &&
+            parsedLocal.origin === q.origin &&
+            parsedLocal.destination === q.destination &&
+            parsedLocal.departureDate === q.departureDate
+          ) {
+            snap = parsedLocal;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    if (snap) {
+      setOutboundOffers(
+        Array.isArray(snap.outboundOffers) ? snap.outboundOffers : []
+      );
+      setReturnOffers(Array.isArray(snap.returnOffers) ? snap.returnOffers : []);
+      setFixedAwardOpps(
+        Array.isArray(snap.fixedAwardOpps) ? snap.fixedAwardOpps : []
+      );
+      setRealCalendarPrices(
+        snap.realCalendarPrices && typeof snap.realCalendarPrices === "object"
+          ? snap.realCalendarPrices
+          : {}
+      );
+      setRealCalendarRouteKey(snap.realCalendarRouteKey || "");
+      setSelectedOutboundOfferId(snap.selectedOutboundOfferId || null);
+      setSelectedReturnOfferId(snap.selectedReturnOfferId || null);
+      setLastSearchSavedAt(snap.searchedAt || q.updatedAt || null);
+      setIsRestoredSnapshot(true);
+      setSearchFeedback("");
+    } else {
+      setOutboundOffers([]);
+      setReturnOffers([]);
+      setFixedAwardOpps([]);
+      setRealCalendarPrices({});
+      setRealCalendarRouteKey("");
+      setSelectedOutboundOfferId(null);
+      setSelectedReturnOfferId(null);
+      setLastSearchSavedAt(null);
+      setIsRestoredSnapshot(false);
+    }
+
     setActiveTab("NEW");
     setFeedbackMsg(`Editando cotação ${q.id}.`);
     setErrorMsg("");
@@ -473,6 +634,58 @@ export default function AdminAssistedQuotesPage() {
       setSingTotalPrice(String(Math.round(outSing * 100) / 100));
       setAirlineDirectReferencePrice(String(Math.round(outDirect * 100) / 100));
     }
+
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(LAST_SEARCH_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          parsed.selectedOutboundOfferId = outOffer.id;
+          parsed.selectedReturnOfferId = retOffer ? retOffer.id : null;
+          parsed.airline = outOffer.operatingAirlineName;
+          parsed.flightCode = outOffer.flightNumber;
+          parsed.outboundDepartureTime = outOffer.departureTime;
+          parsed.outboundArrivalTime = outOffer.arrivalTime;
+          if (!isCombined && retOffer) {
+            parsed.returnAirline = retOffer.operatingAirlineName;
+            parsed.returnFlightCode = retOffer.flightNumber;
+            parsed.returnDepartureTime = retOffer.departureTime;
+            parsed.returnArrivalTime = retOffer.arrivalTime;
+            parsed.totalMilesRequired =
+              outMiles + (retOffer.pricingBreakdown.totalMilesRequired || 0);
+            parsed.milesCostTotal =
+              Math.round(
+                (outCost + (retOffer.pricingBreakdown.totalMilesCostWithTaxes || 0)) *
+                  100
+              ) / 100;
+            parsed.singTotalPrice =
+              Math.round(
+                (outSing + (retOffer.pricingBreakdown.singFinalSalePriceTotal || 0)) *
+                  100
+              ) / 100;
+            parsed.airlineDirectReferencePrice =
+              Math.round(
+                (outDirect +
+                  (retOffer.pricingBreakdown.airlineDirectCashPriceTotal ||
+                    retOffer.pricingBreakdown.singFinalSalePriceTotal ||
+                    0)) *
+                  100
+              ) / 100;
+          } else {
+            parsed.totalMilesRequired = outMiles;
+            parsed.milesCostTotal = Math.round(outCost * 100) / 100;
+            parsed.singTotalPrice = Math.round(outSing * 100) / 100;
+            parsed.airlineDirectReferencePrice = Math.round(outDirect * 100) / 100;
+          }
+          window.localStorage.setItem(
+            LAST_SEARCH_STORAGE_KEY,
+            JSON.stringify(parsed)
+          );
+        }
+      } catch {
+        // ignore
+      }
+    }
   };
 
   const handleRunFlightSearch = async (
@@ -538,61 +751,146 @@ export default function AdminAssistedQuotesPage() {
         adults + parsedChildrenAges.filter((a) => a >= 2).length
       );
       const nextRouteKey = `${cleanOrigin}|${cleanDestination}|${cabinClass}|${currentPaidSeats}`;
-      setRealCalendarPrices((prev) => {
-        const base: Record<string, RealCalendarDayPrice> =
-          realCalendarRouteKey === nextRouteKey ? { ...prev } : {};
+      const nextCalendarPrices: Record<string, RealCalendarDayPrice> =
+        realCalendarRouteKey === nextRouteKey ? { ...realCalendarPrices } : {};
 
-        // 1) Datas reais observadas no histórico (Supabase real ou EconoMilha History Live — gravadas p/ 1 pax, escaladas p/ grupo)
-        const histSource = String(data.priceHistory?.source || "");
-        const isRealHistory =
-          histSource === "ECONOMILHA_API_LIVE" ||
-          histSource === "SUPABASE_REAL_INVENTORY";
-        if (isRealHistory && Array.isArray(data.priceHistory?.cheapestByDate)) {
-          for (const entry of data.priceHistory.cheapestByDate) {
-            const dIso = String(entry?.departureDate || "").slice(0, 10);
-            const price = Number(entry?.estimatedBrl || 0);
-            if (!dIso || price <= 0) continue;
-            // Não sobrescreve um preço já cotado ao vivo nesta sessão
-            if (base[dIso]?.source === "LIVE") continue;
-            base[dIso] = {
-              date: dIso,
-              priceBrl: Math.round(price * currentPaidSeats),
-              miles: Number(entry?.lowestMiles || 0) * currentPaidSeats,
-              providerLabel: String(entry?.airlineName || entry?.airlineCode || "Real"),
-              source:
-                histSource === "ECONOMILHA_API_LIVE"
-                  ? "ECONOMILHA_HISTORY"
-                  : "HISTORY_DB",
-            };
-          }
+      // 1) Datas reais observadas no histórico (Supabase real ou EconoMilha History Live — gravadas p/ 1 pax, escaladas p/ grupo)
+      const histSource = String(data.priceHistory?.source || "");
+      const isRealHistory =
+        histSource === "ECONOMILHA_API_LIVE" ||
+        histSource === "SUPABASE_REAL_INVENTORY";
+      if (isRealHistory && Array.isArray(data.priceHistory?.cheapestByDate)) {
+        for (const entry of data.priceHistory.cheapestByDate) {
+          const dIso = String(entry?.departureDate || "").slice(0, 10);
+          const price = Number(entry?.estimatedBrl || 0);
+          if (!dIso || price <= 0) continue;
+          if (nextCalendarPrices[dIso]?.source === "LIVE") continue;
+          nextCalendarPrices[dIso] = {
+            date: dIso,
+            priceBrl: Math.round(price * currentPaidSeats),
+            miles: Number(entry?.lowestMiles || 0) * currentPaidSeats,
+            providerLabel: String(entry?.airlineName || entry?.airlineCode || "Real"),
+            source:
+              histSource === "ECONOMILHA_API_LIVE"
+                ? "ECONOMILHA_HISTORY"
+                : "HISTORY_DB",
+          };
         }
+      }
 
-        // 2) Preço EXATO retornado agora ao vivo para a data pesquisada (sempre prevalece!)
-        if (outs.length > 0 && targetDepartureDate) {
-          const cheapestOut = [...outs].sort(
-            (a, b) =>
-              (a.pricingBreakdown?.singFinalSalePriceTotal || 0) -
-              (b.pricingBreakdown?.singFinalSalePriceTotal || 0)
-          )[0];
-          const exactBrl = Number(
-            cheapestOut?.pricingBreakdown?.singFinalSalePriceTotal || 0
-          );
-          if (exactBrl > 0) {
-            base[targetDepartureDate] = {
-              date: targetDepartureDate,
-              priceBrl: Math.round(exactBrl),
-              miles: Number(cheapestOut?.pricingBreakdown?.totalMilesRequired || 0),
-              providerLabel:
-                cheapestOut?.operatingAirlineName ||
-                cheapestOut?.operatingAirlineCode ||
-                "Ao Vivo",
-              source: "LIVE",
-            };
-          }
+      // 2) Preço EXATO retornado agora ao vivo para a data pesquisada (sempre prevalece!)
+      if (outs.length > 0 && targetDepartureDate) {
+        const cheapestOut = [...outs].sort(
+          (a, b) =>
+            (a.pricingBreakdown?.singFinalSalePriceTotal || 0) -
+            (b.pricingBreakdown?.singFinalSalePriceTotal || 0)
+        )[0];
+        const exactBrl = Number(
+          cheapestOut?.pricingBreakdown?.singFinalSalePriceTotal || 0
+        );
+        if (exactBrl > 0) {
+          nextCalendarPrices[targetDepartureDate] = {
+            date: targetDepartureDate,
+            priceBrl: Math.round(exactBrl),
+            miles: Number(cheapestOut?.pricingBreakdown?.totalMilesRequired || 0),
+            providerLabel:
+              cheapestOut?.operatingAirlineName ||
+              cheapestOut?.operatingAirlineCode ||
+              "Ao Vivo",
+            source: "LIVE",
+          };
         }
-        return base;
-      });
+      }
+
+      setRealCalendarPrices(nextCalendarPrices);
       setRealCalendarRouteKey(nextRouteKey);
+      const nowIso = new Date().toISOString();
+      setLastSearchSavedAt(nowIso);
+      setIsRestoredSnapshot(false);
+
+      const firstOut = outs.length > 0 ? outs[0] : null;
+      const firstRet =
+        outs.length > 0 && tripType === "ROUND_TRIP" && rets.length > 0
+          ? rets[0]
+          : null;
+      const snapshotToSave = {
+        searchedAt: nowIso,
+        origin: cleanOrigin,
+        destination: cleanDestination,
+        tripType,
+        departureDate: targetDepartureDate,
+        returnDate: tripType === "ROUND_TRIP" ? targetReturnDate : "",
+        cabinClass,
+        adults,
+        childrenAgesInput,
+        outboundOffers: outs.slice(0, 25),
+        returnOffers: rets.slice(0, 25),
+        fixedAwardOpps: Array.isArray(data.fixedAwardOpportunities)
+          ? data.fixedAwardOpportunities
+          : [],
+        realCalendarPrices: nextCalendarPrices,
+        realCalendarRouteKey: nextRouteKey,
+        selectedOutboundOfferId: firstOut ? firstOut.id : null,
+        selectedReturnOfferId: firstRet ? firstRet.id : null,
+        airline: firstOut ? firstOut.operatingAirlineName : airline,
+        flightCode: firstOut ? firstOut.flightNumber : flightCode,
+        outboundDepartureTime: firstOut ? firstOut.departureTime : outboundDepartureTime,
+        outboundArrivalTime: firstOut ? firstOut.arrivalTime : outboundArrivalTime,
+        returnAirline: firstRet ? firstRet.operatingAirlineName : returnAirline,
+        returnFlightCode: firstRet ? firstRet.flightNumber : returnFlightCode,
+        returnDepartureTime: firstRet ? firstRet.departureTime : returnDepartureTime,
+        returnArrivalTime: firstRet ? firstRet.arrivalTime : returnArrivalTime,
+        totalMilesRequired: firstOut
+          ? (firstOut.pricingBreakdown.totalMilesRequired || 0) +
+            (firstRet ? firstRet.pricingBreakdown.totalMilesRequired || 0 : 0)
+          : Number(totalMilesRequired || 0),
+        milesCostTotal: firstOut
+          ? Math.round(
+              ((firstOut.pricingBreakdown.totalMilesCostWithTaxes || 0) +
+                (firstRet ? firstRet.pricingBreakdown.totalMilesCostWithTaxes || 0 : 0)) *
+                100
+            ) / 100
+          : Number(milesCostTotal || 0),
+        singTotalPrice: firstOut
+          ? Math.round(
+              ((firstOut.pricingBreakdown.singFinalSalePriceTotal || 0) +
+                (firstRet ? firstRet.pricingBreakdown.singFinalSalePriceTotal || 0 : 0)) *
+                100
+            ) / 100
+          : Number(singTotalPrice || 0),
+        airlineDirectReferencePrice: firstOut
+          ? Math.round(
+              ((firstOut.pricingBreakdown.airlineDirectCashPriceTotal || 0) +
+                (firstRet
+                  ? firstRet.pricingBreakdown.airlineDirectCashPriceTotal || 0
+                  : 0)) *
+                100
+            ) / 100
+          : Number(airlineDirectReferencePrice || 0),
+      };
+
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            LAST_SEARCH_STORAGE_KEY,
+            JSON.stringify(snapshotToSave)
+          );
+        } catch {
+          // ignore quota exceeded
+        }
+      }
+
+      if (editingQuoteId) {
+        void fetch("/api/admin/assisted-quotes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "UPDATE_QUOTE",
+            quoteId: editingQuoteId,
+            selectedOptionsSnapshot: snapshotToSave,
+          }),
+        }).catch(() => {});
+      }
 
       if (outs.length > 0) {
         const firstOut = outs[0];
@@ -703,19 +1001,39 @@ export default function AdminAssistedQuotesPage() {
                     best?.pricingBreakdown?.singFinalSalePriceTotal || 0
                   );
                   if (exactBrl > 0) {
-                    setRealCalendarPrices((prev) => ({
-                      ...prev,
-                      [dIso]: {
-                        date: dIso,
-                        priceBrl: Math.round(exactBrl),
-                        miles: Number(best?.pricingBreakdown?.totalMilesRequired || 0),
-                        providerLabel:
-                          best?.operatingAirlineName ||
-                          best?.operatingAirlineCode ||
-                          "Ao Vivo",
-                        source: "LIVE",
-                      },
-                    }));
+                    setRealCalendarPrices((prev) => {
+                      const updated = {
+                        ...prev,
+                        [dIso]: {
+                          date: dIso,
+                          priceBrl: Math.round(exactBrl),
+                          miles: Number(best?.pricingBreakdown?.totalMilesRequired || 0),
+                          providerLabel:
+                            best?.operatingAirlineName ||
+                            best?.operatingAirlineCode ||
+                            "Ao Vivo",
+                          source: "LIVE" as const,
+                        },
+                      };
+                      if (typeof window !== "undefined") {
+                        try {
+                          const existingRaw = window.localStorage.getItem(
+                            LAST_SEARCH_STORAGE_KEY
+                          );
+                          if (existingRaw) {
+                            const parsed = JSON.parse(existingRaw);
+                            parsed.realCalendarPrices = updated;
+                            window.localStorage.setItem(
+                              LAST_SEARCH_STORAGE_KEY,
+                              JSON.stringify(parsed)
+                            );
+                          }
+                        } catch {
+                          // ignore
+                        }
+                      }
+                      return updated;
+                    });
                   }
                 }
               }
@@ -803,6 +1121,24 @@ export default function AdminAssistedQuotesPage() {
         creditDeductionReason: creditDeductionReason.trim(),
         airlineDirectReferencePrice: refNum,
         savingsAmount: savingsNum,
+        selectedOptionsSnapshot: {
+          searchedAt: lastSearchSavedAt || new Date().toISOString(),
+          origin: origin.trim().toUpperCase(),
+          destination: destination.trim().toUpperCase(),
+          tripType,
+          departureDate,
+          returnDate: tripType === "ROUND_TRIP" ? returnDate : "",
+          cabinClass,
+          adults,
+          childrenAgesInput,
+          outboundOffers: outboundOffers.slice(0, 25),
+          returnOffers: returnOffers.slice(0, 25),
+          fixedAwardOpps,
+          realCalendarPrices,
+          realCalendarRouteKey,
+          selectedOutboundOfferId,
+          selectedReturnOfferId,
+        },
       };
 
       const res = await fetch("/api/admin/assisted-quotes", {
@@ -1614,6 +1950,38 @@ export default function AdminAssistedQuotesPage() {
                       <span>Cotação Rápida (Cache / 0 Créditos)</span>
                     </button>
                   </div>
+
+                  {isRestoredSnapshot &&
+                    !searchingFlights &&
+                    (outboundOffers.length > 0 ||
+                      Object.keys(realCalendarPrices).length > 0) && (
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="font-extrabold flex items-center gap-1.5">
+                            <RefreshCw className="w-3.5 h-3.5 text-amber-700" />
+                            <span>
+                              Última pesquisa restaurada para consulta
+                              {lastSearchSavedAt
+                                ? ` (${formatSavedAtLabel(lastSearchSavedAt)})`
+                                : ""}{" "}
+                              — 0 créditos de API consumidos
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-amber-800">
+                            Você pode consultar todos os voos e dias cotados livremente. Quando for fechar/emitir a compra, clique em <strong>Revalidar Valores Ao Vivo</strong> para confirmar disponibilidade atualizada.
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={searchingFlights}
+                          onClick={() => handleRunFlightSearch(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#172C3B] hover:bg-[#0E1B24] text-white text-[11px] font-extrabold transition shrink-0"
+                        >
+                          <RefreshCw className="w-3 h-3 text-[#BD9472]" />
+                          <span>Revalidar Valores Ao Vivo</span>
+                        </button>
+                      </div>
+                    )}
 
                   {searchFeedback && (
                     <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-semibold">
