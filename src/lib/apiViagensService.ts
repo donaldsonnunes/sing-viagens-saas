@@ -1278,6 +1278,8 @@ export async function searchFlightsWithApiViagensOptimization(params: {
           ? hitEntry.returnData
           : cachedInboundLeg && cachedInboundLeg.expiresAtMs > nowMs
           ? cachedInboundLeg.data
+          : shouldCallLiveApi || credentials.isConfigured
+          ? []
           : buildSimulatedSplitOffers(params.searchParams, params.pricingConfig)
               .returnOffers
         : [];
@@ -1472,21 +1474,24 @@ export async function searchFlightsWithApiViagensOptimization(params: {
       }
     }
 
-    if (offers.length === 0) {
-      const simulatedSplit = buildSimulatedSplitOffers(
-        params.searchParams,
-        params.pricingConfig
-      );
-      offers = simulatedSplit.outboundOffers;
-      returnOffers = simulatedSplit.returnOffers;
-    } else if (
-      params.searchParams.tripType === "ROUND_TRIP" &&
-      returnOffers.length === 0
-    ) {
-      returnOffers = buildSimulatedSplitOffers(
-        params.searchParams,
-        params.pricingConfig
-      ).returnOffers;
+    // NUNCA injeta voos simulados (AD8704/LA8084/AA950) quando as credenciais reais estão configuradas!
+    if (!shouldCallLiveApi && !credentials.isConfigured) {
+      if (offers.length === 0) {
+        const simulatedSplit = buildSimulatedSplitOffers(
+          params.searchParams,
+          params.pricingConfig
+        );
+        offers = simulatedSplit.outboundOffers;
+        returnOffers = simulatedSplit.returnOffers;
+      } else if (
+        params.searchParams.tripType === "ROUND_TRIP" &&
+        returnOffers.length === 0
+      ) {
+        returnOffers = buildSimulatedSplitOffers(
+          params.searchParams,
+          params.pricingConfig
+        ).returnOffers;
+      }
     }
 
     const mergedProviders = partialEntry
@@ -1497,25 +1502,27 @@ export async function searchFlightsWithApiViagensOptimization(params: {
       ? OFFER_CACHE_TTL_MS
       : MILES_CACHE_TTL_MS;
 
-    searchCache.set(cacheKey, {
-      key: cacheKey,
-      data: offers,
-      returnData: returnOffers,
-      createdAtMs: Date.now(),
-      expiresAtMs: Date.now() + ttl,
-      providers: mergedProviders,
-      isLiveData: isLiveDataResult,
-    });
+    if (offers.length > 0) {
+      searchCache.set(cacheKey, {
+        key: cacheKey,
+        data: offers,
+        returnData: returnOffers,
+        createdAtMs: Date.now(),
+        expiresAtMs: Date.now() + ttl,
+        providers: mergedProviders,
+        isLiveData: isLiveDataResult,
+      });
 
-    // Indexação Atômica por Trecho (Ida e Volta separadas com ofertas reais de cada direção!)
-    legInventoryIndex.set(outboundLegKey, {
-      key: outboundLegKey,
-      data: offers,
-      createdAtMs: Date.now(),
-      expiresAtMs: Date.now() + ttl,
-      providers: mergedProviders,
-      isLiveData: isLiveDataResult,
-    });
+      // Indexação Atômica por Trecho (Ida e Volta separadas com ofertas reais de cada direção!)
+      legInventoryIndex.set(outboundLegKey, {
+        key: outboundLegKey,
+        data: offers,
+        createdAtMs: Date.now(),
+        expiresAtMs: Date.now() + ttl,
+        providers: mergedProviders,
+        isLiveData: isLiveDataResult,
+      });
+    }
 
     if (
       params.searchParams.tripType === "ROUND_TRIP" &&
@@ -1538,15 +1545,17 @@ export async function searchFlightsWithApiViagensOptimization(params: {
     // Indexa automaticamente os 30 dias do mês (YYYY-MM) para a mesma Origem -> Destino
     indexFullMonthForRoute(params.searchParams, offers);
 
-    // Persiste os trechos atômicos no Supabase (flight_leg_inventory) para interseção entre instâncias
-    void persistLegInventoryToSupabase({
-      searchParams: params.searchParams,
-      offers,
-      returnOffers,
-      providers: mergedProviders,
-      sourceType: isLiveDataResult ? "APIVIAGENS_LIVE" : "SING_HYBRID_ENGINE",
-      ttlMs: ttl,
-    });
+    // Persiste os trechos atômicos no Supabase APENAS se houver voos reais
+    if (offers.length > 0 && isLiveDataResult) {
+      void persistLegInventoryToSupabase({
+        searchParams: params.searchParams,
+        offers,
+        returnOffers,
+        providers: mergedProviders,
+        sourceType: "APIVIAGENS_LIVE",
+        ttlMs: ttl,
+      });
+    }
 
     const realCreditsSpent = shouldCallLiveApi
       ? actualProviderCalls * CREDITS_PER_PROVIDER_SEARCH

@@ -367,6 +367,10 @@ export async function searchFlightsUnifiedGateway(params: {
     }
 
     const ecoRepriced: FlightOfferResult[] = rawEcoLegOffers.map((eco) => {
+      // Se a própria EconoMilha já trouxe o preço REAL em dinheiro da Cia (`priceType: "CASH"` voo a voo), preserva!
+      if (eco.pricingBreakdown.airlineCashPriceSource === "REAL_ECONOMILHA_MONEY") {
+        return eco;
+      }
       const flKey = `${eco.operatingAirlineCode}|${eco.flightNumber}`;
       // Compara SOMENTE com o mesmo voo ou mesma cia aérea real (nunca mistura tarifa de outra cia ex.: United vs LATAM)
       const matchedRealCash =

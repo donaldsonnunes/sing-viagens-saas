@@ -937,7 +937,7 @@ export function normalizeEconomilhaResponseToOffers(
     // Caso não venha valor em dinheiro neste payload, estima referência inicial
     // (será substituída pelo preço REAL do tarifado da APIVIAGENS no modo Híbrido!)
     const airlineDirectCashPriceTotal =
-      rawCashPrice > totalMilesCostWithTaxes
+      rawCashPrice > 0
         ? Math.round(rawCashPrice)
         : Math.round(totalMilesCostWithTaxes * (1.36 + (idx % 3) * 0.06));
 
@@ -1096,7 +1096,7 @@ export function normalizeEconomilhaResponseToOffers(
         totalMilesCostWithTaxes,
         airlineDirectCashPriceTotal,
         airlineCashPriceSource:
-          rawCashPrice > totalMilesCostWithTaxes
+          rawCashPrice > 0
             ? "REAL_ECONOMILHA_MONEY"
             : "ESTIMATED_FALLBACK",
         grossSpreadDifference,
@@ -1269,7 +1269,7 @@ export function normalizeEconomilhaResponseToSplitOffers(
 
       const rawCashPrice = Number(item.cashPrice || item.airlineCashPrice || 0);
       const airlineDirectCashPriceTotal =
-        rawCashPrice > totalMilesCostWithTaxes
+        rawCashPrice > 0
           ? Math.round(rawCashPrice)
           : Math.round(totalMilesCostWithTaxes * (1.36 + (idx % 3) * 0.06));
 
@@ -1431,7 +1431,7 @@ export function normalizeEconomilhaResponseToSplitOffers(
           totalMilesCostWithTaxes,
           airlineDirectCashPriceTotal,
           airlineCashPriceSource:
-            rawCashPrice > totalMilesCostWithTaxes
+            rawCashPrice > 0
               ? "REAL_ECONOMILHA_MONEY"
               : "ESTIMATED_FALLBACK",
           grossSpreadDifference,
@@ -2143,8 +2143,37 @@ export async function searchFlightsOnEconomilha(params: {
       // em domésticos consulta os 3 programas (LATAM, Smiles, Azul).
       const isIntlRoute = orig.isInternational || dest.isInternational;
       const targetPrograms = programs.slice(0, isIntlRoute ? 5 : 3);
+
+      // Consultas paralelas em DINHEIRO REAL (`priceType: "CASH"`) na própria EconoMilha
+      // para obter o preço exato da Cia Aérea voo a voo (ex.: LATAM_CASH R$ 5.631,57/pax)!
+      const cashCompanionPrograms: EconomilhaProgram[] = [];
+      if (targetPrograms.includes("LATAM")) cashCompanionPrograms.push("LATAM");
+      if (!isIntlRoute) {
+        if (targetPrograms.includes("SMILES") && !targetPrograms.includes("GOL")) {
+          cashCompanionPrograms.push("GOL");
+        }
+        if (targetPrograms.includes("AZUL")) {
+          cashCompanionPrograms.push("AZUL");
+        }
+      }
+
+      type EcoCallDescriptor = {
+        program: EconomilhaProgram;
+        priceType: "MILES" | "CASH";
+      };
+      const callDescriptors: EcoCallDescriptor[] = [
+        ...targetPrograms.map((p) => ({
+          program: p,
+          priceType: (p === "GOL" ? "CASH" : "MILES") as "MILES" | "CASH",
+        })),
+        ...cashCompanionPrograms.map((p) => ({
+          program: p,
+          priceType: "CASH" as const,
+        })),
+      ];
+
       const settledCalls = await Promise.allSettled(
-        targetPrograms.map(async (program) => {
+        callDescriptors.map(async ({ program, priceType }) => {
           const body = {
             airlineLoyalty: [program],
             tripType: searchParams.tripType,
@@ -2166,7 +2195,7 @@ export async function searchFlightsOnEconomilha(params: {
                 searchParams.childrenAges.filter((a) => a < 2).length
               ),
             },
-            priceType: program === "GOL" ? "CASH" : "MILES",
+            priceType,
             responseFormat: "PARSED",
             includeTaxes: false,
           };
@@ -2228,7 +2257,10 @@ export async function searchFlightsOnEconomilha(params: {
             }));
 
             await logExternalApiTestToSupabase({
-              providerName: `ECONOMILHA_LIVE_${program}`,
+              providerName:
+                priceType === "CASH"
+                  ? `ECONOMILHA_LIVE_${program}_CASH`
+                  : `ECONOMILHA_LIVE_${program}`,
               endpoint: ECONOMILHA_SEARCH_PATH,
               requestPayload: body,
               responsePayload: {
@@ -2256,10 +2288,69 @@ export async function searchFlightsOnEconomilha(params: {
       const ecoProvidersEmpty: string[] = [];
       const ecoAirlinesObserved = new Set<AirlineKey>();
 
+      // Mapas de tarifas REAIS em dinheiro (por voo exato e menor por cia/direção) já multiplicadas p/ total de assentos pagantes
+      const paidSeatsForCash = Math.max(
+        1,
+        Math.max(1, searchParams.adults) +
+          searchParams.childrenAges.filter((a) => a >= 2).length
+      );
+      const realCashByDirAndFlight = new Map<string, number>();
+      const lowestRealCashByDirAndAirline = new Map<string, number>();
+
       for (let i = 0; i < settledCalls.length; i++) {
         const settled = settledCalls[i];
-        const progName = targetPrograms[i];
-        if (settled.status === "fulfilled" && settled.value && Array.isArray(settled.value.results)) {
+        const desc = callDescriptors[i];
+        const progName = desc.program;
+        if (
+          settled.status === "fulfilled" &&
+          settled.value &&
+          Array.isArray(settled.value.results)
+        ) {
+          if (desc.priceType === "CASH" && cashCompanionPrograms.includes(progName)) {
+            const airCode = mapEconomilhaProgramToAirline(progName).code;
+            for (const resBlock of settled.value.results) {
+              const fls: any[] = Array.isArray(resBlock?.flights) ? resBlock.flights : [];
+              for (const fl of fls) {
+                const dir =
+                  String(fl?.direction || "OUTBOUND").toUpperCase() === "INBOUND" ||
+                  String(fl?.direction || "OUTBOUND").toUpperCase() === "RETURN"
+                    ? "RETURN"
+                    : "OUTBOUND";
+                const fares: any[] = Array.isArray(fl?.fares) ? fl.fares : [];
+                let minPerPaxCash = 0;
+                for (const fr of fares) {
+                  const perPax = Number(
+                    fr?.totalMoney ||
+                      Number(fr?.money || 0) +
+                        Number(fr?.taxes || 0) +
+                        Number(fr?.fees || 0) ||
+                      0
+                  );
+                  if (perPax > 0 && (minPerPaxCash === 0 || perPax < minPerPaxCash)) {
+                    minPerPaxCash = perPax;
+                  }
+                }
+                if (minPerPaxCash > 0) {
+                  const totalGroupCash = Math.round(minPerPaxCash * paidSeatsForCash);
+                  const flCode = String(fl?.flightCode || "").trim().toUpperCase();
+                  if (flCode) {
+                    const fk = `${dir}|${airCode}|${flCode}`;
+                    const prevF = realCashByDirAndFlight.get(fk);
+                    if (!prevF || totalGroupCash < prevF) {
+                      realCashByDirAndFlight.set(fk, totalGroupCash);
+                    }
+                  }
+                  const ak = `${dir}|${airCode}`;
+                  const prevA = lowestRealCashByDirAndAirline.get(ak);
+                  if (!prevA || totalGroupCash < prevA) {
+                    lowestRealCashByDirAndAirline.set(ak, totalGroupCash);
+                  }
+                }
+              }
+            }
+            continue;
+          }
+
           mergedLiveResults.push(...settled.value.results);
           const count = settled.value.results.reduce(
             (sum: number, r: any) =>
@@ -2271,6 +2362,43 @@ export async function searchFlightsOnEconomilha(params: {
             ecoAirlinesObserved.add(mapEconomilhaProgramToAirline(progName).code);
           } else {
             ecoProvidersEmpty.push(progName);
+          }
+        }
+      }
+
+      // Injeta o preço REAL em dinheiro voo a voo (ou menor da mesma Cia no dia) em cada voo de milhas
+      if (realCashByDirAndFlight.size > 0 || lowestRealCashByDirAndAirline.size > 0) {
+        for (const resBlock of mergedLiveResults) {
+          const progAirCode = mapEconomilhaProgramToAirline(
+            String(resBlock?.airline || "")
+          ).code;
+          const fls: any[] = Array.isArray(resBlock?.flights) ? resBlock.flights : [];
+          for (const fl of fls) {
+            const dir =
+              String(fl?.direction || "OUTBOUND").toUpperCase() === "INBOUND" ||
+              String(fl?.direction || "OUTBOUND").toUpperCase() === "RETURN"
+                ? "RETURN"
+                : "OUTBOUND";
+            const flCode = String(fl?.flightCode || "").trim().toUpperCase();
+            const flPrefix = flCode.slice(0, 2);
+            const actualAirCode: AirlineKey =
+              flPrefix === "LA" || flPrefix === "JJ"
+                ? "LATAM"
+                : flPrefix === "G3"
+                ? "GOL"
+                : flPrefix === "AD"
+                ? "AZUL"
+                : progAirCode;
+            const exactCash = flCode
+              ? realCashByDirAndFlight.get(`${dir}|${actualAirCode}|${flCode}`)
+              : undefined;
+            const airlineCash = lowestRealCashByDirAndAirline.get(
+              `${dir}|${actualAirCode}`
+            );
+            const resolvedRealCash = exactCash || airlineCash || 0;
+            if (resolvedRealCash > 0) {
+              fl.cashPrice = resolvedRealCash;
+            }
           }
         }
       }
@@ -2300,6 +2428,10 @@ export async function searchFlightsOnEconomilha(params: {
   let payload: any;
   if (mode === "ECONOMILHA_LIVE") {
     payload = { results: mergedLiveResults };
+  } else if (creds.isConfigured && params.allowLiveApi) {
+    // Busca real configurada sem resultados: retorna vazio em vez de voos sandbox fictícios
+    mode = "ECONOMILHA_LIVE";
+    payload = { results: [] };
   } else {
     metrics.sandboxSearches += 1;
     mode = "ECONOMILHA_SANDBOX";
