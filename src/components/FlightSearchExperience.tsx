@@ -78,6 +78,7 @@ export function FlightSearchExperience({
   const [searchError, setSearchError] = useState("");
   const [offers, setOffers] = useState<FlightOfferResult[]>([]);
   const [returnOffers, setReturnOffers] = useState<FlightOfferResult[]>([]);
+  const [selectedAirlineFilter, setSelectedAirlineFilter] = useState<string>("ALL");
   const [expandedOfferId, setExpandedOfferId] = useState<string | null>(null);
   const [selectedOutboundOffer, setSelectedOutboundOffer] =
     useState<FlightOfferResult | null>(null);
@@ -240,6 +241,7 @@ export function FlightSearchExperience({
     setProgressiveStatus("");
     setSelectedOutboundOffer(null);
     setSelectedReturnOffer(null);
+    setSelectedAirlineFilter("ALL");
     setShowOffersWhileClosedMobile(false);
     setExtraCheckedBags(0);
     setSpecialBags(0);
@@ -734,12 +736,38 @@ export function FlightSearchExperience({
   const isSelectingReturnStep =
     tripType === "ROUND_TRIP" && Boolean(selectedOutboundOffer);
 
-  const displayedOffers = useMemo(() => {
+  const rawStepOffers = useMemo(() => {
     if (isSelectingReturnStep && returnOffers.length > 0) {
       return returnOffers;
     }
     return offers;
   }, [isSelectingReturnStep, returnOffers, offers]);
+
+  const availableAirlinesForStep = useMemo(() => {
+    const map = new Map<string, { name: string; count: number; lowestBrl: number }>();
+    for (const o of rawStepOffers) {
+      const name = String(o.operatingAirlineName || o.operatingAirlineCode || "Cia").trim();
+      const price = Number(o.pricingBreakdown?.singFinalSalePriceTotal || 0);
+      const prev = map.get(name);
+      if (!prev) {
+        map.set(name, { name, count: 1, lowestBrl: price });
+      } else {
+        prev.count += 1;
+        if (price > 0 && (prev.lowestBrl === 0 || price < prev.lowestBrl)) {
+          prev.lowestBrl = price;
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.lowestBrl - b.lowestBrl);
+  }, [rawStepOffers]);
+
+  const displayedOffers = useMemo(() => {
+    if (selectedAirlineFilter === "ALL") return rawStepOffers;
+    const matches = rawStepOffers.filter(
+      (o) => o.operatingAirlineName === selectedAirlineFilter
+    );
+    return matches.length > 0 ? matches : rawStepOffers;
+  }, [rawStepOffers, selectedAirlineFilter]);
 
   const recommendedOfferId = useMemo(() => {
     if (displayedOffers.length === 0) return null;
@@ -1652,6 +1680,67 @@ export function FlightSearchExperience({
               </div>
             )}
           </div>
+
+          {/* Radio Dinâmico com as Companhias Aéreas retornadas na pesquisa */}
+          {availableAirlinesForStep.length > 1 && (
+            <div
+              role="radiogroup"
+              aria-label="Filtrar por companhia aérea"
+              className="rounded-2xl bg-white border border-slate-200 p-3 flex flex-wrap items-center gap-2 shadow-2xs"
+            >
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B] mr-1">
+                Cias na pesquisa:
+              </span>
+              <label
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                  selectedAirlineFilter === "ALL"
+                    ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
+                    : "bg-slate-50 border-slate-200 text-slate-700 hover:border-[#BD9472]"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="public-airline-filter"
+                  value="ALL"
+                  checked={selectedAirlineFilter === "ALL"}
+                  onChange={() => setSelectedAirlineFilter("ALL")}
+                  className="accent-[#BD9472] w-3.5 h-3.5"
+                />
+                <span>Todas ({rawStepOffers.length})</span>
+              </label>
+
+              {availableAirlinesForStep.map((air) => {
+                const isChecked = selectedAirlineFilter === air.name;
+                return (
+                  <label
+                    key={air.name}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                      isChecked
+                        ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
+                        : "bg-slate-50 border-slate-200 text-slate-800 hover:border-[#BD9472]"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="public-airline-filter"
+                      value={air.name}
+                      checked={isChecked}
+                      onChange={() => setSelectedAirlineFilter(air.name)}
+                      className="accent-[#BD9472] w-3.5 h-3.5"
+                    />
+                    <span>{air.name}</span>
+                    <span
+                      className={`font-mono text-[10px] ${
+                        isChecked ? "text-[#BD9472]" : "text-emerald-700"
+                      }`}
+                    >
+                      ({air.count} • {formatBRL(air.lowestBrl)})
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
 
           {/* Barra de Etapa na Seleção Ida e Volta */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">

@@ -178,6 +178,7 @@ export default function AdminAssistedQuotesPage() {
     null
   );
   const [selectedReturnOfferId, setSelectedReturnOfferId] = useState<string | null>(null);
+  const [selectedAirlineFilter, setSelectedAirlineFilter] = useState<string>("ALL");
 
   // Dados da Proposta / Voo Escolhido (auto-preenchido pela busca ou editável manualmente)
   const [airline, setAirline] = useState("");
@@ -266,7 +267,8 @@ export default function AdminAssistedQuotesPage() {
 
       const hasPrefill = Boolean(pOrigin || pDest || pName || pPhone || pEmail || pNotes);
       if (hasPrefill) {
-        setActiveTab("NEW");
+        setSelectedAirlineFilter("ALL");
+    setActiveTab("NEW");
         if (pOrigin) setOrigin(pOrigin);
         if (pDest && (!pOrigin || !isSameCityAirports(pOrigin, pDest))) {
           setDestination(pDest);
@@ -442,6 +444,7 @@ export default function AdminAssistedQuotesPage() {
     setRealCalendarRouteKey("");
     setLastSearchSavedAt(null);
     setIsRestoredSnapshot(false);
+    setSelectedAirlineFilter("ALL");
     setSelectedOutboundOfferId(null);
     setSelectedReturnOfferId(null);
     setSearchFeedback("");
@@ -572,6 +575,7 @@ export default function AdminAssistedQuotesPage() {
       setIsRestoredSnapshot(false);
     }
 
+    setSelectedAirlineFilter("ALL");
     setActiveTab("NEW");
     setFeedbackMsg(`Editando cotação ${q.id}.`);
     setErrorMsg("");
@@ -761,6 +765,7 @@ export default function AdminAssistedQuotesPage() {
         : [];
       setOutboundOffers(outs);
       setReturnOffers(rets);
+      setSelectedAirlineFilter("ALL");
       setFixedAwardOpps(
         Array.isArray(data.fixedAwardOpportunities) ? data.fixedAwardOpportunities : []
       );
@@ -843,8 +848,8 @@ export default function AdminAssistedQuotesPage() {
         cabinClass,
         adults,
         childrenAgesInput,
-        outboundOffers: outs.slice(0, 25),
-        returnOffers: rets.slice(0, 25),
+        outboundOffers: outs.slice(0, 60),
+        returnOffers: rets.slice(0, 60),
         fixedAwardOpps: Array.isArray(data.fixedAwardOpportunities)
           ? data.fixedAwardOpportunities
           : [],
@@ -1151,8 +1156,8 @@ export default function AdminAssistedQuotesPage() {
           cabinClass,
           adults,
           childrenAgesInput,
-          outboundOffers: outboundOffers.slice(0, 25),
-          returnOffers: returnOffers.slice(0, 25),
+          outboundOffers: outboundOffers.slice(0, 60),
+          returnOffers: returnOffers.slice(0, 60),
           fixedAwardOpps,
           realCalendarPrices,
           realCalendarRouteKey,
@@ -1382,6 +1387,40 @@ export default function AdminAssistedQuotesPage() {
     const ref = Number(airlineDirectReferencePrice || 0);
     return ref > sing ? Math.round((ref - sing) * 100) / 100 : 0;
   }, [singTotalPrice, airlineDirectReferencePrice]);
+
+  const availableAirlinesInSearch = useMemo(() => {
+    const map = new Map<string, { name: string; count: number; lowestBrl: number }>();
+    for (const o of outboundOffers) {
+      const name = String(o.operatingAirlineName || o.operatingAirlineCode || "Cia").trim();
+      const price = Number(o.pricingBreakdown?.singFinalSalePriceTotal || 0);
+      const prev = map.get(name);
+      if (!prev) {
+        map.set(name, { name, count: 1, lowestBrl: price });
+      } else {
+        prev.count += 1;
+        if (price > 0 && (prev.lowestBrl === 0 || price < prev.lowestBrl)) {
+          prev.lowestBrl = price;
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.lowestBrl - b.lowestBrl);
+  }, [outboundOffers]);
+
+  const filteredOutboundOffers = useMemo(() => {
+    if (selectedAirlineFilter === "ALL") return outboundOffers;
+    const matches = outboundOffers.filter(
+      (o) => o.operatingAirlineName === selectedAirlineFilter
+    );
+    return matches.length > 0 ? matches : outboundOffers;
+  }, [outboundOffers, selectedAirlineFilter]);
+
+  const filteredReturnOffers = useMemo(() => {
+    if (selectedAirlineFilter === "ALL") return returnOffers;
+    const matches = returnOffers.filter(
+      (r) => r.operatingAirlineName === selectedAirlineFilter
+    );
+    return matches.length > 0 ? matches : returnOffers;
+  }, [returnOffers, selectedAirlineFilter]);
 
   const liveProfitPreview = useMemo(() => {
     const sing = Number(singTotalPrice || 0);
@@ -2107,20 +2146,118 @@ export default function AdminAssistedQuotesPage() {
 
                   {/* Seleção Visual dos Voos Retornados */}
                   {outboundOffers.length > 0 && (
+                    <div className="space-y-3 pt-2">
+                      {/* Radio Dinâmico com as Companhias Aéreas retornadas na pesquisa */}
+                      {availableAirlinesInSearch.length > 0 && (
+                        <div
+                          role="radiogroup"
+                          aria-label="Filtrar voos por companhia aérea"
+                          className="rounded-xl bg-[#FAF8F5] border border-gray-200 p-2.5 flex flex-wrap items-center gap-2"
+                        >
+                          <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B] mr-1">
+                            Cias na pesquisa:
+                          </span>
+                          <label
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition ${
+                              selectedAirlineFilter === "ALL"
+                                ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
+                                : "bg-white border-gray-300 text-gray-700 hover:border-[#BD9472]"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="attendant-airline-filter"
+                              value="ALL"
+                              checked={selectedAirlineFilter === "ALL"}
+                              onChange={() => setSelectedAirlineFilter("ALL")}
+                              className="accent-[#BD9472] w-3.5 h-3.5"
+                            />
+                            <span>Todas ({outboundOffers.length})</span>
+                          </label>
+
+                          {availableAirlinesInSearch.map((air) => {
+                            const isChecked = selectedAirlineFilter === air.name;
+                            return (
+                              <label
+                                key={air.name}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition ${
+                                  isChecked
+                                    ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
+                                    : "bg-white border-gray-300 text-gray-800 hover:border-[#BD9472]"
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name="attendant-airline-filter"
+                                  value={air.name}
+                                  checked={isChecked}
+                                  onChange={() => {
+                                    setSelectedAirlineFilter(air.name);
+                                    const bestOut =
+                                      outboundOffers.find(
+                                        (o) =>
+                                          o.id === selectedOutboundOfferId &&
+                                          o.operatingAirlineName === air.name
+                                      ) ||
+                                      outboundOffers.find(
+                                        (o) => o.operatingAirlineName === air.name
+                                      ) ||
+                                      null;
+                                    const bestRet =
+                                      tripType === "ROUND_TRIP"
+                                        ? returnOffers.find(
+                                            (r) =>
+                                              r.id === selectedReturnOfferId &&
+                                              r.operatingAirlineName === air.name
+                                          ) ||
+                                          returnOffers.find(
+                                            (r) => r.operatingAirlineName === air.name
+                                          ) ||
+                                          returnOffers.find(
+                                            (r) => r.id === selectedReturnOfferId
+                                          ) ||
+                                          returnOffers[0] ||
+                                          null
+                                        : null;
+                                    if (bestOut) {
+                                      setSelectedOutboundOfferId(bestOut.id);
+                                      if (bestRet) setSelectedReturnOfferId(bestRet.id);
+                                      applySelectedOffersToPricing(bestOut, bestRet);
+                                    }
+                                  }}
+                                  className="accent-[#BD9472] w-3.5 h-3.5"
+                                />
+                                <span>{air.name}</span>
+                                <span
+                                  className={`font-mono text-[10px] ${
+                                    isChecked ? "text-[#BD9472]" : "text-emerald-700"
+                                  }`}
+                                >
+                                  ({air.count} • {formatBRL(air.lowestBrl)})
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+
                     <div
                       className={`grid grid-cols-1 ${
-                        tripType === "ROUND_TRIP" && returnOffers.length > 0
+                        tripType === "ROUND_TRIP" && filteredReturnOffers.length > 0
                           ? "lg:grid-cols-2"
                           : ""
-                      } gap-4 pt-2`}
+                      } gap-4`}
                     >
                       {/* Lista de Voos de Ida */}
                       <div className="space-y-2">
                         <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B]">
                           Selecione o Voo de Ida ({origin} → {destination})
+                          {selectedAirlineFilter !== "ALL"
+                            ? ` • ${selectedAirlineFilter}`
+                            : ""}
                         </div>
                         <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                          {outboundOffers.slice(0, 25).map((o) => {
+                          {filteredOutboundOffers.slice(0, 25).map((o) => {
                             const selected = selectedOutboundOfferId === o.id;
                             return (
                               <button
@@ -2250,13 +2387,13 @@ export default function AdminAssistedQuotesPage() {
                       </div>
 
                       {/* Lista de Voos de Volta */}
-                      {tripType === "ROUND_TRIP" && returnOffers.length > 0 && (
+                      {tripType === "ROUND_TRIP" && filteredReturnOffers.length > 0 && (
                         <div className="space-y-2">
                           <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B]">
                             Selecione o Voo de Volta ({destination} → {origin})
                           </div>
                           <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                            {returnOffers.slice(0, 25).map((r) => {
+                            {filteredReturnOffers.slice(0, 25).map((r) => {
                               const selected = selectedReturnOfferId === r.id;
                               return (
                                 <button
@@ -2383,6 +2520,7 @@ export default function AdminAssistedQuotesPage() {
                           </div>
                         </div>
                       )}
+                    </div>
                     </div>
                   )}
                 </div>
