@@ -322,10 +322,12 @@ export async function searchFlightsUnifiedGateway(params: {
         lowestRouteRealCash = cashVal;
       }
 
-      const flKey = `${offer.operatingAirlineCode}|${offer.flightNumber}`;
-      const prevFl = realCashByFlight.get(flKey);
-      if (!prevFl || cashVal < prevFl) {
-        realCashByFlight.set(flKey, cashVal);
+      const flCodeOnly = String(offer.flightNumber || "").trim().toUpperCase();
+      if (flCodeOnly) {
+        const prevFl = realCashByFlight.get(flCodeOnly);
+        if (!prevFl || cashVal < prevFl) {
+          realCashByFlight.set(flCodeOnly, cashVal);
+        }
       }
 
       // Garante que o prefixo do voo realmente pertence àquela Cia antes de usar como referência da Cia
@@ -371,10 +373,10 @@ export async function searchFlightsUnifiedGateway(params: {
       if (eco.pricingBreakdown.airlineCashPriceSource === "REAL_ECONOMILHA_MONEY") {
         return eco;
       }
-      const flKey = `${eco.operatingAirlineCode}|${eco.flightNumber}`;
-      // Compara SOMENTE com o mesmo voo ou mesma cia aérea real (nunca mistura tarifa de outra cia ex.: United vs LATAM)
+      const flCodeOnly = String(eco.flightNumber || "").trim().toUpperCase();
+      // Compara SOMENTE com o mesmo código de voo exato (ex.: UA2011) ou mesma cia aérea real (nunca mistura tarifa de outra cia)
       const matchedRealCash =
-        realCashByFlight.get(flKey) ||
+        (flCodeOnly ? realCashByFlight.get(flCodeOnly) : 0) ||
         realCashByAirline[eco.operatingAirlineCode] ||
         0;
 

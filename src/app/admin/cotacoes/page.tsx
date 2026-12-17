@@ -1732,7 +1732,7 @@ export default function AdminAssistedQuotesPage() {
                           Selecione o Voo de Ida ({origin} → {destination})
                         </div>
                         <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                          {outboundOffers.slice(0, 8).map((o) => {
+                          {outboundOffers.slice(0, 25).map((o) => {
                             const selected = selectedOutboundOfferId === o.id;
                             return (
                               <button
@@ -1861,7 +1861,7 @@ export default function AdminAssistedQuotesPage() {
                             Selecione o Voo de Volta ({destination} → {origin})
                           </div>
                           <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                            {returnOffers.slice(0, 8).map((r) => {
+                            {returnOffers.slice(0, 25).map((r) => {
                               const selected = selectedReturnOfferId === r.id;
                               return (
                                 <button
