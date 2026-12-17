@@ -28,6 +28,10 @@ import {
   type RealCalendarDayPrice,
 } from "@/components/AttendantMonthlyCalendar";
 import {
+  CurrencyBrlInput,
+  FormattedIntegerInput,
+} from "@/components/FormattedValueInputs";
+import {
   ArrowLeft,
   ArrowRight,
   Calendar,
@@ -2676,13 +2680,10 @@ export default function AdminAssistedQuotesPage() {
                       <label className="block text-[11px] font-bold text-gray-700 mb-1">
                         Total de Milhas Estimado
                       </label>
-                      <input
-                        type="number"
-                        min={0}
-                        step={100}
+                      <FormattedIntegerInput
                         value={totalMilesRequired}
-                        onChange={(e) => setTotalMilesRequired(e.target.value)}
-                        placeholder="Ex.: 36000"
+                        onChangeValue={(raw) => setTotalMilesRequired(raw)}
+                        placeholder="Ex.: 36.000"
                         className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-bold"
                       />
                     </div>
@@ -2690,13 +2691,10 @@ export default function AdminAssistedQuotesPage() {
                       <label className="block text-[11px] font-bold text-sky-800 mb-1">
                         Custo Estimado Milhas + Taxas (R$)
                       </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min={0}
+                      <CurrencyBrlInput
                         value={milesCostTotal}
-                        onChange={(e) => setMilesCostTotal(e.target.value)}
-                        placeholder="Ex.: 980.00"
+                        onChangeValue={(raw) => setMilesCostTotal(raw)}
+                        placeholder="R$ 0,00"
                         className="w-full rounded-xl border border-sky-300 bg-sky-50/40 px-3 py-2 text-xs font-mono font-bold text-sky-900"
                       />
                     </div>
@@ -2729,29 +2727,21 @@ export default function AdminAssistedQuotesPage() {
                           Recalcular Sing (50%)
                         </button>
                       </div>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min={0}
+                      <CurrencyBrlInput
                         value={airlineDirectReferencePrice}
-                        onChange={(e) =>
-                          setAirlineDirectReferencePrice(e.target.value)
-                        }
-                        placeholder="Ex.: 1890.00"
-                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono"
+                        onChangeValue={(raw) => setAirlineDirectReferencePrice(raw)}
+                        placeholder="R$ 0,00"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-semibold"
                       />
                     </div>
                     <div>
                       <label className="block text-[11px] font-extrabold text-emerald-800 mb-1">
                         Valor Final Proposto Sing (R$) *
                       </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min={0}
+                      <CurrencyBrlInput
                         value={singTotalPrice}
-                        onChange={(e) => setSingTotalPrice(e.target.value)}
-                        placeholder="Ex.: 1435.00"
+                        onChangeValue={(raw) => setSingTotalPrice(raw)}
+                        placeholder="R$ 0,00"
                         className="w-full rounded-xl border-2 border-emerald-400 bg-emerald-50/40 px-3 py-2 text-xs font-mono font-black text-emerald-800"
                       />
                     </div>
@@ -2763,13 +2753,11 @@ export default function AdminAssistedQuotesPage() {
                       <label className="block text-[10px] font-bold uppercase text-amber-900 mb-1">
                         Crédito / Reembolso a Deduzir (R$)
                       </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min={0}
+                      <CurrencyBrlInput
                         value={creditDeductionBrl}
-                        onChange={(e) => setCreditDeductionBrl(e.target.value)}
-                        placeholder="0,00 (opcional)"
+                        onChangeValue={(raw) => setCreditDeductionBrl(raw)}
+                        emptyWhenZero
+                        placeholder="R$ 0,00 (opcional)"
                         className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-mono font-bold text-amber-950"
                       />
                     </div>

@@ -3,6 +3,10 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
+  CurrencyBrlInput,
+  FormattedIntegerInput,
+} from "@/components/FormattedValueInputs";
+import {
   SlidersHorizontal,
   Save,
   CheckCircle2,
@@ -1518,16 +1522,14 @@ export default function AdminPricingPage() {
                       : cia}{" "}
                     (R$)
                   </label>
-                  <input
-                    type="number"
-                    step="0.5"
+                  <CurrencyBrlInput
                     value={config.mileCostPerThousand[cia]}
-                    onChange={(e) =>
+                    onChangeValue={(_, num) =>
                       setConfig({
                         ...config,
                         mileCostPerThousand: {
                           ...config.mileCostPerThousand,
-                          [cia]: Number(e.target.value),
+                          [cia]: num,
                         },
                       })
                     }
@@ -1700,12 +1702,9 @@ export default function AdminPricingPage() {
                             </div>
                           </td>
                           <td className="py-2 px-3">
-                            <input
-                              type="number"
-                              step="500"
-                              min={1000}
+                            <FormattedIntegerInput
                               value={rule.milesPerLegPerPax}
-                              onChange={(e) =>
+                              onChangeValue={(_, num) =>
                                 setFixedAwardRules((prev) =>
                                   prev.map((item, i) =>
                                     i === idx
@@ -1713,7 +1712,7 @@ export default function AdminPricingPage() {
                                           ...item,
                                           milesPerLegPerPax: Math.max(
                                             0,
-                                            Math.round(Number(e.target.value) || 0)
+                                            Math.round(num)
                                           ),
                                         }
                                       : item
@@ -1815,11 +1814,9 @@ export default function AdminPricingPage() {
                 <label className="block text-[11px] text-zinc-400 mb-1">
                   Milhas Retornadas na API
                 </label>
-                <input
-                  type="number"
-                  step="500"
+                <FormattedIntegerInput
                   value={simMilesAmount}
-                  onChange={(e) => setSimMilesAmount(Number(e.target.value))}
+                  onChangeValue={(_, num) => setSimMilesAmount(num)}
                   className="w-full rounded-xl bg-white/5 border border-white/15 px-3 py-2 font-mono text-xs font-bold text-white"
                 />
               </div>
@@ -1827,11 +1824,9 @@ export default function AdminPricingPage() {
                 <label className="block text-[11px] text-zinc-400 mb-1">
                   Taxas de Embarque (R$)
                 </label>
-                <input
-                  type="number"
-                  step="0.5"
+                <CurrencyBrlInput
                   value={simBoardingTax}
-                  onChange={(e) => setSimBoardingTax(Number(e.target.value))}
+                  onChangeValue={(_, num) => setSimBoardingTax(num)}
                   className="w-full rounded-xl bg-white/5 border border-white/15 px-3 py-2 font-mono text-xs font-bold text-white"
                 />
               </div>
@@ -1839,13 +1834,9 @@ export default function AdminPricingPage() {
                 <label className="block text-[11px] text-zinc-400 mb-1">
                   Valor na Cia c/ Taxas (R$)
                 </label>
-                <input
-                  type="number"
-                  step="10"
+                <CurrencyBrlInput
                   value={simDirectAirlineCashPrice}
-                  onChange={(e) =>
-                    setSimDirectAirlineCashPrice(Number(e.target.value))
-                  }
+                  onChangeValue={(_, num) => setSimDirectAirlineCashPrice(num)}
                   className="w-full rounded-xl bg-white/5 border border-white/15 px-3 py-2 font-mono text-xs font-bold text-white"
                 />
               </div>

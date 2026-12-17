@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { CurrencyBrlInput } from "@/components/FormattedValueInputs";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -394,13 +395,11 @@ export function CrmPostSaleDrawerSection({
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Taxa / Diferença Cobrada do Cliente (+R$)
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
+                <CurrencyBrlInput
                   value={clientExtraFee}
-                  onChange={(e) => setClientExtraFee(e.target.value)}
-                  placeholder="0,00"
+                  onChangeValue={(raw) => setClientExtraFee(raw)}
+                  emptyWhenZero
+                  placeholder="R$ 0,00"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
                 />
               </div>
@@ -408,13 +407,11 @@ export function CrmPostSaleDrawerSection({
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Estorno / Reembolso Devolvido ao Cliente (-R$)
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
+                <CurrencyBrlInput
                   value={clientRefund}
-                  onChange={(e) => setClientRefund(e.target.value)}
-                  placeholder="0,00"
+                  onChangeValue={(raw) => setClientRefund(raw)}
+                  emptyWhenZero
+                  placeholder="R$ 0,00"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
                 />
               </div>
@@ -422,12 +419,12 @@ export function CrmPostSaleDrawerSection({
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Ajuste Fornecedor (+custo extra / -estorno recebido)
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
+                <CurrencyBrlInput
                   value={supplierAdjustment}
-                  onChange={(e) => setSupplierAdjustment(e.target.value)}
-                  placeholder="Ex.: -450 ou 180"
+                  onChangeValue={(raw) => setSupplierAdjustment(raw)}
+                  allowNegative
+                  emptyWhenZero
+                  placeholder="Ex.: -R$ 450,00 ou R$ 180,00"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
                 />
               </div>

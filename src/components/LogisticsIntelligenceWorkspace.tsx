@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
+import { CurrencyBrlInput } from "@/components/FormattedValueInputs";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -2348,10 +2349,9 @@ export function LogisticsIntelligenceWorkspace({
                 <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
                   Total do Grupo (R$)
                 </label>
-                <input
-                  type="number"
+                <CurrencyBrlInput
                   value={manualAirPrice}
-                  onChange={(e) => setManualAirPrice(e.target.value)}
+                  onChangeValue={(raw) => setManualAirPrice(raw)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono font-bold"
                 />
               </div>
@@ -2872,13 +2872,9 @@ export function LogisticsIntelligenceWorkspace({
                       ? "Valor do Pacote (R$) *"
                       : "Valor Unitário (R$) *"}
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={0}
+                  <CurrencyBrlInput
                     value={qPricingModel === "FIXED_PACKAGE" ? qBasePrice : qUnitPrice}
-                    onChange={(e) => {
-                      const val = Number(e.target.value) || 0;
+                    onChangeValue={(_, val) => {
                       if (qPricingModel === "FIXED_PACKAGE") setQBasePrice(val);
                       else setQUnitPrice(val);
                     }}
@@ -2942,11 +2938,10 @@ export function LogisticsIntelligenceWorkspace({
                           <label className="block text-[10px] font-bold text-slate-600">
                             Combustível extra (R$)
                           </label>
-                          <input
-                            type="number"
-                            min={0}
+                          <CurrencyBrlInput
                             value={qFuelCost}
-                            onChange={(e) => setQFuelCost(Number(e.target.value) || 0)}
+                            onChangeValue={(_, num) => setQFuelCost(num)}
+                            emptyWhenZero
                             className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono"
                           />
                         </div>
@@ -2956,11 +2951,10 @@ export function LogisticsIntelligenceWorkspace({
                           <label className="block text-[10px] font-bold text-slate-600">
                             Pedágios extras (R$)
                           </label>
-                          <input
-                            type="number"
-                            min={0}
+                          <CurrencyBrlInput
                             value={qTollCost}
-                            onChange={(e) => setQTollCost(Number(e.target.value) || 0)}
+                            onChangeValue={(_, num) => setQTollCost(num)}
+                            emptyWhenZero
                             className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono"
                           />
                         </div>
@@ -2970,11 +2964,10 @@ export function LogisticsIntelligenceWorkspace({
                           <label className="block text-[10px] font-bold text-slate-600">
                             Estacionamento (R$)
                           </label>
-                          <input
-                            type="number"
-                            min={0}
+                          <CurrencyBrlInput
                             value={qParkingCost}
-                            onChange={(e) => setQParkingCost(Number(e.target.value) || 0)}
+                            onChangeValue={(_, num) => setQParkingCost(num)}
+                            emptyWhenZero
                             className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono"
                           />
                         </div>
@@ -3230,12 +3223,9 @@ export function LogisticsIntelligenceWorkspace({
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Diária (R$)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={0}
+                  <CurrencyBrlInput
                     value={hNightlyRate}
-                    onChange={(e) => setHNightlyRate(Number(e.target.value) || 0)}
+                    onChangeValue={(_, num) => setHNightlyRate(num)}
                     className="w-full rounded-xl border border-slate-300 px-2.5 py-2 font-mono font-bold"
                   />
                 </div>
@@ -3412,12 +3402,9 @@ export function LogisticsIntelligenceWorkspace({
                   <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                     Diária (R$)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
+                  <CurrencyBrlInput
                     value={carDailyRate}
-                    onChange={(e) => setCarDailyRate(Number(e.target.value))}
+                    onChangeValue={(_, num) => setCarDailyRate(num)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono font-bold"
                   />
                 </div>
@@ -3425,12 +3412,10 @@ export function LogisticsIntelligenceWorkspace({
                   <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                     Seguro (R$)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
+                  <CurrencyBrlInput
                     value={carInsurance}
-                    onChange={(e) => setCarInsurance(Number(e.target.value))}
+                    onChangeValue={(_, num) => setCarInsurance(num)}
+                    emptyWhenZero
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono"
                   />
                 </div>
@@ -3438,12 +3423,10 @@ export function LogisticsIntelligenceWorkspace({
                   <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                     Taxas (R$)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
+                  <CurrencyBrlInput
                     value={carTaxes}
-                    onChange={(e) => setCarTaxes(Number(e.target.value))}
+                    onChangeValue={(_, num) => setCarTaxes(num)}
+                    emptyWhenZero
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono"
                   />
                 </div>

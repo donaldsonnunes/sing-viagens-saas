@@ -4,6 +4,10 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
 import {
+  CurrencyBrlInput,
+  FormattedIntegerInput,
+} from "@/components/FormattedValueInputs";
+import {
   Activity,
   Tag,
   Users,
@@ -599,15 +603,26 @@ export function AdminV3ModulesPanel({
               <option value="FIXED">Valor Fixo (R$)</option>
               <option value="PERCENT">Percentual (%)</option>
             </select>
-            <input
-              type="number"
-              required
-              min={1}
-              value={couponValue}
-              onChange={(e) => setCouponValue(Number(e.target.value))}
-              placeholder="Valor"
-              className="px-3 py-2 rounded-xl border border-zinc-300 text-xs font-mono"
-            />
+            {couponType === "FIXED" ? (
+              <CurrencyBrlInput
+                value={couponValue}
+                onChangeValue={(_, num) => setCouponValue(num)}
+                required
+                placeholder="Valor R$"
+                className="px-3 py-2 rounded-xl border border-zinc-300 text-xs font-mono"
+              />
+            ) : (
+              <input
+                type="number"
+                required
+                min={1}
+                max={100}
+                value={couponValue}
+                onChange={(e) => setCouponValue(Number(e.target.value))}
+                placeholder="Percentual %"
+                className="px-3 py-2 rounded-xl border border-zinc-300 text-xs font-mono"
+              />
+            )}
             <input
               type="text"
               placeholder="Descrição do cupom"
@@ -615,11 +630,10 @@ export function AdminV3ModulesPanel({
               onChange={(e) => setCouponDesc(e.target.value)}
               className="col-span-2 sm:col-span-1 px-3 py-2 rounded-xl border border-zinc-300 text-xs"
             />
-            <input
-              type="number"
-              min={0}
+            <CurrencyBrlInput
               value={couponMinOrder}
-              onChange={(e) => setCouponMinOrder(Number(e.target.value))}
+              onChangeValue={(_, num) => setCouponMinOrder(num)}
+              emptyWhenZero
               placeholder="Pedido mín. R$"
               className="px-3 py-2 rounded-xl border border-zinc-300 text-xs font-mono"
             />
@@ -1068,14 +1082,21 @@ export function AdminV3ModulesPanel({
               <label className="block text-[11px] font-bold text-zinc-600 mb-1">
                 Valor Máx. ({alertPriceType === "MILES" ? "milhas" : "R$"}) *
               </label>
-              <input
-                type="number"
-                required
-                min={1}
-                value={alertMaxPrice}
-                onChange={(e) => setAlertMaxPrice(Number(e.target.value))}
-                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-mono font-bold text-[#09090B]"
-              />
+              {alertPriceType === "MILES" ? (
+                <FormattedIntegerInput
+                  value={alertMaxPrice}
+                  onChangeValue={(_, num) => setAlertMaxPrice(num)}
+                  required
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-mono font-bold text-[#09090B]"
+                />
+              ) : (
+                <CurrencyBrlInput
+                  value={alertMaxPrice}
+                  onChangeValue={(_, num) => setAlertMaxPrice(num)}
+                  required
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-mono font-bold text-[#09090B]"
+                />
+              )}
             </div>
           </div>
 

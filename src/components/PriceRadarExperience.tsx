@@ -5,6 +5,7 @@ import Link from "next/link";
 import { isSameCityAirports } from "@/data/airports";
 import { AirportCombobox } from "@/components/AirportCombobox";
 import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
+import { CurrencyBrlInput } from "@/components/FormattedValueInputs";
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -544,12 +545,12 @@ export function PriceRadarExperience({
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-zinc-400">
                     R$
                   </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
+                  <CurrencyBrlInput
                     value={compareInputBrl}
-                    onChange={(e) => setCompareInputBrl(e.target.value)}
-                    placeholder={`Ex.: ${history.averageBrl}`}
+                    onChangeValue={(raw) => setCompareInputBrl(raw)}
+                    showPrefix={false}
+                    emptyWhenZero
+                    placeholder={`Ex.: ${history.averageBrl.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                     className="w-full pl-10 pr-4 py-3 rounded-xl bg-zinc-50 border border-zinc-200 font-mono text-sm font-bold text-[#09090B] focus:outline-none focus:border-[#BD9472]"
                   />
                 </div>

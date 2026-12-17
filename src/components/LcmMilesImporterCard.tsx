@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { CurrencyBrlInput } from "@/components/FormattedValueInputs";
 import {
   Bot,
   Check,
@@ -148,14 +149,10 @@ export function LcmMilesImporterCard({
             </label>
             <div className="flex items-center gap-2 text-xs">
               <span className="text-zinc-500 font-semibold">Acréscimo (R$):</span>
-              <input
-                type="number"
-                step="0.10"
-                min={0}
-                max={20}
+              <CurrencyBrlInput
                 value={safetyBuffer}
-                onChange={(e) => setSafetyBuffer(e.target.value)}
-                className="w-20 rounded-lg border border-zinc-300 px-2 py-1 font-mono text-xs font-bold text-[#172C3B]"
+                onChangeValue={(raw) => setSafetyBuffer(raw)}
+                className="w-24 rounded-lg border border-zinc-300 px-2 py-1 font-mono text-xs font-bold text-[#172C3B]"
               />
             </div>
           </div>

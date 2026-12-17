@@ -3,6 +3,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  CurrencyBrlInput,
+  FormattedIntegerInput,
+} from "@/components/FormattedValueInputs";
+import {
   ACTIVE_DEMAND_PIPELINE,
   ALL_DEMAND_STATUSES,
   buildTelegramSupplierShareMessage,
@@ -2387,13 +2391,10 @@ export default function AdminCrmPage() {
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
                       Total de Milhas da Viagem
                     </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={100}
+                    <FormattedIntegerInput
                       value={formTotalMiles}
-                      onChange={(e) => setFormTotalMiles(e.target.value)}
-                      placeholder="Ex.: 34000"
+                      onChangeValue={(raw) => setFormTotalMiles(raw)}
+                      placeholder="Ex.: 34.000"
                       className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-bold text-[#172C3B]"
                     />
                   </div>
@@ -2402,13 +2403,10 @@ export default function AdminCrmPage() {
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
                       Valor de Compra das Milhas (R$)
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={0}
+                    <CurrencyBrlInput
                       value={formMilesPurchaseAmount}
-                      onChange={(e) => setFormMilesPurchaseAmount(e.target.value)}
-                      placeholder="Ex.: 780.00"
+                      onChangeValue={(raw) => setFormMilesPurchaseAmount(raw)}
+                      placeholder="R$ 0,00"
                       className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-extrabold text-sky-800"
                     />
                   </div>
@@ -2557,12 +2555,10 @@ export default function AdminCrmPage() {
                     <label className="block text-[11px] font-bold text-gray-700 mb-1">
                       Valor Final ao Cliente (R$) *
                     </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={1}
+                    <CurrencyBrlInput
                       value={formFinalAmount}
-                      onChange={(e) => setFormFinalAmount(e.target.value)}
+                      onChangeValue={(raw) => setFormFinalAmount(raw)}
+                      placeholder="R$ 0,00"
                       className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-extrabold text-emerald-700"
                     />
                   </div>
