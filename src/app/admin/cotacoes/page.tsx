@@ -104,6 +104,20 @@ function formatSavedAtLabel(iso?: string | null): string {
   });
 }
 
+function ensureUniqueOfferIds(list: FlightOfferResult[]): FlightOfferResult[] {
+  const seen = new Set<string>();
+  return list.map((item, idx) => {
+    const baseId = String(item.id || `offer-${idx + 1}`);
+    if (!seen.has(baseId)) {
+      seen.add(baseId);
+      return item;
+    }
+    const uniqueId = `${baseId}-${item.flightNumber || "fl"}-${idx + 1}`;
+    seen.add(uniqueId);
+    return { ...item, id: uniqueId };
+  });
+}
+
 export default function AdminAssistedQuotesPage() {
   const [quotes, setQuotes] = useState<AssistedQuoteItem[]>([]);
   const [stats, setStats] = useState<AssistedQuoteStatsSummary | null>(null);
@@ -311,10 +325,10 @@ export default function AdminAssistedQuotesPage() {
                 setChildrenAgesInput(snap.childrenAgesInput);
               }
               if (Array.isArray(snap.outboundOffers)) {
-                setOutboundOffers(snap.outboundOffers);
+                setOutboundOffers(ensureUniqueOfferIds(snap.outboundOffers));
               }
               if (Array.isArray(snap.returnOffers)) {
-                setReturnOffers(snap.returnOffers);
+                setReturnOffers(ensureUniqueOfferIds(snap.returnOffers));
               }
               if (Array.isArray(snap.fixedAwardOpps)) {
                 setFixedAwardOpps(snap.fixedAwardOpps);
@@ -523,9 +537,15 @@ export default function AdminAssistedQuotesPage() {
 
     if (snap) {
       setOutboundOffers(
-        Array.isArray(snap.outboundOffers) ? snap.outboundOffers : []
+        Array.isArray(snap.outboundOffers)
+          ? ensureUniqueOfferIds(snap.outboundOffers)
+          : []
       );
-      setReturnOffers(Array.isArray(snap.returnOffers) ? snap.returnOffers : []);
+      setReturnOffers(
+        Array.isArray(snap.returnOffers)
+          ? ensureUniqueOfferIds(snap.returnOffers)
+          : []
+      );
       setFixedAwardOpps(
         Array.isArray(snap.fixedAwardOpps) ? snap.fixedAwardOpps : []
       );
@@ -577,57 +597,53 @@ export default function AdminAssistedQuotesPage() {
     outOffer: FlightOfferResult | null,
     retOffer: FlightOfferResult | null
   ) => {
-    if (!outOffer) return;
+    if (!outOffer && !retOffer) return;
+    const isOneWay = tripType === "ONE_WAY";
     const isCombined =
-      outOffer.priceScope === "ROUND_TRIP_COMBINED" || tripType === "ONE_WAY";
+      Boolean(outOffer && outOffer.priceScope === "ROUND_TRIP_COMBINED") ||
+      isOneWay;
 
-    setAirline(outOffer.operatingAirlineName);
-    setFlightCode(outOffer.flightNumber);
-    setOutboundDepartureTime(outOffer.departureTime);
-    setOutboundArrivalTime(outOffer.arrivalTime);
+    if (outOffer) {
+      setAirline(outOffer.operatingAirlineName);
+      setFlightCode(outOffer.flightNumber);
+      setOutboundDepartureTime(outOffer.departureTime);
+      setOutboundArrivalTime(outOffer.arrivalTime);
+    }
 
-    const outMiles = outOffer.pricingBreakdown.totalMilesRequired || 0;
-    const outCost = outOffer.pricingBreakdown.totalMilesCostWithTaxes || 0;
-    const outSing = outOffer.pricingBreakdown.singFinalSalePriceTotal || 0;
-    const outDirect = outOffer.pricingBreakdown.airlineDirectCashPriceTotal || outSing;
+    const outMiles = outOffer ? outOffer.pricingBreakdown.totalMilesRequired || 0 : 0;
+    const outCost = outOffer ? outOffer.pricingBreakdown.totalMilesCostWithTaxes || 0 : 0;
+    const outSing = outOffer ? outOffer.pricingBreakdown.singFinalSalePriceTotal || 0 : 0;
+    const outDirect = outOffer
+      ? outOffer.pricingBreakdown.airlineDirectCashPriceTotal || outSing
+      : 0;
 
     if (!isCombined && retOffer) {
       setReturnAirline(retOffer.operatingAirlineName);
       setReturnFlightCode(retOffer.flightNumber);
       setReturnDepartureTime(retOffer.departureTime);
       setReturnArrivalTime(retOffer.arrivalTime);
-      setTotalMilesRequired(
-        String(outMiles + (retOffer.pricingBreakdown.totalMilesRequired || 0))
-      );
-      setMilesCostTotal(
-        String(
-          Math.round(
-            (outCost + (retOffer.pricingBreakdown.totalMilesCostWithTaxes || 0)) * 100
-          ) / 100
-        )
-      );
-      setSingTotalPrice(
-        String(
-          Math.round(
-            (outSing + (retOffer.pricingBreakdown.singFinalSalePriceTotal || 0)) * 100
-          ) / 100
-        )
-      );
+
+      const retMiles = retOffer.pricingBreakdown.totalMilesRequired || 0;
+      const retCost = retOffer.pricingBreakdown.totalMilesCostWithTaxes || 0;
+      const retSing = retOffer.pricingBreakdown.singFinalSalePriceTotal || 0;
+      const retDirect =
+        retOffer.pricingBreakdown.airlineDirectCashPriceTotal || retSing || 0;
+
+      setTotalMilesRequired(String(outMiles + retMiles));
+      setMilesCostTotal(String(Math.round((outCost + retCost) * 100) / 100));
+      setSingTotalPrice(String(Math.round((outSing + retSing) * 100) / 100));
       setAirlineDirectReferencePrice(
-        String(
-          Math.round(
-            (outDirect +
-              (retOffer.pricingBreakdown.airlineDirectCashPriceTotal ||
-                retOffer.pricingBreakdown.singFinalSalePriceTotal ||
-                0)) *
-              100
-          ) / 100
-        )
+        String(Math.round((outDirect + retDirect) * 100) / 100)
       );
-    } else {
-      if (isCombined && outOffer.returnFlightNumber) {
+    } else if (outOffer) {
+      if (!isOneWay && outOffer.returnFlightNumber) {
         setReturnAirline(outOffer.operatingAirlineName);
         setReturnFlightCode(outOffer.returnFlightNumber);
+      } else {
+        setReturnAirline("");
+        setReturnFlightCode("");
+        setReturnDepartureTime("");
+        setReturnArrivalTime("");
       }
       setTotalMilesRequired(String(outMiles));
       setMilesCostTotal(String(Math.round(outCost * 100) / 100));
@@ -640,12 +656,14 @@ export default function AdminAssistedQuotesPage() {
         const raw = window.localStorage.getItem(LAST_SEARCH_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          parsed.selectedOutboundOfferId = outOffer.id;
+          if (outOffer) {
+            parsed.selectedOutboundOfferId = outOffer.id;
+            parsed.airline = outOffer.operatingAirlineName;
+            parsed.flightCode = outOffer.flightNumber;
+            parsed.outboundDepartureTime = outOffer.departureTime;
+            parsed.outboundArrivalTime = outOffer.arrivalTime;
+          }
           parsed.selectedReturnOfferId = retOffer ? retOffer.id : null;
-          parsed.airline = outOffer.operatingAirlineName;
-          parsed.flightCode = outOffer.flightNumber;
-          parsed.outboundDepartureTime = outOffer.departureTime;
-          parsed.outboundArrivalTime = outOffer.arrivalTime;
           if (!isCombined && retOffer) {
             parsed.returnAirline = retOffer.operatingAirlineName;
             parsed.returnFlightCode = retOffer.flightNumber;
@@ -735,9 +753,11 @@ export default function AdminAssistedQuotesPage() {
         setErrorMsg(data.error || "Não foi possível consultar voos agora.");
         return;
       }
-      const outs: FlightOfferResult[] = Array.isArray(data.offers) ? data.offers : [];
+      const outs: FlightOfferResult[] = Array.isArray(data.offers)
+        ? ensureUniqueOfferIds(data.offers)
+        : [];
       const rets: FlightOfferResult[] = Array.isArray(data.returnOffers)
-        ? data.returnOffers
+        ? ensureUniqueOfferIds(data.returnOffers)
         : [];
       setOutboundOffers(outs);
       setReturnOffers(rets);
@@ -2109,25 +2129,32 @@ export default function AdminAssistedQuotesPage() {
                                 onClick={() => {
                                   setSelectedOutboundOfferId(o.id);
                                   const ret =
-                                    returnOffers.find(
-                                      (r) => r.id === selectedReturnOfferId
-                                    ) ||
-                                    returnOffers[0] ||
-                                    null;
+                                    tripType === "ROUND_TRIP"
+                                      ? returnOffers.find(
+                                          (r) => r.id === selectedReturnOfferId
+                                        ) ||
+                                        returnOffers[0] ||
+                                        null
+                                      : null;
                                   applySelectedOffersToPricing(o, ret);
                                 }}
                                 className={`w-full text-left rounded-xl border p-3 transition flex flex-wrap items-center justify-between gap-2 text-xs ${
                                   selected
-                                    ? "border-[#BD9472] bg-[#FAF8F5] ring-2 ring-[#BD9472]/35"
+                                    ? "border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/30"
                                     : "border-gray-200 bg-white hover:border-[#BD9472]"
                                 }`}
                               >
                                 <div>
-                                  <div className="font-extrabold text-[#172C3B]">
-                                    {o.operatingAirlineName} •{" "}
+                                  <div className="font-extrabold text-[#172C3B] flex flex-wrap items-center gap-1.5">
+                                    <span>{o.operatingAirlineName} •</span>
                                     <span className="font-mono text-orange-600">
                                       {o.flightNumber}
                                     </span>
+                                    {selected && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold uppercase">
+                                        ✓ Selecionado na Etapa 3
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="font-mono text-[11px] text-gray-700">
                                     {o.departureTime} → {o.arrivalTime} •{" "}
@@ -2247,16 +2274,21 @@ export default function AdminAssistedQuotesPage() {
                                   }}
                                   className={`w-full text-left rounded-xl border p-3 transition flex flex-wrap items-center justify-between gap-2 text-xs ${
                                     selected
-                                      ? "border-[#BD9472] bg-[#FAF8F5] ring-2 ring-[#BD9472]/35"
+                                      ? "border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/30"
                                       : "border-gray-200 bg-white hover:border-[#BD9472]"
                                   }`}
                                 >
                                   <div>
-                                    <div className="font-extrabold text-[#172C3B]">
-                                      {r.operatingAirlineName} •{" "}
+                                    <div className="font-extrabold text-[#172C3B] flex flex-wrap items-center gap-1.5">
+                                      <span>{r.operatingAirlineName} •</span>
                                       <span className="font-mono text-orange-600">
                                         {r.flightNumber}
                                       </span>
+                                      {selected && (
+                                        <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold uppercase">
+                                          ✓ Selecionado na Etapa 3
+                                        </span>
+                                      )}
                                     </div>
                                     <div className="font-mono text-[11px] text-gray-700">
                                       {r.departureTime} → {r.arrivalTime} •{" "}
@@ -2357,13 +2389,26 @@ export default function AdminAssistedQuotesPage() {
 
                 {/* Bloco 3: Valores & Detalhes Finais da Cotação (Editáveis) */}
                 <div className="rounded-2xl bg-white border-2 border-[#172C3B]/15 p-6 shadow-xs space-y-4">
-                  <div className="border-b border-gray-100 pb-3">
-                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#BD9472]">
-                      Etapa 3 — Proposta & Valores da Cotação
+                  <div className="border-b border-gray-100 pb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#BD9472]">
+                        Etapa 3 — Proposta & Valores da Cotação
+                      </div>
+                      <h2 className="text-base font-extrabold text-[#172C3B]">
+                        Confirme ou Ajuste os Horários, Milhas e Valor Final Sing
+                      </h2>
                     </div>
-                    <h2 className="text-base font-extrabold text-[#172C3B]">
-                      Confirme ou Ajuste os Horários, Milhas e Valor Final Sing
-                    </h2>
+                    {airline && flightCode && (
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-extrabold">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>
+                          Ida: {airline} ({flightCode} • {outboundDepartureTime})
+                          {tripType === "ROUND_TRIP" && returnFlightCode
+                            ? ` + Volta: ${returnFlightCode} (${returnDepartureTime})`
+                            : ""}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">

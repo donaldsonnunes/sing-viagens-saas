@@ -1381,7 +1381,7 @@ export function normalizeEconomilhaResponseToSplitOffers(
       const stopsDescription = formatStopsDescription(stops, connections);
 
       return {
-        id: `eco-${dirTag}-${airlineInfo.code}-${idx + 1}-${programRaw.toLowerCase()}`,
+        id: `eco-${dirTag}-${programRaw.toLowerCase()}-${airlineInfo.code}-${flightNumber}-${departureTime.replace(/\D/g, "")}-${idx + 1}`,
         offerId,
         offerExpiresAt: expiresAtIso,
         sourceGateway: "ECONOMILHA",

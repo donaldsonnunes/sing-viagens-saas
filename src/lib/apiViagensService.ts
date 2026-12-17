@@ -854,10 +854,8 @@ function normalizeLiveApiViagensToSplitOffers(
     const rawId =
       f?.offer_id ||
       f?.id ||
-      lowestCashOffer?.id ||
       `af_${provider}_${Date.now()}_${idx}`;
-    const offerId =
-      legDirection === "RETURN" ? `${String(rawId)}_ret` : String(rawId);
+    const offerId = `${String(rawId)}_${provider}_${legDirection.toLowerCase()}_${idx}`;
 
     const depIso =
       airfareLeg?.depart_at ||
