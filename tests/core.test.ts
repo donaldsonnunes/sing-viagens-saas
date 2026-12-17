@@ -2076,3 +2076,105 @@ test("Tabelas Fixas & Sweet Spots v5.6: detecta AAdvantage GOL 7.500 mi (domést
   assert.ok(eurBizOpps.some((o) => o.rule.id === "iberia-eur-offpeak-biz" && o.isSweetSpot));
   assert.equal(eurBizOpps[0].rule.id, "iberia-eur-offpeak-biz");
 });
+
+import { normalizeSerpGoogleFlightsPayload } from "@/lib/googleFlightsSerpService";
+
+test("Google Flights SerpApi v5.7: normaliza malha multi-cias estilo Skyscanner e detecta Escala não vinculada", () => {
+  const sampleSerp = {
+    best_flights: [
+      {
+        flights: [
+          {
+            departure_airport: { name: "Jacksonville", id: "JAX", time: "2027-01-26 14:50" },
+            arrival_airport: { name: "Fort Lauderdale", id: "FLL", time: "2027-01-26 16:15" },
+            duration: 85,
+            airline: "Breeze Airways",
+            flight_number: "MX 412",
+          },
+          {
+            departure_airport: { name: "Fort Lauderdale", id: "FLL", time: "2027-01-27 11:20" },
+            arrival_airport: { name: "Panama City", id: "PTY", time: "2027-01-27 14:30" },
+            duration: 190,
+            airline: "Copa Airlines",
+            flight_number: "CM 227",
+          },
+          {
+            departure_airport: { name: "Panama City", id: "PTY", time: "2027-01-28 15:33" },
+            arrival_airport: { name: "Belo Horizonte", id: "CNF", time: "2027-01-29 00:30" },
+            duration: 417,
+            airline: "Copa Airlines",
+            flight_number: "CM 761",
+          },
+        ],
+        layovers: [
+          { duration: 1145, name: "Fort Lauderdale", id: "FLL" },
+          { duration: 1503, name: "Panama City", id: "PTY" },
+        ],
+        total_duration: 3340,
+        price: 5041,
+        extensions: ["Separate tickets booked together"],
+      },
+      {
+        flights: [
+          {
+            departure_airport: { name: "Jacksonville", id: "JAX", time: "2027-01-26 16:06" },
+            arrival_airport: { name: "Atlanta", id: "ATL", time: "2027-01-26 17:23" },
+            duration: 77,
+            airline: "LATAM Airlines",
+            flight_number: "LA 6541",
+          },
+          {
+            departure_airport: { name: "Atlanta", id: "ATL", time: "2027-01-26 18:10" },
+            arrival_airport: { name: "São Paulo", id: "GRU", time: "2027-01-27 05:40" },
+            duration: 570,
+            airline: "LATAM Airlines",
+            flight_number: "LA 8133",
+          },
+          {
+            departure_airport: { name: "São Paulo", id: "GRU", time: "2027-01-27 08:45" },
+            arrival_airport: { name: "Belo Horizonte", id: "CNF", time: "2027-01-27 10:00" },
+            duration: 75,
+            airline: "LATAM Airlines",
+            flight_number: "LA 3210",
+          },
+        ],
+        layovers: [
+          { duration: 47, name: "Atlanta", id: "ATL" },
+          { duration: 185, name: "São Paulo", id: "GRU" },
+        ],
+        total_duration: 954,
+        price: 11263,
+      },
+    ],
+  };
+
+  const normalized = normalizeSerpGoogleFlightsPayload({
+    payload: sampleSerp,
+    searchParams: {
+      origin: "JAX",
+      destination: "CNF",
+      departureDate: "2027-01-26",
+      tripType: "ONE_WAY",
+      adults: 2,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    legDirection: "OUTBOUND",
+    pricingConfig: DEFAULT_DB.pricingConfig,
+  });
+
+  assert.equal(normalized.length, 2);
+  const breezeCopa = normalized[0];
+  assert.equal(breezeCopa.operatingAirlineName, "Breeze Airways + Copa Airlines");
+  assert.equal(breezeCopa.isSeparateTickets, true);
+  assert.match(breezeCopa.stopsDescription, /Escala não vinculada/);
+  assert.equal(breezeCopa.arrivalTime, "00:30 (+3)");
+  assert.equal(breezeCopa.pricingBreakdown.singFinalSalePriceTotal, 5041);
+  assert.equal(breezeCopa.pricingBreakdown.singPricePerPersonAvg, 2521);
+
+  const latam = normalized[1];
+  assert.equal(latam.operatingAirlineName, "LATAM Airlines");
+  assert.equal(latam.isSeparateTickets, false);
+  assert.equal(latam.pricingBreakdown.airlineDirectCashPriceTotal, 11263);
+  assert.equal(latam.pricingBreakdown.airlineCashPriceSource, "REAL_GOOGLE_FLIGHTS");
+});

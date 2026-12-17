@@ -63,8 +63,16 @@ export type EconomilhaProgram =
   | "IBERIA"
   | "BRITISH"
   | "DELTA"
+  | "JETBLUE"
+  | "AIRCANADA"
+  | "AEROMEXICO"
+  | "ALASKA"
+  | "VIRGIN_ATLANTIC"
   | "TURKISH"
   | "QATAR"
+  | "QANTAS"
+  | "ETIHAD"
+  | "FINNAIR"
   | "GOL"
   | "LIVELO"
   | "ESFERA";
@@ -253,11 +261,17 @@ export function mapEconomilhaProgramToAirline(program: string): {
   if (p.includes("latam")) {
     return { code: "LATAM", name: "LATAM Airlines", flightPrefix: "LA" };
   }
+  if (p.includes("smiles_concierge") || p.includes("concierge")) {
+    return { code: "GOL", name: "Smiles Parceiras (Internacional)", flightPrefix: "G3" };
+  }
   if (p.includes("smiles") || p.includes("gol")) {
     return { code: "GOL", name: "GOL Linhas Aéreas", flightPrefix: "G3" };
   }
   if (p.includes("azul") || p.includes("tudoazul")) {
     return { code: "AZUL", name: "Azul Linhas Aéreas", flightPrefix: "AD" };
+  }
+  if (p.includes("tap_star") || p.includes("star_alliance")) {
+    return { code: "TAP", name: "TAP Star Alliance", flightPrefix: "TP" };
   }
   if (p.includes("tap")) {
     return { code: "TAP", name: "TAP Air Portugal", flightPrefix: "TP" };
@@ -270,6 +284,21 @@ export function mapEconomilhaProgramToAirline(program: string): {
   }
   if (p.includes("delta")) {
     return { code: "AMERICAN", name: "Delta Air Lines (SkyMiles)", flightPrefix: "DL" };
+  }
+  if (p.includes("jetblue")) {
+    return { code: "AMERICAN", name: "JetBlue (TrueBlue)", flightPrefix: "B6" };
+  }
+  if (p.includes("aircanada") || p.includes("aeroplan")) {
+    return { code: "AMERICAN", name: "Air Canada (Aeroplan)", flightPrefix: "AC" };
+  }
+  if (p.includes("aeromexico")) {
+    return { code: "AMERICAN", name: "Aeroméxico", flightPrefix: "AM" };
+  }
+  if (p.includes("alaska")) {
+    return { code: "AMERICAN", name: "Alaska Airlines", flightPrefix: "AS" };
+  }
+  if (p.includes("virgin")) {
+    return { code: "IBERIA", name: "Virgin Atlantic", flightPrefix: "VS" };
   }
   if (p.includes("iberia")) {
     return { code: "IBERIA", name: "Iberia Plus (Avios)", flightPrefix: "IB" };
@@ -460,15 +489,41 @@ export function selectProgramsForRoute(origin: Airport, dest: Airport): Economil
     ].includes(c)
   );
   if (isEurope) {
-    return ["IBERIA", "TAP", "AZUL_INTERLINE", "LATAM", "SMILES"];
+    return [
+      "IBERIA",
+      "TAP",
+      "TAP_STAR_ALLIANCE",
+      "SMILES_CONCIERGE",
+      "AZUL_INTERLINE",
+      "LATAM",
+      "BRITISH",
+      "SMILES",
+    ];
   }
   const isNorthAmerica = countries.some((c) =>
     ["eua", "estados unidos", "usa", "canadá", "canada", "méxico", "mexico"].includes(c)
   );
   if (isNorthAmerica) {
-    return ["AADVANTAGE", "AZUL_INTERLINE", "LATAM", "SMILES", "COPA"];
+    return [
+      "AADVANTAGE",
+      "SMILES_CONCIERGE",
+      "AZUL_INTERLINE",
+      "LATAM",
+      "COPA",
+      "DELTA",
+      "JETBLUE",
+      "SMILES",
+    ];
   }
-  return ["AZUL_INTERLINE", "LATAM", "SMILES", "TAP", "COPA"];
+  return [
+    "AZUL_INTERLINE",
+    "SMILES_CONCIERGE",
+    "LATAM",
+    "COPA",
+    "TAP_STAR_ALLIANCE",
+    "SMILES",
+    "TAP",
+  ];
 }
 
 /**
@@ -1177,7 +1232,7 @@ export function normalizeEconomilhaResponseToSplitOffers(
     for (const fl of payload.fares) pushFlight(fl);
   }
 
-  const MAX_PER_PROGRAM = 6;
+  const MAX_PER_PROGRAM = 20;
   const expiresAtIso = new Date(Date.now() + SEARCH_CACHE_TTL_MS).toISOString();
 
   const buildSingleLegOffersFromMap = (
@@ -2142,7 +2197,7 @@ export async function searchFlightsOnEconomilha(params: {
       // Em voos internacionais consulta até 5 programas (incl. Azul Pelo Mundo e cias internacionais);
       // em domésticos consulta os 3 programas (LATAM, Smiles, Azul).
       const isIntlRoute = orig.isInternational || dest.isInternational;
-      const targetPrograms = programs.slice(0, isIntlRoute ? 5 : 3);
+      const targetPrograms = programs.slice(0, isIntlRoute ? 8 : 3);
 
       // Consultas paralelas em DINHEIRO REAL (`priceType: "CASH"`) na própria EconoMilha
       // para obter o preço exato da Cia Aérea voo a voo (ex.: LATAM_CASH R$ 5.631,57/pax)!

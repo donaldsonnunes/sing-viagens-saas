@@ -46,7 +46,8 @@ export interface FlightOfferResult {
   id: string;
   offerId?: string;
   offerExpiresAt?: string;
-  sourceGateway?: "APIVIAGENS" | "ECONOMILHA" | "SING_HYBRID";
+  sourceGateway?: "APIVIAGENS" | "ECONOMILHA" | "GOOGLE_FLIGHTS" | "SING_HYBRID";
+  isSeparateTickets?: boolean;
   loyaltyProgram?: string;
   legDirection?: "OUTBOUND" | "RETURN";
   priceScope?: "PER_LEG" | "ROUND_TRIP_COMBINED";
@@ -83,6 +84,7 @@ export interface FlightOfferResult {
     airlineCashPriceSource?:
       | "REAL_TARIFADO"
       | "REAL_ECONOMILHA_MONEY"
+      | "REAL_GOOGLE_FLIGHTS"
       | "ESTIMATED_FALLBACK";
     grossSpreadDifference: number;
     profitSharePercentApplied: number;

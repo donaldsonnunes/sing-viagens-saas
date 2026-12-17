@@ -2287,6 +2287,11 @@ export default function AdminAssistedQuotesPage() {
                                     <span className="font-mono text-orange-600">
                                       {o.flightNumber}
                                     </span>
+                                    {o.isSeparateTickets && (
+                                      <span className="px-1.5 py-0.5 rounded bg-red-100 border border-red-300 text-red-800 text-[9px] font-extrabold uppercase">
+                                        ⚠️ Escala não vinculada
+                                      </span>
+                                    )}
                                     {selected && (
                                       <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold uppercase">
                                         ✓ Selecionado na Etapa 3
@@ -2356,7 +2361,9 @@ export default function AdminAssistedQuotesPage() {
                                       o.pricingBreakdown.airlineCashPriceSource ===
                                         "REAL_TARIFADO" ||
                                       o.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_ECONOMILHA_MONEY"
+                                        "REAL_ECONOMILHA_MONEY" ||
+                                      o.pricingBreakdown.airlineCashPriceSource ===
+                                        "REAL_GOOGLE_FLIGHTS"
                                         ? "text-gray-500"
                                         : "text-amber-700 font-semibold"
                                     }`}
@@ -2364,15 +2371,19 @@ export default function AdminAssistedQuotesPage() {
                                       o.pricingBreakdown.airlineCashPriceSource ===
                                         "REAL_TARIFADO" ||
                                       o.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_ECONOMILHA_MONEY"
-                                        ? "Tarifa em dinheiro real retornada pela Cia Aérea"
+                                        "REAL_ECONOMILHA_MONEY" ||
+                                      o.pricingBreakdown.airlineCashPriceSource ===
+                                        "REAL_GOOGLE_FLIGHTS"
+                                        ? "Tarifa em dinheiro real retornada pela Cia Aérea / Metabusca"
                                         : "Tarifa em dinheiro desta Cia não retornada pelas APIs (usando estimativa +35%). Confira na Cia e clique em Recalcular Sing (50%) na Etapa 3."
                                     }
                                   >
                                     {o.pricingBreakdown.airlineCashPriceSource ===
                                       "REAL_TARIFADO" ||
                                     o.pricingBreakdown.airlineCashPriceSource ===
-                                      "REAL_ECONOMILHA_MONEY"
+                                      "REAL_ECONOMILHA_MONEY" ||
+                                    o.pricingBreakdown.airlineCashPriceSource ===
+                                      "REAL_GOOGLE_FLIGHTS"
                                       ? "Cia (real): "
                                       : "Cia (est. +35%): "}
                                     {formatBRL(
@@ -2421,6 +2432,11 @@ export default function AdminAssistedQuotesPage() {
                                       <span className="font-mono text-orange-600">
                                         {r.flightNumber}
                                       </span>
+                                      {r.isSeparateTickets && (
+                                        <span className="px-1.5 py-0.5 rounded bg-red-100 border border-red-300 text-red-800 text-[9px] font-extrabold uppercase">
+                                          ⚠️ Escala não vinculada
+                                        </span>
+                                      )}
                                       {selected && (
                                         <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold uppercase">
                                           ✓ Selecionado na Etapa 3
@@ -2490,7 +2506,9 @@ export default function AdminAssistedQuotesPage() {
                                         r.pricingBreakdown.airlineCashPriceSource ===
                                           "REAL_TARIFADO" ||
                                         r.pricingBreakdown.airlineCashPriceSource ===
-                                          "REAL_ECONOMILHA_MONEY"
+                                          "REAL_ECONOMILHA_MONEY" ||
+                                        r.pricingBreakdown.airlineCashPriceSource ===
+                                          "REAL_GOOGLE_FLIGHTS"
                                           ? "text-gray-500"
                                           : "text-amber-700 font-semibold"
                                       }`}
@@ -2498,15 +2516,19 @@ export default function AdminAssistedQuotesPage() {
                                         r.pricingBreakdown.airlineCashPriceSource ===
                                           "REAL_TARIFADO" ||
                                         r.pricingBreakdown.airlineCashPriceSource ===
-                                          "REAL_ECONOMILHA_MONEY"
-                                          ? "Tarifa em dinheiro real retornada pela Cia Aérea"
+                                          "REAL_ECONOMILHA_MONEY" ||
+                                        r.pricingBreakdown.airlineCashPriceSource ===
+                                          "REAL_GOOGLE_FLIGHTS"
+                                          ? "Tarifa em dinheiro real retornada pela Cia Aérea / Metabusca"
                                           : "Tarifa em dinheiro desta Cia não retornada pelas APIs (usando estimativa +35%). Confira na Cia e clique em Recalcular Sing (50%) na Etapa 3."
                                       }
                                     >
                                       {r.pricingBreakdown.airlineCashPriceSource ===
                                         "REAL_TARIFADO" ||
                                       r.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_ECONOMILHA_MONEY"
+                                        "REAL_ECONOMILHA_MONEY" ||
+                                      r.pricingBreakdown.airlineCashPriceSource ===
+                                        "REAL_GOOGLE_FLIGHTS"
                                         ? "Cia (real): "
                                         : "Cia (est. +35%): "}
                                       {formatBRL(

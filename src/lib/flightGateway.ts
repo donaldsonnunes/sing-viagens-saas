@@ -33,14 +33,19 @@ import {
   getRouteIntelligence,
   type RouteIntelligenceRecord,
 } from "@/lib/routeIntelligence";
+import {
+  getSerpApiCredentials,
+  searchFlightsOnGoogleFlightsSerp,
+} from "@/lib/googleFlightsSerpService";
 
 export type FlightProviderMode = "HYBRID" | "APIVIAGENS" | "ECONOMILHA";
 
 export interface UnifiedGatewaySummary {
   providerMode: FlightProviderMode;
-  sourcesUsed: Array<"APIVIAGENS" | "ECONOMILHA">;
+  sourcesUsed: Array<"APIVIAGENS" | "ECONOMILHA" | "GOOGLE_FLIGHTS">;
   apiViagensOffersCount: number;
   economilhaOffersCount: number;
+  googleFlightsOffersCount?: number;
   mergedUniqueOffersCount: number;
   economilhaMode: "ECONOMILHA_LIVE" | "ECONOMILHA_SANDBOX" | "SKIPPED";
 }
@@ -206,6 +211,18 @@ export async function searchFlightsUnifiedGateway(params: {
   };
 
   const isEconomilhaConfigured = Boolean(process.env.ECONOMILHA_API_KEY?.trim());
+  const isSerpGoogleFlightsConfigured = getSerpApiCredentials().isConfigured;
+  const shouldCallGoogleFlights =
+    providerMode === "HYBRID" &&
+    isSerpGoogleFlightsConfigured &&
+    Boolean(params.allowLiveCreditSpend);
+
+  // Quando SerpApi Google Flights está ativa no modo HYBRID, ela já devolve 300+ cias em dinheiro
+  // (poupando os 25 créditos por busca do `tarifado` da APIVIAGENS; se o Google Flights vier vazio,
+  // fazemos fallback automático para APIVIAGENS `CASH_FIRST` logo abaixo!).
+  const shouldCallApiViagensUpfront =
+    shouldCallApiViagens && !(shouldCallGoogleFlights && isEconomilhaConfigured);
+
   // Em modo HYBRID com EconoMilha ativa, evita consulta DUPLICADA de milhas nas 2 APIs:
   // -> EconoMilha faz TODAS as buscas de milhas (LATAM, Smiles, Azul, Internacionais)
   // -> APIVIAGENS faz SOMENTE `tarifado` (1 chamada) exclusivamente para preço real em dinheiro da Cia!
@@ -216,55 +233,79 @@ export async function searchFlightsUnifiedGateway(params: {
       ? "CASH_FIRST"
       : params.strategy || "SMART_ECONOMY";
 
-  const [apiViagensRes, economilhaRes, fallbackHistory] = await Promise.all([
-    shouldCallApiViagens
-      ? searchFlightsWithApiViagensOptimization({
+  const [initialApiViagensRes, economilhaRes, googleFlightsRes, fallbackHistory] =
+    await Promise.all([
+      shouldCallApiViagensUpfront
+        ? searchFlightsWithApiViagensOptimization({
+            searchParams: params.searchParams,
+            pricingConfig: params.pricingConfig,
+            strategy: effectiveApiViagensStrategy,
+            customProviders: params.customProviders,
+            forceRefresh: params.forceRefresh,
+            allowLiveCreditSpend: params.allowLiveCreditSpend,
+          }).then((res) => {
+            if (shouldCallEconomilha && res?.offers?.length) {
+              emitPartialIfFirst(
+                "APIVIAGENS",
+                res.offers,
+                res.returnOffers || [],
+                { telemetry: res.telemetry }
+              );
+            }
+            return res;
+          })
+        : Promise.resolve(null),
+      shouldCallEconomilha
+        ? searchFlightsOnEconomilha({
+            searchParams: params.searchParams,
+            pricingConfig: params.pricingConfig,
+            allowLiveApi: params.allowLiveCreditSpend,
+            forceRefresh: params.forceRefresh,
+          }).then((res) => {
+            if (shouldCallApiViagens && res?.offers?.length) {
+              emitPartialIfFirst(
+                "ECONOMILHA",
+                res.offers,
+                res.returnOffers || [],
+                { priceHistory: res.priceHistory }
+              );
+            }
+            return res;
+          })
+        : Promise.resolve(null),
+      shouldCallGoogleFlights
+        ? searchFlightsOnGoogleFlightsSerp({
+            searchParams: params.searchParams,
+            pricingConfig: params.pricingConfig,
+            allowLiveApi: params.allowLiveCreditSpend,
+            forceRefresh: params.forceRefresh,
+          })
+        : Promise.resolve(null),
+      !shouldCallEconomilha
+        ? fetchRoutePriceHistoryFromEconomilha({
+            origin: params.searchParams.origin,
+            destination: params.searchParams.destination,
+            cabinClass: params.searchParams.cabinClass,
+            pricingConfig: params.pricingConfig,
+            allowLiveApi: params.allowLiveCreditSpend,
+          })
+        : Promise.resolve(null),
+    ]);
+
+  // Fallback automático: se o Google Flights estava ativo mas retornou vazio (ex.: franquia mensal esgotada), aciona APIVIAGENS `CASH_FIRST`
+  const apiViagensRes =
+    !shouldCallApiViagensUpfront &&
+    shouldCallApiViagens &&
+    (!googleFlightsRes || googleFlightsRes.offers.length === 0)
+      ? await searchFlightsWithApiViagensOptimization({
           searchParams: params.searchParams,
           pricingConfig: params.pricingConfig,
           strategy: effectiveApiViagensStrategy,
           customProviders: params.customProviders,
           forceRefresh: params.forceRefresh,
           allowLiveCreditSpend: params.allowLiveCreditSpend,
-        }).then((res) => {
-          if (shouldCallEconomilha && res?.offers?.length) {
-            emitPartialIfFirst(
-              "APIVIAGENS",
-              res.offers,
-              res.returnOffers || [],
-              { telemetry: res.telemetry }
-            );
-          }
-          return res;
         })
-      : Promise.resolve(null),
-    shouldCallEconomilha
-      ? searchFlightsOnEconomilha({
-          searchParams: params.searchParams,
-          pricingConfig: params.pricingConfig,
-          allowLiveApi: params.allowLiveCreditSpend,
-          forceRefresh: params.forceRefresh,
-        }).then((res) => {
-          if (shouldCallApiViagens && res?.offers?.length) {
-            emitPartialIfFirst(
-              "ECONOMILHA",
-              res.offers,
-              res.returnOffers || [],
-              { priceHistory: res.priceHistory }
-            );
-          }
-          return res;
-        })
-      : Promise.resolve(null),
-    !shouldCallEconomilha
-      ? fetchRoutePriceHistoryFromEconomilha({
-          origin: params.searchParams.origin,
-          destination: params.searchParams.destination,
-          cabinClass: params.searchParams.cabinClass,
-          pricingConfig: params.pricingConfig,
-          allowLiveApi: params.allowLiveCreditSpend,
-        })
-      : Promise.resolve(null),
-  ]);
+      : initialApiViagensRes;
 
   const priceHistory = (economilhaRes?.priceHistory ||
     fallbackHistory) as EconomilhaPriceHistory;
@@ -294,25 +335,41 @@ export async function searchFlightsUnifiedGateway(params: {
 
   const apiOutbound = enrichApiOffers(apiViagensRes?.offers || [], "OUTBOUND");
   const apiReturn = enrichApiOffers(apiViagensRes?.returnOffers || [], "RETURN");
+  const googleOutbound = enrichApiOffers(
+    googleFlightsRes?.offers || [],
+    "OUTBOUND"
+  );
+  const googleReturn = enrichApiOffers(
+    googleFlightsRes?.returnOffers || [],
+    "RETURN"
+  );
   const rawEcoOutbound: FlightOfferResult[] = economilhaRes?.offers || [];
   const rawEcoReturn: FlightOfferResult[] = economilhaRes?.returnOffers || [];
 
   const crossPriceAndMergeLeg = (
     apiLegOffers: FlightOfferResult[],
     rawEcoLegOffers: FlightOfferResult[],
+    googleLegOffers: FlightOfferResult[],
     fallbackApiOffers: FlightOfferResult[]
   ): { merged: FlightOfferResult[]; ecoRepriced: FlightOfferResult[] } => {
-    const refPool = apiLegOffers.length > 0 ? apiLegOffers : fallbackApiOffers;
+    const singleTicketGoogleCash = googleLegOffers.filter(
+      (g) => !g.isSeparateTickets && !String(g.operatingAirlineName || "").includes("+")
+    );
+    const refPool = [
+      ...(apiLegOffers.length > 0 ? apiLegOffers : fallbackApiOffers),
+      ...singleTicketGoogleCash,
+    ];
     const realCashByFlight = new Map<string, number>();
     const realCashByAirline: Partial<Record<AirlineKey, number>> = {};
     const realFlightByAirline: Partial<Record<AirlineKey, string>> = {};
     let lowestRouteRealCash = 0;
 
     for (const offer of refPool) {
-      // Só usa como referência de preço real em dinheiro da Cia se realmente veio de `tarifado` (nunca fallback +35%)
+      // Só usa como referência de preço real em dinheiro da Cia se realmente veio de `tarifado` ou `GOOGLE_FLIGHTS` (nunca fallback +35%)
       const isRealCashOffer =
         offer.loyaltyProgram === "tarifado" ||
-        offer.pricingBreakdown.airlineCashPriceSource === "REAL_TARIFADO";
+        offer.pricingBreakdown.airlineCashPriceSource === "REAL_TARIFADO" ||
+        offer.pricingBreakdown.airlineCashPriceSource === "REAL_GOOGLE_FLIGHTS";
       if (!isRealCashOffer) continue;
 
       const cashVal = Number(offer.pricingBreakdown.airlineDirectCashPriceTotal || 0);
@@ -322,11 +379,14 @@ export async function searchFlightsUnifiedGateway(params: {
         lowestRouteRealCash = cashVal;
       }
 
-      const flCodeOnly = String(offer.flightNumber || "").trim().toUpperCase();
-      if (flCodeOnly) {
-        const prevFl = realCashByFlight.get(flCodeOnly);
+      const flCodePrimary = String(offer.flightNumber || "")
+        .split("/")[0]
+        .trim()
+        .toUpperCase();
+      if (flCodePrimary) {
+        const prevFl = realCashByFlight.get(flCodePrimary);
         if (!prevFl || cashVal < prevFl) {
-          realCashByFlight.set(flCodeOnly, cashVal);
+          realCashByFlight.set(flCodePrimary, cashVal);
         }
       }
 
@@ -393,8 +453,12 @@ export async function searchFlightsUnifiedGateway(params: {
     });
 
     const dedupMap = new Map<string, FlightOfferResult>();
-    for (const offer of [...apiLegOffers, ...ecoRepriced]) {
-      const key = `${offer.operatingAirlineCode}|${offer.flightNumber}|${offer.departureTime}|${offer.stops}`;
+    for (const offer of [...apiLegOffers, ...googleLegOffers, ...ecoRepriced]) {
+      const primaryFl = String(offer.flightNumber || "")
+        .split("/")[0]
+        .trim()
+        .toUpperCase();
+      const key = `${offer.operatingAirlineName}|${primaryFl}|${offer.departureTime}|${offer.stops}`;
       const existing = dedupMap.get(key);
       if (!existing) {
         dedupMap.set(key, offer);
@@ -421,11 +485,12 @@ export async function searchFlightsUnifiedGateway(params: {
   const outboundMergedRes = crossPriceAndMergeLeg(
     apiOutbound,
     rawEcoOutbound,
+    googleOutbound,
     apiOutbound
   );
   const returnMergedRes =
     params.searchParams.tripType === "ROUND_TRIP"
-      ? crossPriceAndMergeLeg(apiReturn, rawEcoReturn, apiOutbound)
+      ? crossPriceAndMergeLeg(apiReturn, rawEcoReturn, googleReturn, apiOutbound)
       : { merged: [], ecoRepriced: [] };
 
   const mergedOffers = filterOffersBySeatAvailability(
@@ -559,12 +624,16 @@ export async function searchFlightsUnifiedGateway(params: {
   const sourcesUsed: UnifiedGatewaySummary["sourcesUsed"] = [];
   if (apiOffers.length > 0) sourcesUsed.push("APIVIAGENS");
   if (ecoOffers.length > 0) sourcesUsed.push("ECONOMILHA");
+  if (googleOutbound.length > 0 || googleReturn.length > 0) {
+    sourcesUsed.push("GOOGLE_FLIGHTS");
+  }
 
   const gatewaySummary: UnifiedGatewaySummary = {
     providerMode,
     sourcesUsed,
     apiViagensOffersCount: apiOffers.length + apiReturn.length,
     economilhaOffersCount: ecoOffers.length + returnMergedRes.ecoRepriced.length,
+    googleFlightsOffersCount: googleOutbound.length + googleReturn.length,
     mergedUniqueOffersCount: mergedOffers.length + mergedReturnOffers.length,
     economilhaMode: economilhaRes?.mode || "SKIPPED",
   };
