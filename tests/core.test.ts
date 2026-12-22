@@ -2636,3 +2636,91 @@ test("Motor Inteligente de Conexão por Conta (Self-Transfer >= 3h): seleciona h
   assert.match(waSelfTransfer.formattedMessage, /Conexão Inteligente por Conta/);
   assert.match(waSelfTransfer.formattedMessage, /mín\. 3h/);
 });
+
+import {
+  normalizeSerpCalendarPricesPayload,
+  resolveSerpLocationId,
+} from "@/lib/googleFlightsSerpService";
+import {
+  buildFlexibleMonthCandidatePairs,
+  rankFlexibleDatePairsFromPriceGrid,
+} from "@/lib/flexibleMonthSearch";
+
+test("Cotação via Atendente — Data Flexível por Mês (Mês Ida + Mês Volta + Dias no Destino): valida janelas, virada de mês e ranking mais barato", () => {
+  // Códigos metropolitanos (SAO/RIO) são expandidos para lista de aeroportos reais na SerpApi
+  assert.equal(resolveSerpLocationId("SAO"), "GRU,CGH,VCP");
+  assert.equal(resolveSerpLocationId("RIO"), "GIG,SDU");
+  assert.equal(resolveSerpLocationId("JAX"), "JAX");
+
+  // 1) Mesmo mês: Ida Março/2027 + Volta Março/2027 + 7 dias no destino -> 01/03..24/03 (24 pares válidos)
+  const sameMonth = buildFlexibleMonthCandidatePairs({
+    outboundMonth: "2027-03",
+    returnMonth: "2027-03",
+    tripType: "ROUND_TRIP",
+    stayDays: 7,
+    flexToleranceDays: 0,
+    todayIso: "2026-12-22",
+  });
+  assert.equal(sameMonth.valid, true);
+  assert.equal(sameMonth.candidatePairs.length, 24);
+  assert.equal(sameMonth.candidatePairs[0].outboundDate, "2027-03-01");
+  assert.equal(sameMonth.candidatePairs[0].returnDate, "2027-03-08");
+  assert.equal(sameMonth.candidatePairs[23].outboundDate, "2027-03-24");
+  assert.equal(sameMonth.candidatePairs[23].returnDate, "2027-03-31");
+
+  // 2) Virada de mês: Ida Janeiro/2027 + Volta Fevereiro/2027 + 10 dias no destino -> 22/01..31/01 (10 pares válidos)
+  const crossMonth = buildFlexibleMonthCandidatePairs({
+    outboundMonth: "2027-01",
+    returnMonth: "2027-02",
+    tripType: "ROUND_TRIP",
+    stayDays: 10,
+    flexToleranceDays: 0,
+    todayIso: "2026-12-22",
+  });
+  assert.equal(crossMonth.valid, true);
+  assert.equal(crossMonth.candidatePairs.length, 10);
+  assert.equal(crossMonth.candidatePairs[0].outboundDate, "2027-01-22");
+  assert.equal(crossMonth.candidatePairs[0].returnDate, "2027-02-01");
+  assert.equal(crossMonth.candidatePairs[9].outboundDate, "2027-01-31");
+  assert.equal(crossMonth.candidatePairs[9].returnDate, "2027-02-10");
+
+  // 3) Combinação matematicamente impossível (Ida Jan/2027 + Volta Mar/2027 com apenas 7 dias no destino)
+  const impossible = buildFlexibleMonthCandidatePairs({
+    outboundMonth: "2027-01",
+    returnMonth: "2027-03",
+    tripType: "ROUND_TRIP",
+    stayDays: 7,
+    flexToleranceDays: 0,
+    todayIso: "2026-12-22",
+  });
+  assert.equal(impossible.valid, false);
+  assert.match(impossible.errorMessage || "", /Ajuste o Mês de Volta/);
+
+  // 4) Normalização do calendário SerpApi + Ranking identificando a melhor data campeã do mês
+  const serpCalPoints = normalizeSerpCalendarPricesPayload({
+    prices: [
+      { outbound_date: "2027-03-04", return_date: "2027-03-11", price: 5400, low_price: false },
+      { outbound_date: "2027-03-10", return_date: "2027-03-17", price: 3820, low_price: true },
+      { outbound_date: "2027-03-18", return_date: "2027-03-25", price: 4680, low_price: false },
+      { outbound_date: "2027-03-24", return_date: "2027-03-31", price: 6100, low_price: false },
+    ],
+  });
+  assert.equal(serpCalPoints.length, 4);
+
+  const ranked = rankFlexibleDatePairsFromPriceGrid({
+    candidatePairs: sameMonth.candidatePairs,
+    calendarPoints: serpCalPoints,
+    targetStayDays: 7,
+    paidSeatsCount: 2,
+    priceSource: "GOOGLE_FLIGHTS_CALENDAR",
+  });
+
+  assert.ok(ranked.bestPair);
+  assert.equal(ranked.bestPair!.outboundDate, "2027-03-10");
+  assert.equal(ranked.bestPair!.returnDate, "2027-03-17");
+  assert.equal(ranked.bestPair!.cashReferencePriceBrl, 3820);
+  assert.equal(ranked.bestPair!.pricePerPersonBrl, 1910);
+  assert.equal(ranked.bestPair!.isCheapestInMonth, true);
+  assert.equal(ranked.monthHighestBrl, 6100);
+  assert.equal(ranked.bestPair!.savingsVsMonthHighestBrl, 2280);
+});

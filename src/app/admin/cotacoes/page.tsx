@@ -23,6 +23,7 @@ import type {
   SelfTransferCombination,
   SelfTransferHubCandidate,
 } from "@/lib/selfTransferEngine";
+import type { RankedFlexibleDatePair } from "@/lib/flexibleMonthSearch";
 import {
   QuoteProposalImageModal,
   type QuoteProposalCardInput,
@@ -161,8 +162,24 @@ export default function AdminAssistedQuotesPage() {
   const [origin, setOrigin] = useState("GRU");
   const [destination, setDestination] = useState("REC");
   const [tripType, setTripType] = useState<"ROUND_TRIP" | "ONE_WAY">("ROUND_TRIP");
+  const [dateSearchMode, setDateSearchMode] = useState<
+    "EXACT_DATE" | "FLEXIBLE_MONTH"
+  >("EXACT_DATE");
   const [departureDate, setDepartureDate] = useState(() => getDefaultDatePlusDays(30));
   const [returnDate, setReturnDate] = useState(() => getDefaultDatePlusDays(35));
+  const [flexOutboundMonth, setFlexOutboundMonth] = useState(() =>
+    getDefaultDatePlusDays(30).slice(0, 7)
+  );
+  const [flexReturnMonth, setFlexReturnMonth] = useState(() =>
+    getDefaultDatePlusDays(37).slice(0, 7)
+  );
+  const [flexStayDays, setFlexStayDays] = useState<number>(7);
+  const [flexToleranceDays, setFlexToleranceDays] = useState<number>(0);
+  const [flexibleRankedPairs, setFlexibleRankedPairs] = useState<
+    RankedFlexibleDatePair[]
+  >([]);
+  const [flexibleMonthAverageBrl, setFlexibleMonthAverageBrl] = useState<number>(0);
+  const [flexibleMonthHighestBrl, setFlexibleMonthHighestBrl] = useState<number>(0);
   const [cabinClass, setCabinClass] = useState<
     "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS"
   >("ECONOMY");
@@ -976,6 +993,187 @@ export default function AdminAssistedQuotesPage() {
       }
     } catch {
       setErrorMsg("Erro de rede ao consultar o motor de passagens.");
+    } finally {
+      setSearchingFlights(false);
+    }
+  };
+
+  const handleRunFlexibleMonthSearch = async (allowLiveCreditSpend: boolean) => {
+    const cleanOrigin = origin.trim().toUpperCase();
+    const cleanDestination = destination.trim().toUpperCase();
+    if (!cleanOrigin || !cleanDestination) {
+      setErrorMsg("Informe os códigos IATA de origem e destino para pesquisar.");
+      return;
+    }
+    if (isSameCityAirports(cleanOrigin, cleanDestination)) {
+      setErrorMsg(
+        "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes."
+      );
+      return;
+    }
+    if (!flexOutboundMonth) {
+      setErrorMsg("Selecione o mês de ida para avaliar o melhor preço.");
+      return;
+    }
+    if (tripType === "ROUND_TRIP" && !flexReturnMonth) {
+      setErrorMsg("Selecione o mês de volta para avaliar o melhor preço.");
+      return;
+    }
+
+    setSearchingFlights(true);
+    setSearchFeedback("");
+    setErrorMsg("");
+    setSelfTransferResult(null);
+    setSelectedSelfTransferOut(null);
+    setSelectedSelfTransferRet(null);
+
+    try {
+      const res = await fetch("/api/flights/flexible-month", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origin: cleanOrigin,
+          destination: cleanDestination,
+          outboundMonth: flexOutboundMonth,
+          returnMonth: tripType === "ROUND_TRIP" ? flexReturnMonth : undefined,
+          tripType,
+          stayDays: Math.max(1, Number(flexStayDays) || 7),
+          flexToleranceDays: Math.max(0, Number(flexToleranceDays) || 0),
+          adults,
+          childrenAges: parsedChildrenAges,
+          cabinClass,
+          allowLiveCreditSpend,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setErrorMsg(
+          data.error || "Não foi possível avaliar as datas flexíveis deste mês."
+        );
+        return;
+      }
+
+      const bestPair: RankedFlexibleDatePair | undefined = data.bestPair;
+      const rankedList: RankedFlexibleDatePair[] = Array.isArray(data.rankedPairs)
+        ? data.rankedPairs
+        : [];
+      setFlexibleRankedPairs(rankedList);
+      setFlexibleMonthAverageBrl(Number(data.monthAverageBrl || 0));
+      setFlexibleMonthHighestBrl(Number(data.monthHighestBrl || 0));
+
+      const winningDep = bestPair?.outboundDate || `${flexOutboundMonth}-10`;
+      const winningRet =
+        tripType === "ROUND_TRIP"
+          ? bestPair?.returnDate || returnDate
+          : "";
+      setDepartureDate(winningDep);
+      if (tripType === "ROUND_TRIP" && winningRet) {
+        setReturnDate(winningRet);
+      }
+
+      const outs: FlightOfferResult[] = Array.isArray(data.offers)
+        ? ensureUniqueOfferIds(data.offers)
+        : [];
+      const rets: FlightOfferResult[] = Array.isArray(data.returnOffers)
+        ? ensureUniqueOfferIds(data.returnOffers)
+        : [];
+      setOutboundOffers(outs);
+      setReturnOffers(rets);
+      setSelectedAirlineFilter("ALL");
+      setFixedAwardOpps(
+        Array.isArray(data.fixedAwardOpportunities)
+          ? data.fixedAwardOpportunities
+          : []
+      );
+      setCostOptimizationPlan(data.gatewaySummary?.costOptimization || null);
+
+      const currentPaidSeats = Math.max(
+        1,
+        adults + parsedChildrenAges.filter((a) => a >= 2).length
+      );
+      const nextRouteKey = `${cleanOrigin}|${cleanDestination}|${cabinClass}|${currentPaidSeats}`;
+      const nextCalendarPrices: Record<string, RealCalendarDayPrice> = {};
+
+      // Preenche o calendário do mês com todos os dias reais varridos na etapa de valor
+      for (const pair of rankedList) {
+        if (!pair.outboundDate || pair.cashReferencePriceBrl <= 0) continue;
+        // Se houver múltiplas variações de dias (±1) na mesma data de ida, preserva a mais barata
+        const perLegEstimate =
+          tripType === "ROUND_TRIP"
+            ? Math.round(pair.cashReferencePriceBrl / 2)
+            : Math.round(pair.cashReferencePriceBrl);
+        const existing = nextCalendarPrices[pair.outboundDate];
+        if (!existing || perLegEstimate < existing.priceBrl) {
+          const retShort = pair.returnDate
+            ? `${pair.returnDate.slice(8, 10)}/${pair.returnDate.slice(5, 7)}`
+            : "";
+          nextCalendarPrices[pair.outboundDate] = {
+            date: pair.outboundDate,
+            priceBrl: perLegEstimate,
+            miles: 0,
+            providerLabel:
+              tripType === "ROUND_TRIP" && retShort
+                ? `Volta ${retShort}`
+                : "Tarifa Mês",
+            source: "GOOGLE_CALENDAR",
+          };
+        }
+      }
+
+      // Sobrescreve a data campeã com o menor valor Sing ao vivo (milhas/dinheiro)
+      if (outs.length > 0 && winningDep) {
+        const cheapestOut = [...outs].sort(
+          (a, b) =>
+            (a.pricingBreakdown?.singFinalSalePriceTotal || 0) -
+            (b.pricingBreakdown?.singFinalSalePriceTotal || 0)
+        )[0];
+        const exactBrl = Number(
+          cheapestOut?.pricingBreakdown?.singFinalSalePriceTotal || 0
+        );
+        if (exactBrl > 0) {
+          nextCalendarPrices[winningDep] = {
+            date: winningDep,
+            priceBrl: Math.round(exactBrl),
+            miles: Number(cheapestOut?.pricingBreakdown?.totalMilesRequired || 0),
+            providerLabel:
+              cheapestOut?.operatingAirlineName ||
+              cheapestOut?.operatingAirlineCode ||
+              "Ao Vivo",
+            source: "LIVE",
+          };
+        }
+      }
+
+      setRealCalendarPrices(nextCalendarPrices);
+      setRealCalendarRouteKey(nextRouteKey);
+      const nowIso = new Date().toISOString();
+      setLastSearchSavedAt(nowIso);
+      setIsRestoredSnapshot(false);
+
+      if (outs.length > 0) {
+        const firstOut = outs[0];
+        const firstRet =
+          tripType === "ROUND_TRIP" && rets.length > 0 ? rets[0] : null;
+        setSelectedOutboundOfferId(firstOut.id);
+        setSelectedReturnOfferId(firstRet ? firstRet.id : null);
+        applySelectedOffersToPricing(firstOut, firstRet);
+
+        const winDepBr = `${winningDep.slice(8, 10)}/${winningDep.slice(5, 7)}/${winningDep.slice(0, 4)}`;
+        const winRetBr = winningRet
+          ? `${winningRet.slice(8, 10)}/${winningRet.slice(5, 7)}/${winningRet.slice(0, 4)}`
+          : "";
+        setSearchFeedback(
+          `Melhor período identificado no mês: Ida ${winDepBr}${
+            winRetBr ? ` → Volta ${winRetBr} (${bestPair?.stayDays || flexStayDays} dias no destino)` : ""
+          }! Cotação de milhas e cias aéreas já carregada abaixo para essa data campeã.`
+        );
+      } else {
+        setSearchFeedback(
+          "Varredura do mês concluída, porém nenhum voo detalhado retornou para a data selecionada."
+        );
+      }
+    } catch {
+      setErrorMsg("Erro de rede ao executar busca flexível no mês.");
     } finally {
       setSearchingFlights(false);
     }
@@ -2139,113 +2337,319 @@ export default function AdminAssistedQuotesPage() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Tipo
-                      </label>
-                      <select
-                        value={tripType}
-                        onChange={(e) =>
-                          setTripType(e.target.value as "ROUND_TRIP" | "ONE_WAY")
-                        }
-                        className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                  {/* Seletor de Modalidade de Data: Data Exata vs. Data Flexível por Mês */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FAF8F5] border border-gray-200 px-3 py-2">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B]">
+                      Modalidade de Data:
+                    </span>
+                    <div className="inline-flex rounded-xl bg-white border border-gray-300 p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setDateSearchMode("EXACT_DATE")}
+                        className={`px-3 py-1.5 rounded-lg font-extrabold transition ${
+                          dateSearchMode === "EXACT_DATE"
+                            ? "bg-[#172C3B] text-white shadow-2xs"
+                            : "text-gray-700 hover:text-[#172C3B]"
+                        }`}
                       >
-                        <option value="ROUND_TRIP">Ida e Volta</option>
-                        <option value="ONE_WAY">Somente Ida</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Data Ida *
-                      </label>
-                      <input
-                        type="date"
-                        value={departureDate}
-                        onChange={(e) => setDepartureDate(e.target.value)}
-                        className="w-full rounded-xl border border-gray-300 px-2.5 py-2 text-xs font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Data Volta
-                      </label>
-                      <input
-                        type="date"
-                        disabled={tripType === "ONE_WAY"}
-                        value={returnDate}
-                        onChange={(e) => setReturnDate(e.target.value)}
-                        className="w-full rounded-xl border border-gray-300 px-2.5 py-2 text-xs font-mono disabled:opacity-45"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Classe
-                      </label>
-                      <select
-                        value={cabinClass}
-                        onChange={(e) =>
-                          setCabinClass(
-                            e.target.value as
-                              | "ECONOMY"
-                              | "PREMIUM_ECONOMY"
-                              | "BUSINESS"
-                          )
-                        }
-                        className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                        📅 Data Exata
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDateSearchMode("FLEXIBLE_MONTH");
+                          if (departureDate && departureDate.length >= 7) {
+                            const depYm = departureDate.slice(0, 7);
+                            setFlexOutboundMonth(depYm);
+                            const retYm =
+                              returnDate && returnDate.length >= 7
+                                ? returnDate.slice(0, 7)
+                                : depYm;
+                            setFlexReturnMonth(retYm >= depYm ? retYm : depYm);
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-lg font-extrabold transition ${
+                          dateSearchMode === "FLEXIBLE_MONTH"
+                            ? "bg-[#172C3B] text-white shadow-2xs"
+                            : "text-gray-700 hover:text-[#172C3B]"
+                        }`}
                       >
-                        <option value="ECONOMY">Econômica</option>
-                        <option value="PREMIUM_ECONOMY">Premium</option>
-                        <option value="BUSINESS">Executiva</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Adultos (12+)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={9}
-                        value={adults}
-                        onChange={(e) =>
-                          setAdults(Math.max(1, Number(e.target.value) || 1))
-                        }
-                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Idades Menores
-                      </label>
-                      <input
-                        type="text"
-                        value={childrenAgesInput}
-                        onChange={(e) => setChildrenAgesInput(e.target.value)}
-                        placeholder="Ex: 5, 1"
-                        className="w-full rounded-xl border border-gray-300 px-2.5 py-2 text-xs font-mono"
-                      />
+                        📆 Data Flexível (Mês + Dias no Destino)
+                      </button>
                     </div>
                   </div>
+
+                  {dateSearchMode === "EXACT_DATE" ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Tipo
+                        </label>
+                        <select
+                          value={tripType}
+                          onChange={(e) =>
+                            setTripType(e.target.value as "ROUND_TRIP" | "ONE_WAY")
+                          }
+                          className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                        >
+                          <option value="ROUND_TRIP">Ida e Volta</option>
+                          <option value="ONE_WAY">Somente Ida</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Data Ida *
+                        </label>
+                        <input
+                          type="date"
+                          value={departureDate}
+                          onChange={(e) => setDepartureDate(e.target.value)}
+                          className="w-full rounded-xl border border-gray-300 px-2.5 py-2 text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Data Volta
+                        </label>
+                        <input
+                          type="date"
+                          disabled={tripType === "ONE_WAY"}
+                          value={returnDate}
+                          onChange={(e) => setReturnDate(e.target.value)}
+                          className="w-full rounded-xl border border-gray-300 px-2.5 py-2 text-xs font-mono disabled:opacity-45"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Classe
+                        </label>
+                        <select
+                          value={cabinClass}
+                          onChange={(e) =>
+                            setCabinClass(
+                              e.target.value as
+                                | "ECONOMY"
+                                | "PREMIUM_ECONOMY"
+                                | "BUSINESS"
+                            )
+                          }
+                          className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                        >
+                          <option value="ECONOMY">Econômica</option>
+                          <option value="PREMIUM_ECONOMY">Premium</option>
+                          <option value="BUSINESS">Executiva</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Adultos (12+)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={9}
+                          value={adults}
+                          onChange={(e) =>
+                            setAdults(Math.max(1, Number(e.target.value) || 1))
+                          }
+                          className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs font-mono font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Idades Menores
+                        </label>
+                        <input
+                          type="text"
+                          value={childrenAgesInput}
+                          onChange={(e) => setChildrenAgesInput(e.target.value)}
+                          placeholder="Ex: 5, 1"
+                          className="w-full rounded-xl border border-gray-300 px-2.5 py-2 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-[#BD9472]/45 bg-[#FAF8F5]/70 p-3.5 space-y-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 text-xs">
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Tipo
+                          </label>
+                          <select
+                            value={tripType}
+                            onChange={(e) =>
+                              setTripType(e.target.value as "ROUND_TRIP" | "ONE_WAY")
+                            }
+                            className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                          >
+                            <option value="ROUND_TRIP">Ida e Volta</option>
+                            <option value="ONE_WAY">Somente Ida</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Mês de Ida *
+                          </label>
+                          <input
+                            type="month"
+                            value={flexOutboundMonth}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setFlexOutboundMonth(val);
+                              if (val && flexReturnMonth && flexReturnMonth < val) {
+                                setFlexReturnMonth(val);
+                              }
+                            }}
+                            className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-mono font-bold"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Mês de Volta *
+                          </label>
+                          <input
+                            type="month"
+                            disabled={tripType === "ONE_WAY"}
+                            min={flexOutboundMonth || undefined}
+                            value={flexReturnMonth}
+                            onChange={(e) => setFlexReturnMonth(e.target.value)}
+                            className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-mono font-bold disabled:opacity-45"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Dias no Destino *
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={180}
+                            disabled={tripType === "ONE_WAY"}
+                            value={flexStayDays}
+                            onChange={(e) =>
+                              setFlexStayDays(
+                                Math.max(1, Math.min(180, Number(e.target.value) || 1))
+                              )
+                            }
+                            className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs font-mono font-extrabold text-[#172C3B] disabled:opacity-45"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Flexibilidade Dias
+                          </label>
+                          <select
+                            disabled={tripType === "ONE_WAY"}
+                            value={flexToleranceDays}
+                            onChange={(e) =>
+                              setFlexToleranceDays(
+                                Math.max(0, Math.min(3, Number(e.target.value) || 0))
+                              )
+                            }
+                            className="w-full rounded-xl border border-gray-300 bg-white px-2 py-2 text-xs font-semibold disabled:opacity-45"
+                          >
+                            <option value={0}>Dias exatos</option>
+                            <option value={1}>±1 dia</option>
+                            <option value={2}>±2 dias</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Classe
+                          </label>
+                          <select
+                            value={cabinClass}
+                            onChange={(e) =>
+                              setCabinClass(
+                                e.target.value as
+                                  | "ECONOMY"
+                                  | "PREMIUM_ECONOMY"
+                                  | "BUSINESS"
+                              )
+                            }
+                            className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                          >
+                            <option value="ECONOMY">Econômica</option>
+                            <option value="PREMIUM_ECONOMY">Premium</option>
+                            <option value="BUSINESS">Executiva</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Adultos (12+)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={9}
+                            value={adults}
+                            onChange={(e) =>
+                              setAdults(Math.max(1, Number(e.target.value) || 1))
+                            }
+                            className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs font-mono font-bold"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                            Idades Menores
+                          </label>
+                          <input
+                            type="text"
+                            value={childrenAgesInput}
+                            onChange={(e) => setChildrenAgesInput(e.target.value)}
+                            placeholder="Ex: 5, 1"
+                            className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-mono"
+                          />
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          <strong>Como funciona:</strong> varre os valores de todos os dias válidos do mês em dinheiro para descobrir o{" "}
+                          <strong>melhor par de ida e volta</strong> e, em seguida, cota automaticamente as{" "}
+                          <strong>milhas, cias parceiras e tabelas fixas</strong> nessa melhor data!
+                        </span>
+                        {departureDate && (
+                          <span className="font-mono text-[11px] font-bold text-[#172C3B]">
+                            Data ativa na proposta: {departureDate}
+                            {tripType === "ROUND_TRIP" && returnDate
+                              ? ` → ${returnDate}`
+                              : ""}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <button
                       type="button"
                       disabled={searchingFlights || searchingSelfTransfer}
-                      onClick={() => handleRunFlightSearch(true)}
+                      onClick={() =>
+                        dateSearchMode === "FLEXIBLE_MONTH"
+                          ? handleRunFlexibleMonthSearch(true)
+                          : handleRunFlightSearch(true)
+                      }
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#172C3B] hover:bg-[#0E1B24] text-white text-xs font-extrabold transition shadow-sm disabled:opacity-60"
                     >
                       <Search className="w-4 h-4 text-[#BD9472]" />
                       <span>
                         {searchingFlights
-                          ? "Cotando voos nas APIs..."
+                          ? dateSearchMode === "FLEXIBLE_MONTH"
+                            ? "Avaliando mês e cotando milhas..."
+                            : "Cotando voos nas APIs..."
+                          : dateSearchMode === "FLEXIBLE_MONTH"
+                          ? "Avaliar Melhor Data no Mês & Cotar Milhas"
                           : "Realizar Cotação Ao Vivo (APIs Reais)"}
                       </span>
                     </button>
                     <button
                       type="button"
                       disabled={searchingFlights || searchingSelfTransfer}
-                      onClick={() => handleRunFlightSearch(false)}
+                      onClick={() =>
+                        dateSearchMode === "FLEXIBLE_MONTH"
+                          ? handleRunFlexibleMonthSearch(false)
+                          : handleRunFlightSearch(false)
+                      }
                       className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FAF8F5] border border-gray-300 hover:border-[#BD9472] text-[#172C3B] text-xs font-bold transition disabled:opacity-60"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-[#BD9472]" />
@@ -2336,6 +2740,132 @@ export default function AdminAssistedQuotesPage() {
                   {searchFeedback && (
                     <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-semibold">
                       {searchFeedback}
+                    </div>
+                  )}
+
+                  {/* Ranking das Melhores Datas Flexíveis Encontradas no Mês */}
+                  {flexibleRankedPairs.length > 0 && (
+                    <div className="rounded-2xl border border-emerald-300 bg-emerald-50/60 p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-extrabold text-emerald-950 flex flex-wrap items-center gap-1.5">
+                          <Calendar className="w-4 h-4 text-emerald-700" />
+                          <span>
+                            Melhores Datas Identificadas no Mês (
+                            {flexibleRankedPairs.length} combinações avaliadas em valor)
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-emerald-900 font-semibold">
+                          {flexibleMonthAverageBrl > 0 && (
+                            <span>
+                              Média do mês:{" "}
+                              <strong className="font-mono">
+                                {formatBRL(flexibleMonthAverageBrl)}
+                              </strong>
+                            </span>
+                          )}
+                          {flexibleMonthHighestBrl > 0 && (
+                            <span>
+                              Pico do mês:{" "}
+                              <strong className="font-mono">
+                                {formatBRL(flexibleMonthHighestBrl)}
+                              </strong>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-emerald-900">
+                        A <strong>1ª opção mais barata</strong> já foi cotada em milhas abaixo. Clique em qualquer outra combinação do ranking se o cliente preferir viajar em outro dia da semana:
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                        {flexibleRankedPairs.slice(0, 8).map((pair, idx) => {
+                          const isCurrentActive =
+                            pair.outboundDate === departureDate &&
+                            (tripType === "ONE_WAY" ||
+                              !pair.returnDate ||
+                              pair.returnDate === returnDate);
+                          const depBr = `${pair.outboundDate.slice(8, 10)}/${pair.outboundDate.slice(5, 7)}`;
+                          const retBr = pair.returnDate
+                            ? `${pair.returnDate.slice(8, 10)}/${pair.returnDate.slice(5, 7)}`
+                            : "";
+                          return (
+                            <button
+                              key={`${pair.outboundDate}-${pair.returnDate || "OW"}`}
+                              type="button"
+                              disabled={searchingFlights}
+                              onClick={() => {
+                                setDepartureDate(pair.outboundDate);
+                                if (pair.returnDate) setReturnDate(pair.returnDate);
+                                void handleRunFlightSearch(
+                                  true,
+                                  pair.outboundDate,
+                                  pair.returnDate
+                                );
+                              }}
+                              className={`rounded-xl border p-2.5 text-left transition flex items-center justify-between gap-2 text-xs ${
+                                isCurrentActive
+                                  ? "bg-[#172C3B] border-[#172C3B] text-white shadow-sm"
+                                  : pair.isCheapestInMonth
+                                  ? "bg-white border-emerald-400 hover:bg-emerald-50 text-slate-900"
+                                  : "bg-white border-gray-200 hover:border-[#BD9472] text-slate-800"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="font-mono font-extrabold flex items-center gap-1">
+                                  <span
+                                    className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                                      isCurrentActive
+                                        ? "bg-[#BD9472] text-[#0E1B24]"
+                                        : idx === 0
+                                        ? "bg-emerald-600 text-white"
+                                        : "bg-gray-100 text-gray-700"
+                                    }`}
+                                  >
+                                    {idx + 1}º
+                                  </span>
+                                  <span>
+                                    {depBr}
+                                    {retBr ? ` → ${retBr}` : ""}
+                                  </span>
+                                </div>
+                                <div
+                                  className={`text-[10px] mt-0.5 ${
+                                    isCurrentActive
+                                      ? "text-[#E8E2D9]/85"
+                                      : "text-gray-500"
+                                  }`}
+                                >
+                                  {tripType === "ROUND_TRIP"
+                                    ? `${pair.stayDays} dias no destino`
+                                    : "Somente ida"}
+                                  {pair.savingsVsMonthAverageBrl > 0
+                                    ? ` • -${formatBRL(pair.savingsVsMonthAverageBrl)} vs média`
+                                    : ""}
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <div
+                                  className={`font-mono font-black text-xs ${
+                                    isCurrentActive
+                                      ? "text-emerald-300"
+                                      : "text-emerald-700"
+                                  }`}
+                                >
+                                  {formatBRL(pair.cashReferencePriceBrl)}
+                                </div>
+                                <div
+                                  className={`text-[9px] font-semibold ${
+                                    isCurrentActive
+                                      ? "text-[#BD9472]"
+                                      : "text-slate-500"
+                                  }`}
+                                >
+                                  {isCurrentActive ? "✓ Cotada abaixo" : "Cotar milhas"}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
 

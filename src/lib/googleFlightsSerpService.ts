@@ -1,4 +1,9 @@
-import { AIRPORTS, findAirportByIata, type Airport } from "@/data/airports";
+import {
+  AIRPORTS,
+  METRO_CITY_GROUPS,
+  findAirportByIata,
+  type Airport,
+} from "@/data/airports";
 import {
   type AirlineKey,
   type PricingRuleConfig,
@@ -26,6 +31,40 @@ const globalForSerp = globalThis as unknown as {
 const serpCache =
   globalForSerp.__singGoogleFlightsSerpCache ||
   (globalForSerp.__singGoogleFlightsSerpCache = new Map());
+
+export interface SerpCalendarPricePoint {
+  outboundDate: string;
+  returnDate?: string;
+  priceBrl: number;
+  isLowPrice: boolean;
+}
+
+interface SerpCalendarCacheEntry {
+  points: SerpCalendarPricePoint[];
+  createdAtMs: number;
+  expiresAtMs: number;
+}
+
+const globalForSerpCalendar = globalThis as unknown as {
+  __singGoogleFlightsSerpCalendarCache?: Map<string, SerpCalendarCacheEntry>;
+};
+
+const serpCalendarCache =
+  globalForSerpCalendar.__singGoogleFlightsSerpCalendarCache ||
+  (globalForSerpCalendar.__singGoogleFlightsSerpCalendarCache = new Map());
+
+/**
+ * Converte códigos metropolitanos agregados (ex.: `SAO` -> `GRU,CGH,VCP`; `RIO` -> `GIG,SDU`)
+ * no formato multi-aeroporto aceito por `departure_id` e `arrival_id` da SerpApi.
+ */
+export function resolveSerpLocationId(iataOrMetro: string): string {
+  const clean = String(iataOrMetro || "").trim().toUpperCase();
+  const metro = METRO_CITY_GROUPS.find((m) => m.iata.toUpperCase() === clean);
+  if (metro && Array.isArray(metro.memberIatas) && metro.memberIatas.length > 0) {
+    return metro.memberIatas.map((c) => c.trim().toUpperCase()).join(",");
+  }
+  return clean;
+}
 
 export function getSerpApiCredentials(): {
   apiKey: string;
@@ -419,10 +458,13 @@ async function fetchSingleLegFromSerpGoogleFlights(params: {
     }
   }
 
+  const departureId = resolveSerpLocationId(origin);
+  const arrivalId = resolveSerpLocationId(destination);
+
   const qs = new URLSearchParams({
     engine: "google_flights",
-    departure_id: origin,
-    arrival_id: destination,
+    departure_id: departureId,
+    arrival_id: arrivalId,
     outbound_date: dateIso,
     type: "2", // One-way por trecho para preço exato PER_LEG
     travel_class: travelClass,
@@ -575,4 +617,204 @@ export async function searchFlightsOnGoogleFlightsSerp(params: {
     returnOffers,
     active: offers.length > 0 || returnOffers.length > 0,
   };
+}
+
+export function normalizeSerpCalendarPricesPayload(
+  payload: any
+): SerpCalendarPricePoint[] {
+  const rawList: any[] = Array.isArray(payload?.prices)
+    ? payload.prices
+    : Array.isArray(payload?.calendar)
+    ? payload.calendar
+    : [];
+  if (rawList.length === 0) return [];
+
+  const points: SerpCalendarPricePoint[] = [];
+  for (const row of rawList) {
+    const outboundDate = String(
+      row?.outbound_date || row?.departure_date || row?.date || ""
+    ).trim();
+    const returnDateRaw = String(row?.return_date || "").trim();
+    const priceBrl = Math.round(Number(row?.price || 0));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(outboundDate)) continue;
+    if (!Number.isFinite(priceBrl) || priceBrl <= 0) continue;
+
+    points.push({
+      outboundDate,
+      ...(returnDateRaw && /^\d{4}-\d{2}-\d{2}$/.test(returnDateRaw)
+        ? { returnDate: returnDateRaw }
+        : {}),
+      priceBrl,
+      isLowPrice: Boolean(row?.low_price || row?.is_lowest),
+    });
+  }
+
+  return points;
+}
+
+/**
+ * Consulta a grade mensal de preços reais em dinheiro (`engine=google_flights_calendar`)
+ * em UMA única requisição rápida (~1,5s, 0 créditos EconoMilha), retornando os preços dia a dia
+ * do intervalo solicitado já pareados com `roundTripDays` dias de permanência no destino.
+ */
+export async function fetchSerpGoogleFlightsCalendarPrices(params: {
+  origin: string;
+  destination: string;
+  dateRangeStart: string;
+  dateRangeEnd: string;
+  tripType: "ROUND_TRIP" | "ONE_WAY";
+  roundTripDays?: number;
+  adults?: number;
+  childrenAges?: number[];
+  cabinClass?: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS";
+  allowLiveApi?: boolean;
+  forceRefresh?: boolean;
+}): Promise<SerpCalendarPricePoint[]> {
+  const creds = getSerpApiCredentials();
+  if (!creds.isConfigured || !params.allowLiveApi) {
+    return [];
+  }
+
+  const origin = params.origin.trim().toUpperCase();
+  const destination = params.destination.trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(origin) || !/^[A-Z]{3}$/.test(destination)) {
+    return [];
+  }
+
+  const adults = Math.min(9, Math.max(1, Number(params.adults) || 1));
+  const children = Math.min(
+    8,
+    (params.childrenAges || []).filter((a) => Number(a) >= 2).length
+  );
+  const infantsOnLap = Math.min(
+    4,
+    (params.childrenAges || []).filter((a) => Number(a) < 2).length
+  );
+  const travelClass =
+    params.cabinClass === "BUSINESS"
+      ? "3"
+      : params.cabinClass === "PREMIUM_ECONOMY"
+      ? "2"
+      : "1";
+  const stayDays = Math.max(1, Math.round(Number(params.roundTripDays) || 7));
+
+  const cacheKey = [
+    "gf_cal",
+    origin,
+    destination,
+    params.dateRangeStart,
+    params.dateRangeEnd,
+    params.tripType,
+    params.tripType === "ROUND_TRIP" ? `D${stayDays}` : "OW",
+    travelClass,
+    `A${adults}C${children}I${infantsOnLap}`,
+  ].join("|");
+
+  if (!params.forceRefresh) {
+    const hit = serpCalendarCache.get(cacheKey);
+    if (hit && hit.expiresAtMs > Date.now()) {
+      return hit.points;
+    }
+  }
+
+  const departureId = resolveSerpLocationId(origin);
+  const arrivalId = resolveSerpLocationId(destination);
+
+  const qs = new URLSearchParams({
+    engine: "google_flights_calendar",
+    departure_id: departureId,
+    arrival_id: arrivalId,
+    type: params.tripType === "ROUND_TRIP" ? "1" : "2",
+    date_range_start: params.dateRangeStart,
+    date_range_end: params.dateRangeEnd,
+    currency: "BRL",
+    hl: "pt-br",
+    gl: "br",
+    travel_class: travelClass,
+    adults: String(adults),
+    api_key: creds.apiKey,
+  });
+
+  if (params.tripType === "ROUND_TRIP") {
+    qs.set("round_trip_days", String(stayDays));
+  }
+  if (children > 0) qs.set("children", String(children));
+  if (infantsOnLap > 0) qs.set("infants_on_lap", String(infantsOnLap));
+
+  const startMs = Date.now();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 35000);
+
+  try {
+    const res = await fetch(`${SERPAPI_BASE_URL}?${qs.toString()}`, {
+      method: "GET",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      await logExternalApiTestToSupabase({
+        providerName: "SERPAPI_GOOGLE_FLIGHTS_CALENDAR_ERROR",
+        endpoint: "serpapi.com/search.json?engine=google_flights_calendar",
+        requestPayload: {
+          origin,
+          destination,
+          dateRangeStart: params.dateRangeStart,
+          dateRangeEnd: params.dateRangeEnd,
+          tripType: params.tripType,
+          roundTripDays: stayDays,
+          adults,
+          children,
+          travelClass,
+        },
+        responsePayload: errBody,
+        httpStatus: res.status,
+        latencyMs: Date.now() - startMs,
+        notes: `Falha SerpApi Calendar HTTP ${res.status}`,
+      });
+      return [];
+    }
+
+    const json = await res.json();
+    const points = normalizeSerpCalendarPricesPayload(json);
+
+    if (points.length > 0) {
+      serpCalendarCache.set(cacheKey, {
+        points,
+        createdAtMs: Date.now(),
+        expiresAtMs: Date.now() + SERP_CACHE_TTL_MS,
+      });
+    }
+
+    await logExternalApiTestToSupabase({
+      providerName: "SERPAPI_GOOGLE_FLIGHTS_CALENDAR_LIVE",
+      endpoint: "serpapi.com/search.json?engine=google_flights_calendar",
+      requestPayload: {
+        origin,
+        destination,
+        dateRangeStart: params.dateRangeStart,
+        dateRangeEnd: params.dateRangeEnd,
+        tripType: params.tripType,
+        roundTripDays: stayDays,
+        adults,
+        children,
+        travelClass,
+      },
+      responsePayload: {
+        daysCount: points.length,
+        samplePrices: points.slice(0, 6),
+      },
+      httpStatus: res.status,
+      latencyMs: Date.now() - startMs,
+      notes: `Google Flights Calendar (${origin}->${destination} ${params.dateRangeStart}..${params.dateRangeEnd}) • ${points.length} dias`,
+    });
+
+    return points;
+  } catch (err) {
+    clearTimeout(timeoutId);
+    console.warn("[GoogleFlightsSerpCalendar] Erro na consulta:", err);
+    return [];
+  }
 }

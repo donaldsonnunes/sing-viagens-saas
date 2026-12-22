@@ -18,7 +18,7 @@ export interface RealCalendarDayPrice {
   priceBrl: number;
   miles: number;
   providerLabel: string;
-  source: "LIVE" | "HISTORY_DB" | "ECONOMILHA_HISTORY";
+  source: "LIVE" | "HISTORY_DB" | "ECONOMILHA_HISTORY" | "GOOGLE_CALENDAR";
 }
 
 interface AttendantMonthlyCalendarProps {
