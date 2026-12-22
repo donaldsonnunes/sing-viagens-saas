@@ -2163,25 +2163,34 @@ export default function AdminAssistedQuotesPage() {
                     <div className="space-y-3 pt-2">
                       {costOptimizationPlan?.active && (
                         <div className="rounded-xl bg-emerald-50/90 border border-emerald-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
-                          <div className="space-y-0.5">
+                          <div className="space-y-1">
                             <div className="font-extrabold flex flex-wrap items-center gap-1.5">
                               <span>
-                                Economia de API ativa ({costOptimizationPlan.selectedPrograms.length} programa(s) consultado(s)
+                                Busca Inteligente (Parceiras + Cias Locais + Tabelas Fixas) •{" "}
+                                {costOptimizationPlan.selectedPrograms.length} programa(s) consultado(s)
                                 {costOptimizationPlan.estimatedCreditsSaved > 0
-                                  ? ` • ~${costOptimizationPlan.estimatedCreditsSaved} crédito(s) poupado(s)`
+                                  ? ` (~${costOptimizationPlan.estimatedCreditsSaved} crédito(s) poupado(s))`
                                   : ""}
-                                )
-                              </span>
-                              <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-emerald-200 text-emerald-900">
-                                {costOptimizationPlan.selectedPrograms.join(", ")}
                               </span>
                             </div>
-                            <div className="text-[11px] text-emerald-800">
-                              Priorizadas as 2 cias mais baratas em dinheiro + verificação automática das Tabelas Fixas da rota
-                              {costOptimizationPlan.fixedAwardProgramsIncluded.length > 0
-                                ? ` (Tabela Fixa incluída: ${costOptimizationPlan.fixedAwardProgramsIncluded.join(", ")})`
-                                : ""}
-                              .
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {costOptimizationPlan.selectedPrograms.map((prog) => {
+                                const reason = costOptimizationPlan.programReasons?.[prog];
+                                return (
+                                  <span
+                                    key={prog}
+                                    title={reason || prog}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-[11px] text-emerald-950"
+                                  >
+                                    <strong className="font-mono">{prog}</strong>
+                                    {reason ? (
+                                      <span className="text-[10px] text-emerald-700">
+                                        • {reason}
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                );
+                              })}
                             </div>
                           </div>
                           {costOptimizationPlan.skippedPrograms.length > 0 && (

@@ -2263,7 +2263,8 @@ test("Funil Econômico + Tabelas Fixas: seleciona Top 2 cias emissíveis em R$, 
   );
   assert.ok(domExpensiveGol.selectedPrograms.includes("AADVANTAGE"));
 
-  // 3) Internacional EUA com Low-Cost Spirit (NK) em 1º lugar: ignora NK da vaga de milhas, pega United + Delta e inclui Tabela Fixa AADVANTAGE!
+  // 3) Internacional EUA com Low-Cost Spirit (NK) em 1º lugar: ignora NK da vaga de milhas,
+  //    avalia parceiras de United (Azul Pelo Mundo + Copa), Delta (LATAM) e cia local EUA + Tabela Fixa (AAdvantage)!
   const intlUsa = selectCostOptimizedEconomilhaPrograms({
     searchParams: {
       origin: "JAX",
@@ -2282,15 +2283,16 @@ test("Funil Econômico + Tabelas Fixas: seleciona Top 2 cias emissíveis em R$, 
       makeMockCashOffer("American Airlines", "AA950", 6100),
     ],
   });
-  assert.deepEqual(intlUsa.topCashPrograms, ["TAP_STAR_ALLIANCE", "LATAM"]);
+  assert.deepEqual(intlUsa.topCashPrograms, ["AZUL_INTERLINE", "LATAM"]);
   assert.ok(
     intlUsa.fixedAwardProgramsIncluded.includes("AADVANTAGE"),
-    "Deve incluir AADVANTAGE automaticamente pela Tabela Fixa EUA (30.000 mi)"
+    "Deve incluir AADVANTAGE automaticamente como Cia Local EUA + Tabela Fixa (30.000 mi)"
   );
   assert.ok(intlUsa.selectedPrograms.includes("AADVANTAGE"));
+  assert.ok(intlUsa.selectedPrograms.includes("COPA"));
   assert.ok(intlUsa.estimatedCreditsSaved >= 5);
 
-  // 4) Internacional Europa: TAP + Air France são Top 2 em dinheiro, mas inclui IBERIA pela Tabela Fixa Avios (20k/24.25k)!
+  // 4) Internacional Europa: TAP + Air France são Top 2 em dinheiro -> avalia cia local TAP, parceira GOL Smiles (emite TAP e AF) e cia local Europa IBERIA (Avios)!
   const intlEur = selectCostOptimizedEconomilhaPrograms({
     searchParams: {
       origin: "GRU",
@@ -2308,10 +2310,59 @@ test("Funil Econômico + Tabelas Fixas: seleciona Top 2 cias emissíveis em R$, 
       makeMockCashOffer("Iberia", "IB6824", 5900),
     ],
   });
-  assert.deepEqual(intlEur.topCashPrograms, ["TAP", "SMILES_CONCIERGE"]);
+  assert.deepEqual(intlEur.topCashPrograms, ["TAP", "SMILES"]);
   assert.ok(
-    intlEur.fixedAwardProgramsIncluded.includes("IBERIA"),
-    "Deve incluir IBERIA automaticamente pela Tabela Fixa Avios Europa"
+    intlEur.regionalLocalProgramsIncluded.includes("IBERIA"),
+    "Deve reconhecer IBERIA como cia aérea local de milhas na Europa"
   );
   assert.ok(intlEur.selectedPrograms.includes("IBERIA"));
+  assert.ok(intlEur.selectedPrograms.includes("SMILES"));
+
+  // 5) Exemplo Parceria GOL + Qatar Airways: trecho operado pela Qatar (QR) DEVE avaliar SMILES e LATAM automaticamente!
+  const qatarRoute = selectCostOptimizedEconomilhaPrograms({
+    searchParams: {
+      origin: "GRU",
+      destination: "DOH",
+      departureDate: "2027-04-10",
+      tripType: "ONE_WAY",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    pricingConfig: DEFAULT_DB.pricingConfig,
+    cashOffers: [makeMockCashOffer("Qatar Airways", "QR774", 6200)],
+  });
+  assert.ok(
+    qatarRoute.selectedPrograms.includes("SMILES"),
+    "Quando a Qatar faz o trecho, deve avaliar SMILES pela parceria GOL + Qatar"
+  );
+  assert.ok(
+    qatarRoute.selectedPrograms.includes("LATAM"),
+    "Quando a Qatar faz o trecho, deve avaliar LATAM pela parceria bilateral LATAM + Qatar"
+  );
+  assert.match(qatarRoute.programReasons.SMILES || "", /Qatar/i);
+
+  // 6) EUA com American Airlines operando no topo (MIA->GRU): avalia cia local AADVANTAGE + parceira brasileira SMILES!
+  const miaRoute = selectCostOptimizedEconomilhaPrograms({
+    searchParams: {
+      origin: "MIA",
+      destination: "GRU",
+      departureDate: "2027-04-12",
+      tripType: "ONE_WAY",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    pricingConfig: DEFAULT_DB.pricingConfig,
+    cashOffers: [
+      makeMockCashOffer("American Airlines", "AA905", 3700),
+      makeMockCashOffer("LATAM Airlines", "LA8191", 4050),
+    ],
+  });
+  assert.ok(miaRoute.selectedPrograms.includes("AADVANTAGE"));
+  assert.ok(miaRoute.selectedPrograms.includes("LATAM"));
+  assert.ok(
+    miaRoute.selectedPrograms.includes("SMILES"),
+    "Quando American opera o trecho, deve avaliar também SMILES pela parceria GOL + American"
+  );
 });

@@ -35,6 +35,11 @@ import {
   type FixedAwardRule,
 } from "@/lib/fixedAwardTable";
 import {
+  REGIONAL_LOCAL_PROGRAMS_BY_ZONE,
+  isPureLowCostCarrier,
+  resolvePartnerProgramsForOperatingCarrier,
+} from "@/lib/airlinePartnerMatrix";
+import {
   ensureMonthlyCalendarIndexedForRoute,
   type MonthlyCalendarIntelligenceSummary,
 } from "@/lib/monthlyCrawlerService";
@@ -53,7 +58,10 @@ export interface CostOptimizedProgramPlan {
   active: boolean;
   selectedPrograms: EconomilhaProgram[];
   topCashPrograms: EconomilhaProgram[];
+  partnerProgramsIncluded: EconomilhaProgram[];
+  regionalLocalProgramsIncluded: EconomilhaProgram[];
   fixedAwardProgramsIncluded: EconomilhaProgram[];
+  programReasons: Record<string, string>;
   skippedPrograms: EconomilhaProgram[];
   allCandidatePrograms: EconomilhaProgram[];
   estimatedCreditsSaved: number;
@@ -155,36 +163,6 @@ function resolveAirportForRouting(iata: string): Airport {
   };
 }
 
-const PURE_LOW_COST_PREFIXES = new Set([
-  "NK", // Spirit
-  "F9", // Frontier
-  "DM", // Arajet
-  "JA", // JetSmart
-  "H2", // SKY Airline
-  "FO", // Flybondi
-  "FR", // Ryanair
-  "U2", // easyJet
-  "W6", // Wizz Air
-  "WN", // Southwest
-  "SY", // Sun Country
-  "G4", // Allegiant
-]);
-
-const PURE_LOW_COST_NAME_TOKENS = [
-  "spirit",
-  "frontier",
-  "arajet",
-  "jetsmart",
-  "sky airline",
-  "flybondi",
-  "ryanair",
-  "easyjet",
-  "wizz",
-  "southwest",
-  "sun country",
-  "allegiant",
-];
-
 function extractFlightPrefixesFromOffer(offer: FlightOfferResult): string[] {
   const raw = String(offer.flightNumber || "").toUpperCase();
   const parts = raw
@@ -197,117 +175,6 @@ function extractFlightPrefixesFromOffer(offer: FlightOfferResult): string[] {
     if (m && m[1]) prefixes.push(m[1]);
   }
   return prefixes;
-}
-
-function mapCarrierToEconomilhaProgram(
-  prefix: string,
-  airlineName: string,
-  isInternational: boolean
-): EconomilhaProgram | null {
-  const upPrefix = String(prefix || "").trim().toUpperCase();
-  const lowerName = String(airlineName || "").toLowerCase();
-
-  if (
-    (upPrefix && PURE_LOW_COST_PREFIXES.has(upPrefix)) ||
-    (!upPrefix && PURE_LOW_COST_NAME_TOKENS.some((tok) => lowerName.includes(tok)))
-  ) {
-    return null;
-  }
-
-  if (!isInternational) {
-    if (upPrefix === "LA" || upPrefix === "JJ" || lowerName.includes("latam")) {
-      return "LATAM";
-    }
-    if (upPrefix === "G3" || lowerName.includes("gol")) {
-      return "SMILES";
-    }
-    if (upPrefix === "AD" || lowerName.includes("azul")) {
-      return "AZUL";
-    }
-    return null;
-  }
-
-  // Rotas internacionais: mapeia cia operadora ou parceira de aliança ao programa emissível na EconoMilha
-  if (
-    upPrefix === "LA" ||
-    upPrefix === "JJ" ||
-    upPrefix === "4C" ||
-    upPrefix === "LP" ||
-    upPrefix === "XL" ||
-    upPrefix === "DL" ||
-    lowerName.includes("latam") ||
-    lowerName.includes("delta")
-  ) {
-    return "LATAM";
-  }
-  if (
-    upPrefix === "AA" ||
-    upPrefix === "AS" ||
-    lowerName.includes("american") ||
-    lowerName.includes("alaska")
-  ) {
-    return "AADVANTAGE";
-  }
-  if (
-    upPrefix === "AD" ||
-    upPrefix === "B6" ||
-    lowerName.includes("azul") ||
-    lowerName.includes("jetblue")
-  ) {
-    return "AZUL_INTERLINE";
-  }
-  if (upPrefix === "CM" || lowerName.includes("copa")) {
-    return "COPA";
-  }
-  if (upPrefix === "TP" || lowerName.includes("tap")) {
-    return "TAP";
-  }
-  if (
-    upPrefix === "IB" ||
-    upPrefix === "BA" ||
-    upPrefix === "AY" ||
-    upPrefix === "QR" ||
-    lowerName.includes("iberia") ||
-    lowerName.includes("british") ||
-    lowerName.includes("finnair") ||
-    lowerName.includes("qatar")
-  ) {
-    return "IBERIA";
-  }
-  if (
-    upPrefix === "UA" ||
-    upPrefix === "AC" ||
-    upPrefix === "AV" ||
-    upPrefix === "LH" ||
-    upPrefix === "LX" ||
-    upPrefix === "TK" ||
-    lowerName.includes("united") ||
-    lowerName.includes("air canada") ||
-    lowerName.includes("avianca") ||
-    lowerName.includes("lufthansa") ||
-    lowerName.includes("swiss") ||
-    lowerName.includes("turkish")
-  ) {
-    return "TAP_STAR_ALLIANCE";
-  }
-  if (
-    upPrefix === "G3" ||
-    upPrefix === "AF" ||
-    upPrefix === "KL" ||
-    upPrefix === "AM" ||
-    upPrefix === "AR" ||
-    lowerName.includes("gol") ||
-    lowerName.includes("air france") ||
-    lowerName.includes("klm") ||
-    lowerName.includes("aeromexico") ||
-    lowerName.includes("aeroméxico") ||
-    lowerName.includes("aerolineas") ||
-    lowerName.includes("aerolíneas")
-  ) {
-    return "SMILES_CONCIERGE";
-  }
-
-  return null;
 }
 
 function mapFixedAwardRuleToEconomilhaProgram(
@@ -326,9 +193,9 @@ function mapFixedAwardRuleToEconomilhaProgram(
     case "AZUL":
       return isInternational ? "AZUL_INTERLINE" : "AZUL";
     case "GOL":
-      return isInternational ? "SMILES_CONCIERGE" : "SMILES";
+      return "SMILES";
     case "AIRFRANCE":
-      return "SMILES_CONCIERGE";
+      return "SMILES";
     default:
       return "LATAM";
   }
@@ -376,12 +243,13 @@ function doesFixedRulePartnerOperateInCashOffers(
 }
 
 /**
- * Funil Inteligente de Economia de Créditos + Verificador Obrigatório de Tabelas Fixas:
- * 1. A partir dos voos reais em dinheiro (ex.: Google Flights), identifica as Top 2 cias aéreas
- *    emissíveis mais baratas em dinheiro (ignorando low-costs puras sem programa de milhas para não roubarem vaga);
- * 2. SEMPRE cruza com o catálogo de Tabelas Fixas (`evaluateFixedAwardOpportunities`) da zona da rota
- *    (ex.: GOL doméstica cara -> AAdvantage 7.500 mi; EUA -> AAdvantage 30k / Star Alliance; Europa -> Iberia Avios 20k/24.25k)
- *    e garante a inclusão dos programas de Tabela Fixa competitivos na consulta paga!
+ * Motor Inteligente de Economia de API + Matriz de Parcerias + Cias Locais + Tabelas Fixas:
+ * 1. A partir dos voos reais em dinheiro (Google Flights), ranqueia as cias que operam a rota/data
+ *    (ignorando ultra low-costs sem programa de milhas na hora de escolher quem consultar na EconoMilha);
+ * 2. Avalia tanto o programa próprio/cia local da região (ex.: Iberia/TAP na Europa, AAdvantage/Copa nos EUA)
+ *    quanto as CIAS PARCEIRAS de milheiro barato no Brasil (ex.: Qatar operando -> consulta GOL Smiles e LATAM;
+ *    American operando -> consulta AAdvantage e GOL Smiles; United operando -> consulta Azul Pelo Mundo e Copa);
+ * 3. SEMPRE cruza com o catálogo de Tabelas Fixas (`evaluateFixedAwardOpportunities`) da zona da rota.
  */
 export function selectCostOptimizedEconomilhaPrograms(params: {
   searchParams: FlightSearchParams;
@@ -444,38 +312,142 @@ export function selectCostOptimizedEconomilhaPrograms(params: {
     }
   }
 
-  // 1) Seleciona as Top 2 cias aéreas emissíveis mais baratas em dinheiro (preferindo bilhete único primeiro)
+  // Ordena ofertas priorizando bilhete único (single ticket) antes de escalas não vinculadas
   const prioritizedCashList = [
     ...outboundCash.filter((o) => !o.isSeparateTickets),
     ...outboundCash.filter((o) => Boolean(o.isSeparateTickets)),
   ];
 
-  const topCashPrograms: EconomilhaProgram[] = [];
+  // Agrupa cias operadoras distintas em ordem do menor preço em dinheiro e acumula pontuação de programas parceiros
+  const distinctOperatingCarriers: Array<{
+    carrierId: string;
+    airlineName: string;
+    cashPriceBrl: number;
+    recommendations: ReturnType<typeof resolvePartnerProgramsForOperatingCarrier>;
+  }> = [];
+  const seenCarrierIds = new Set<string>();
+
+  const programScores = new Map<EconomilhaProgram, number>();
+  const programReasons: Record<string, string> = {};
+  const partnerRolePrograms = new Set<EconomilhaProgram>();
   let lowestIssuableCashLegBrl = 0;
+
+  const setReasonIfEmpty = (prog: EconomilhaProgram, reason: string) => {
+    if (!programReasons[prog] && reason) {
+      programReasons[prog] = reason;
+    }
+  };
+
   for (const offer of prioritizedCashList) {
     const prefixes = extractFlightPrefixesFromOffer(offer);
     const primaryPrefix = prefixes[0] || "";
-    const prog = mapCarrierToEconomilhaProgram(
-      primaryPrefix,
-      offer.operatingAirlineName,
-      isInternational
-    );
-    if (prog) {
-      const legCash = Number(offer.pricingBreakdown.airlineDirectCashPriceTotal || 0);
-      if (
-        legCash > 0 &&
-        (lowestIssuableCashLegBrl === 0 || legCash < lowestIssuableCashLegBrl)
-      ) {
-        lowestIssuableCashLegBrl = legCash;
+    if (isPureLowCostCarrier(primaryPrefix, offer.operatingAirlineName)) {
+      continue;
+    }
+
+    // Coleta recomendações de todos os trechos do voo (ex.: conexão UA + CM pontua parceiras de ambas!)
+    const candidatePrefixes = prefixes.length > 0 ? prefixes : [""];
+    const mergedRecsMap = new Map<
+      EconomilhaProgram,
+      ReturnType<typeof resolvePartnerProgramsForOperatingCarrier>[number]
+    >();
+    for (const pref of candidatePrefixes) {
+      const recs = resolvePartnerProgramsForOperatingCarrier({
+        prefix: pref,
+        airlineName: offer.operatingAirlineName,
+        isInternational,
+      });
+      for (const rec of recs) {
+        const prev = mergedRecsMap.get(rec.program);
+        if (!prev || rec.weight > prev.weight) {
+          mergedRecsMap.set(rec.program, rec);
+        }
       }
-      if (topCashPrograms.length < maxTopCash && !topCashPrograms.includes(prog)) {
-        topCashPrograms.push(prog);
+    }
+
+    const mergedRecs = Array.from(mergedRecsMap.values()).sort(
+      (a, b) => b.weight - a.weight
+    );
+    if (mergedRecs.length === 0) continue;
+
+    const legCash = Number(offer.pricingBreakdown.airlineDirectCashPriceTotal || 0);
+    if (
+      legCash > 0 &&
+      (lowestIssuableCashLegBrl === 0 || legCash < lowestIssuableCashLegBrl)
+    ) {
+      lowestIssuableCashLegBrl = legCash;
+    }
+
+    const carrierId = primaryPrefix || offer.operatingAirlineName.toUpperCase();
+    if (!seenCarrierIds.has(carrierId)) {
+      seenCarrierIds.add(carrierId);
+      distinctOperatingCarriers.push({
+        carrierId,
+        airlineName: offer.operatingAirlineName,
+        cashPriceBrl: legCash,
+        recommendations: mergedRecs,
+      });
+    }
+  }
+
+  // Pontua programas principais + parceiros das cias operadoras presentes na rota
+  distinctOperatingCarriers.forEach((carrier, idx) => {
+    const rankMultiplier = idx === 0 ? 1.0 : idx === 1 ? 0.88 : idx === 2 ? 0.72 : 0.55;
+    for (const rec of carrier.recommendations) {
+      const addedScore = Math.round(rec.weight * rankMultiplier);
+      programScores.set(rec.program, (programScores.get(rec.program) || 0) + addedScore);
+      setReasonIfEmpty(rec.program, rec.reason);
+      if (rec.role === "PARTNER_CHEAP_MILES" || rec.role === "ALLIANCE_FIXED_TABLE") {
+        partnerRolePrograms.add(rec.program);
+      }
+    }
+  });
+
+  // 1) Top 2 programas diretos/principais das cias mais baratas em dinheiro
+  const topCashPrograms: EconomilhaProgram[] = [];
+  for (const carrier of distinctOperatingCarriers) {
+    if (topCashPrograms.length >= maxTopCash) break;
+    const bestForCarrier = carrier.recommendations.find(
+      (r) => !topCashPrograms.includes(r.program)
+    );
+    if (bestForCarrier) {
+      topCashPrograms.push(bestForCarrier.program);
+      setReasonIfEmpty(bestForCarrier.program, bestForCarrier.reason);
+    }
+  }
+  // Caso apenas 1 cia emissível opere o trecho (ex.: somente Qatar Airways QR em GRU->DOH),
+  // garante também o 2º melhor programa parceiro dela (ex.: SMILES + LATAM)!
+  if (
+    isInternational &&
+    distinctOperatingCarriers.length === 1 &&
+    topCashPrograms.length < maxTopCash
+  ) {
+    for (const rec of distinctOperatingCarriers[0].recommendations) {
+      if (topCashPrograms.length >= maxTopCash) break;
+      if (!topCashPrograms.includes(rec.program)) {
+        topCashPrograms.push(rec.program);
+        setReasonIfEmpty(rec.program, rec.reason);
       }
     }
   }
 
-  // 2) SEMPRE verifica as rotas com Tabelas Fixas aplicáveis à zona + cabine
-  // Compara contra a menor tarifa de Cia tradicional/emissível (para que uma low-cost sem bagagem não esconda Sweet Spots de Tabela Fixa!)
+  // 2) Cias Aéreas Locais de Referência da Região (ex.: Iberia/TAP p/ Europa, AAdvantage/Copa p/ EUA)
+  const regionalLocalProgramsIncluded: EconomilhaProgram[] = [];
+  if (isInternational) {
+    const regionalDefs = REGIONAL_LOCAL_PROGRAMS_BY_ZONE[zone] || [];
+    for (const reg of regionalDefs) {
+      const partnerPresent =
+        observedPrefixes.size === 0 ||
+        reg.partnerPrefixes.some((pref) => observedPrefixes.has(pref));
+      if (partnerPresent) {
+        regionalLocalProgramsIncluded.push(reg.program);
+        programScores.set(reg.program, (programScores.get(reg.program) || 0) + 35);
+        setReasonIfEmpty(reg.program, reg.label);
+      }
+    }
+  }
+
+  // 3) SEMPRE verifica as rotas com Tabelas Fixas aplicáveis à zona + cabine
   const paidSeatsCount =
     Math.max(1, Number(searchParams.adults) || 1) +
     (searchParams.childrenAges || []).filter((a) => a >= 2).length;
@@ -524,8 +496,6 @@ export function selectCostOptimizedEconomilhaPrograms(params: {
     );
 
     if (!isInternational) {
-      // No doméstico (ex.: AA 7.500 mi em voos GOL), consulta AAdvantage sempre que a GOL operar a rota
-      // e o custo da tabela fixa for competitivo frente ao menor preço em dinheiro (ou <= 92% da tarifa GOL em dinheiro)
       const beatsRouteCash =
         lowestCashTotalBrl > 0 && opp.estimatedTotalCostBrl <= lowestCashTotalBrl * 1.15;
       const beatsGolCashWhenRouteModerate =
@@ -536,24 +506,29 @@ export function selectCostOptimizedEconomilhaPrograms(params: {
       if (beatsRouteCash || beatsGolCashWhenRouteModerate) {
         if (!fixedAwardProgramsIncluded.includes(mappedProg)) {
           fixedAwardProgramsIncluded.push(mappedProg);
+          programReasons[mappedProg] = `Tabela Fixa ${opp.rule.milesPerLegPerPax.toLocaleString(
+            "pt-BR"
+          )} mi (${opp.rule.operatingPartners})`;
         }
       }
     } else {
-      // No internacional, tabelas fixas (AAdvantage 10k/12.5k/30k/57.5k, Iberia 20k/24.25k/50.5k, Star Alliance, LATAM Parceiras)
-      // são sempre verificadas quando o custo estimado é competitivo frente ao dinheiro (até +25% de margem p/ variações)
       const competitiveIntl =
         lowestCashTotalBrl === 0 ||
         opp.estimatedTotalCostBrl <= lowestCashTotalBrl * 1.25;
       if (competitiveIntl && !fixedAwardProgramsIncluded.includes(mappedProg)) {
         fixedAwardProgramsIncluded.push(mappedProg);
-        // Limita a até 2 programas extras exclusivos de tabela fixa p/ manter a busca enxuta
+        programScores.set(mappedProg, (programScores.get(mappedProg) || 0) + 40);
+        setReasonIfEmpty(
+          mappedProg,
+          `Tabela Fixa ${opp.rule.milesPerLegPerPax.toLocaleString("pt-BR")} mi (${
+            opp.rule.programName
+          })`
+        );
         if (fixedAwardProgramsIncluded.length >= 2) break;
       }
     }
   }
 
-  // Garantia adicional internacional: se houver regra de Tabela Fixa ativa competitiva na zona e nenhum parceiro
-  // foi casado por prefixo ainda, inclui o programa #1 de menor custo da Tabela Fixa da zona!
   if (
     isInternational &&
     fixedAwardProgramsIncluded.length === 0 &&
@@ -566,23 +541,63 @@ export function selectCostOptimizedEconomilhaPrograms(params: {
       true
     );
     fixedAwardProgramsIncluded.push(bestFixedProg);
+    setReasonIfEmpty(
+      bestFixedProg,
+      `Tabela Fixa ${fixedOpps[0].rule.milesPerLegPerPax.toLocaleString("pt-BR")} mi`
+    );
   }
 
-  const combinedSet = new Set<EconomilhaProgram>([
-    ...topCashPrograms,
-    ...fixedAwardProgramsIncluded,
-  ]);
+  // 4) Montagem final enxuta (Doméstico: 2 a 3 programas | Internacional: até 4 programas de maior retorno)
+  const combinedSet = new Set<EconomilhaProgram>();
+  for (const p of topCashPrograms) combinedSet.add(p);
+
+  if (!isInternational) {
+    for (const p of fixedAwardProgramsIncluded) combinedSet.add(p);
+  } else {
+    const maxIntlPrograms = Math.max(maxTopCash + 2, 4);
+
+    // Garante a Tabela Fixa #1 mais competitiva da rota (deixando espaço para o ranking de parceiras + cias locais!)
+    if (fixedAwardProgramsIncluded.length > 0 && combinedSet.size < maxIntlPrograms) {
+      combinedSet.add(fixedAwardProgramsIncluded[0]);
+    }
+
+    // Garante ao menos 1 programa de Cia Aérea Local da região (ex.: Iberia/TAP na Europa, AAdvantage/Copa nos EUA)
+    for (const p of regionalLocalProgramsIncluded) {
+      if (combinedSet.size >= maxIntlPrograms) break;
+      combinedSet.add(p);
+      break;
+    }
+
+    // Preenche vagas restantes com os programas PARCEIROS de maior pontuação para as cias que operam o trecho
+    // (ex.: Smiles para Qatar/American/Air France/TAP; LATAM para Qatar/Delta/Iberia; Azul Pelo Mundo/Copa para United)
+    const rankedByPartnerScore = Array.from(programScores.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([prog]) => prog);
+
+    for (const prog of rankedByPartnerScore) {
+      if (combinedSet.size >= maxIntlPrograms) break;
+      combinedSet.add(prog);
+    }
+  }
 
   // Fallback de segurança caso apenas low-costs tenham vindo no dinheiro e nenhuma tabela fixa tenha casado
   if (combinedSet.size === 0) {
     for (const fallbackProg of baseCandidates.slice(0, maxTopCash)) {
       combinedSet.add(fallbackProg);
+      setReasonIfEmpty(fallbackProg, "Programa padrão da rota");
     }
   }
 
   const selectedPrograms = Array.from(combinedSet);
+  const partnerProgramsIncluded = selectedPrograms.filter((p) =>
+    partnerRolePrograms.has(p)
+  );
   const allCandidatePool = Array.from(
-    new Set<EconomilhaProgram>([...baseCandidates, ...fixedAwardProgramsIncluded])
+    new Set<EconomilhaProgram>([
+      ...baseCandidates,
+      ...selectedPrograms,
+      ...fixedAwardProgramsIncluded,
+    ])
   );
   const skippedPrograms = allCandidatePool.filter(
     (p) => !selectedPrograms.includes(p)
@@ -601,7 +616,14 @@ export function selectCostOptimizedEconomilhaPrograms(params: {
     active: true,
     selectedPrograms,
     topCashPrograms,
-    fixedAwardProgramsIncluded,
+    partnerProgramsIncluded,
+    regionalLocalProgramsIncluded: regionalLocalProgramsIncluded.filter((p) =>
+      selectedPrograms.includes(p)
+    ),
+    fixedAwardProgramsIncluded: fixedAwardProgramsIncluded.filter((p) =>
+      selectedPrograms.includes(p)
+    ),
+    programReasons,
     skippedPrograms,
     allCandidatePrograms: allCandidatePool,
     estimatedCreditsSaved: callsSaved * creditsPerCall,

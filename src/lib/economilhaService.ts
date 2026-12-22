@@ -478,34 +478,34 @@ export function selectProgramsForRoute(origin: Airport, dest: Airport): Economil
     return [
       "IBERIA",
       "TAP",
-      "TAP_STAR_ALLIANCE",
-      "SMILES_CONCIERGE",
-      "AZUL_INTERLINE",
-      "LATAM",
-      "BRITISH",
       "SMILES",
+      "LATAM",
+      "AZUL_INTERLINE",
+      "AADVANTAGE",
+      "TAP_STAR_ALLIANCE",
+      "BRITISH",
     ];
   }
   if (zone === "NORTH_AMERICA") {
     return [
       "AADVANTAGE",
-      "SMILES_CONCIERGE",
-      "AZUL_INTERLINE",
+      "SMILES",
       "LATAM",
       "COPA",
+      "AZUL_INTERLINE",
+      "TAP_STAR_ALLIANCE",
       "DELTA",
       "JETBLUE",
-      "SMILES",
     ];
   }
   return [
+    "SMILES",
+    "LATAM",
     "AADVANTAGE",
     "AZUL_INTERLINE",
-    "SMILES_CONCIERGE",
-    "LATAM",
     "COPA",
+    "IBERIA",
     "TAP_STAR_ALLIANCE",
-    "SMILES",
     "TAP",
   ];
 }
