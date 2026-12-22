@@ -227,16 +227,142 @@ export function parseUserAgentContext(userAgent: string): DeviceContext {
 }
 
 const BOT_OR_AUTOMATION_UA_REGEX =
-  /headlesschrome|puppeteer|playwright|selenium|phantomjs|webdriver|vercel|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|datadog|checkly|statuscake|newrelic|googlebot|bingbot|applebot|facebookexternalhit|meta-externalagent|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|whatsapp|semrush|ahrefs|mj12bot|dotbot|yandex|baiduspider|duckduckbot|gptbot|claudebot|bytespider|petalbot|amazonbot|crawler|spider|\bbot\b|curl\/|wget\/|python-requests|axios\/|node-fetch|undici|go-http-client|postmanruntime/i;
+  /headlesschrome|puppeteer|playwright|selenium|phantomjs|webdriver|vercel|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|datadog|checkly|statuscake|newrelic|googlebot|google-inspectiontool|googleother|google-read-aloud|storebot-google|adsbot-google|mediapartners-google|apis-google|feedfetcher-google|bingbot|bingpreview|microsoftpreview|adidxbot|msnbot|applebot|facebookexternalhit|meta-externalagent|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|whatsapp|semrush|ahrefs|mj12bot|dotbot|barkrowler|dataforseobot|serpstatbot|screaming frog|sitebulb|yandex|baiduspider|duckduckbot|gptbot|oai-searchbot|chatgpt-user|perplexitybot|perplexity|claudebot|anthropic-ai|claude-web|cohere-ai|bytespider|petalbot|amazonbot|censys|shodan|zgrab|nuclei|crawler|spider|\bbot\b|curl\/|wget\/|python-requests|python-httpx|aiohttp|axios\/|node-fetch|undici|go-http-client|okhttp|scrapy|libwww-perl|postmanruntime/i;
 
 /**
- * Detecta tráfego automatizado (bots, crawlers, navegadores headless como o
- * screenshot pós-deploy da Vercel em San Jose/CA, testes locais e previews *.vercel.app)
+ * ASNs (Autonomous System Numbers) de provedores de Cloud / Hosting / Datacenters / Proxies
+ * injetados pela Vercel no header `x-vercel-ip-as-number`.
+ * Indexadores (Google WRS em Council Bluffs, Bing Preview em Glenview, crawlers na AWS Boardman/Ashburn, etc.)
+ * originam-se desses ASNs de servidor, nunca de operadoras residenciais/móveis.
+ */
+export const CLOUD_DATACENTER_ASNS = new Set<string>([
+  "15169", // Google LLC / Google Cloud / Google WRS (Council Bluffs IA, The Dalles OR)
+  "396982", // Google Cloud Platform
+  "8075", // Microsoft Corporation / Azure / Bing Preview (Glenview IL, Boydton VA, Quincy WA)
+  "8068", // Microsoft Corp
+  "8069", // Microsoft Corp
+  "16509", // Amazon.com / AWS (Boardman OR, Ashburn VA, Dublin)
+  "14618", // Amazon AES / AWS
+  "14061", // DigitalOcean (Santa Clara CA, NYC, FRA)
+  "24940", // Hetzner Online
+  "16276", // OVH SAS
+  "13335", // Cloudflare
+  "63949", // Linode / Akamai Connected Cloud
+  "20940", // Akamai
+  "20473", // Choopa / Vultr
+  "9009", // M247 (Scraper Proxies)
+  "212238", // Datacamp Limited
+  "206092", // Tesonet / Oxylabs (Vilnius LT)
+  "54113", // Fastly
+  "32934", // Meta / Facebook Crawler
+  "31898", // Oracle Cloud
+  "45102", // Alibaba Cloud
+  "132203", // Tencent Cloud
+  "55960", // Huawei Cloud
+  "36352", // ColoCrossing
+  "46606", // Unified Layer
+  "53667", // FranTech / BuyVM
+  "12876", // Scaleway
+  "51167", // Contabo
+  "47583", // Hostinger
+  "14907", // Equinix
+  "6939", // Hurricane Electric
+]);
+
+/**
+ * Cidades-sede clássicas de fazendas de servidores e robôs de indexação nos EUA/Europa
+ * (ex.: Council Bluffs/IA = Google Datacenter, Boardman/OR = AWS us-west-2, Glenview/IL = Bing Preview,
+ * Ashburn/VA = AWS us-east-1, Santa Clara & San Jose/CA = Silicon Valley Cloud, Vilnius/LT = Scraper Farm).
+ */
+export const DATACENTER_BOT_CITIES = new Set<string>([
+  "council bluffs",
+  "boardman",
+  "the dalles",
+  "glenview",
+  "ashburn",
+  "boydton",
+  "quincy",
+  "santa clara",
+  "san jose",
+  "des moines",
+  "west des moines",
+  "north charleston",
+  "lenoir",
+  "pryor",
+  "new albany",
+  "papillion",
+  "altoona",
+  "hillsboro",
+  "cheyenne",
+  "vilnius",
+  "falkenstein",
+  "roubaix",
+  "gravelines",
+]);
+
+export function isKnownDatacenterBotCity(city?: string | null, country?: string | null): boolean {
+  const normCity = normalizeGeoText(city || "");
+  if (!normCity) return false;
+  const upperCountry = String(country || "").trim().toUpperCase();
+  if (upperCountry === "BR") return false;
+  return DATACENTER_BOT_CITIES.has(normCity);
+}
+
+/**
+ * Identifica perfis anônimos sem nenhuma intenção real de viagem (0 buscas, 0 alertas,
+ * 0 cliques em WhatsApp, 0 checkouts, sem e-mail/WhatsApp) originados de cidades de datacenters
+ * ou containers Linux estrangeiros de 1 único pageview (típicos robôs de indexação/scraping).
+ */
+export function isLikelyBotVisitorProfile(profile: {
+  geo_city?: string | null;
+  geo_country?: string | null;
+  os_family?: string | null;
+  user_email?: string | null;
+  customer_whatsapp?: string | null;
+  total_pageviews?: number | null;
+  total_searches?: number | null;
+  total_alerts?: number | null;
+  total_whatsapp_clicks?: number | null;
+  total_checkout_starts?: number | null;
+}): boolean {
+  const hasIdentity =
+    Boolean(String(profile.user_email || "").trim()) ||
+    Boolean(String(profile.customer_whatsapp || "").trim());
+  if (hasIdentity) return false;
+
+  const realIntentCount =
+    Number(profile.total_searches || 0) +
+    Number(profile.total_alerts || 0) +
+    Number(profile.total_whatsapp_clicks || 0) +
+    Number(profile.total_checkout_starts || 0);
+  if (realIntentCount > 0) return false;
+
+  const country = String(profile.geo_country || "BR").trim().toUpperCase();
+  if (country === "BR") return false;
+
+  if (isKnownDatacenterBotCity(profile.geo_city, country)) {
+    return true;
+  }
+
+  // Containers Linux estrangeiros anônimos com apenas 1 pageview passivo e zero interação
+  const os = String(profile.os_family || "").toLowerCase();
+  const pvs = Number(profile.total_pageviews || 0);
+  if (os === "linux" && pvs <= 1) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Detecta tráfego automatizado (bots, crawlers de indexação como Google WRS / Bing Preview,
+ * ASNs de cloud datacenters, navegadores headless, testes locais e previews *.vercel.app)
  * para não poluir as estatísticas de leads e GeoIP.
  */
 export function isAutomatedOrBotTraffic(
   userAgent: string,
-  headers?: Headers | null
+  headers?: Headers | null,
+  options?: { isHumanIntentEvent?: boolean }
 ): { isAutomated: boolean; reason?: string } {
   const ua = String(userAgent || "").trim();
   if (!ua || ua.length < 15) {
@@ -271,6 +397,21 @@ export function isAutomatedOrBotTraffic(
     const vercelEnv = String(headers.get("x-vercel-env") || "").toLowerCase();
     if (vercelEnv && vercelEnv !== "production") {
       return { isAutomated: true, reason: "VERCEL_NON_PROD_ENV" };
+    }
+
+    // Para pageviews passivos (sem busca de voo, alerta, clique em WhatsApp ou login),
+    // bloqueia ASNs de Cloud/Datacenters e cidades-sede de fazendas de indexação!
+    if (!options?.isHumanIntentEvent) {
+      const rawAsn = safeDecodeHeader(headers.get("x-vercel-ip-as-number")).replace(/^AS/i, "");
+      if (rawAsn && CLOUD_DATACENTER_ASNS.has(rawAsn)) {
+        return { isAutomated: true, reason: `CLOUD_DATACENTER_ASN_${rawAsn}` };
+      }
+
+      const city = safeDecodeHeader(headers.get("x-vercel-ip-city"));
+      const country = safeDecodeHeader(headers.get("x-vercel-ip-country")).toUpperCase();
+      if (isKnownDatacenterBotCity(city, country)) {
+        return { isAutomated: true, reason: "DATACENTER_BOT_CITY" };
+      }
     }
   }
 

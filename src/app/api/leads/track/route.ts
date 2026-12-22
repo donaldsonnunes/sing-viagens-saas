@@ -59,7 +59,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, skipped: "ADMIN_PATH" });
     }
     const userAgent = request.headers.get("user-agent") || "";
-    const botCheck = isAutomatedOrBotTraffic(userAgent, request.headers);
+    const isHumanIntentEvent =
+      rawEventType === "FLIGHT_SEARCH" ||
+      rawEventType === "PRICE_ALERT_CREATED" ||
+      rawEventType === "WHATSAPP_CLICK" ||
+      rawEventType === "CHECKOUT_START" ||
+      rawEventType === "OFFER_CLICK" ||
+      rawEventType === "IDENTITY_LINKED" ||
+      Boolean(
+        session?.email ||
+          cleanStr(clientIdentity.userEmail, 160) ||
+          cleanStr(clientIdentity.customerWhatsapp, 40)
+      );
+    const botCheck = isAutomatedOrBotTraffic(userAgent, request.headers, {
+      isHumanIntentEvent,
+    });
     if (botCheck.isAutomated) {
       return NextResponse.json({ ok: true, skipped: botCheck.reason || "AUTOMATED_TRAFFIC" });
     }

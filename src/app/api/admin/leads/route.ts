@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireAnyAdminModule } from "@/lib/authSession";
 import { buildSupabaseServerHeaders, SUPABASE_URL } from "@/lib/db";
+import {
+  isKnownDatacenterBotCity,
+  isLikelyBotVisitorProfile,
+} from "@/lib/leadIntelligence";
 
 /**
  * GET /api/admin/leads
@@ -32,9 +36,33 @@ export async function GET(request: Request) {
       ),
     ]);
 
-    const profileRows: any[] = profilesRes.ok ? await profilesRes.json() : [];
-    const eventRows: any[] = eventsRes.ok ? await eventsRes.json() : [];
+    const profileRowsRaw: any[] = profilesRes.ok ? await profilesRes.json() : [];
+    const eventRowsRaw: any[] = eventsRes.ok ? await eventsRes.json() : [];
     const alertRows: any[] = alertsRes.ok ? await alertsRes.json() : [];
+
+    // Desconsidera robôs de indexação / crawlers de datacenters nas estatísticas
+    const botVisitorIds = new Set<string>();
+    const profileRows: any[] = [];
+    for (const p of Array.isArray(profileRowsRaw) ? profileRowsRaw : []) {
+      if (isLikelyBotVisitorProfile(p)) {
+        if (p?.visitor_id) botVisitorIds.add(String(p.visitor_id));
+      } else {
+        profileRows.push(p);
+      }
+    }
+    const eventRows: any[] = (Array.isArray(eventRowsRaw) ? eventRowsRaw : []).filter(
+      (ev) => {
+        const vid = String(ev?.visitor_id || "");
+        if (vid && botVisitorIds.has(vid)) return false;
+        if (
+          ev?.event_type === "PAGE_VIEW" &&
+          isKnownDatacenterBotCity(ev?.geo_city, "")
+        ) {
+          return false;
+        }
+        return true;
+      }
+    );
 
     const eventsByVisitor = new Map<string, any[]>();
     for (const ev of Array.isArray(eventRows) ? eventRows : []) {

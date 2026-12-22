@@ -304,6 +304,34 @@ export function isLoggedInAdminClient(): boolean {
   }
 }
 
+let cachedHeadlessGpuFlag: boolean | null = null;
+
+function hasHeadlessSoftwareGpu(): boolean {
+  if (cachedHeadlessGpuFlag !== null) return cachedHeadlessGpuFlag;
+  if (typeof document === "undefined") return false;
+  try {
+    const canvas = document.createElement("canvas");
+    const gl =
+      (canvas.getContext("webgl") as WebGLRenderingContext | null) ||
+      (canvas.getContext("experimental-webgl") as WebGLRenderingContext | null);
+    if (!gl) {
+      cachedHeadlessGpuFlag = false;
+      return false;
+    }
+    const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = debugInfo
+      ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || "")
+      : "";
+    cachedHeadlessGpuFlag = /swiftshader|llvmpipe|mesa offscreen|software rasterizer/i.test(
+      renderer
+    );
+    return cachedHeadlessGpuFlag;
+  } catch {
+    cachedHeadlessGpuFlag = false;
+    return false;
+  }
+}
+
 export function isAutomatedOrNonProdClient(): boolean {
   if (typeof window === "undefined") return true;
   try {
@@ -319,19 +347,34 @@ export function isAutomatedOrNonProdClient(): boolean {
     if (String(window.location.pathname || "").startsWith("/admin")) {
       return true;
     }
+    if (
+      typeof document !== "undefined" &&
+      (document as any).visibilityState === "prerender"
+    ) {
+      return true;
+    }
+    if (window.outerWidth === 0 && window.outerHeight === 0) {
+      return true;
+    }
     if (typeof navigator !== "undefined") {
       if ((navigator as any).webdriver === true) {
+        return true;
+      }
+      if (Array.isArray(navigator.languages) && navigator.languages.length === 0) {
         return true;
       }
       const ua = String(navigator.userAgent || "");
       if (
         !ua ||
-        /headlesschrome|puppeteer|playwright|selenium|phantomjs|webdriver|vercel|lighthouse|pagespeed|googlebot|bingbot|crawler|spider|\bbot\b/i.test(
+        /headlesschrome|puppeteer|playwright|selenium|phantomjs|webdriver|vercel|lighthouse|pagespeed|googlebot|google-inspectiontool|googleother|adsbot-google|storebot-google|bingbot|bingpreview|microsoftpreview|oai-searchbot|chatgpt-user|perplexitybot|claudebot|bytespider|petalbot|amazonbot|barkrowler|semrush|ahrefs|crawler|spider|\bbot\b/i.test(
           ua
         )
       ) {
         return true;
       }
+    }
+    if (hasHeadlessSoftwareGpu()) {
+      return true;
     }
     return false;
   } catch {

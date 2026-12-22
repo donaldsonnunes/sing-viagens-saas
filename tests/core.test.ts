@@ -1874,7 +1874,10 @@ test("CRM E-mail Automático: monta notificação completa para contato@singviag
   assert.match(mail.html, /LA8190/);
 });
 
-import { isAutomatedOrBotTraffic } from "@/lib/leadIntelligence";
+import {
+  isAutomatedOrBotTraffic,
+  isLikelyBotVisitorProfile,
+} from "@/lib/leadIntelligence";
 
 test("Filtro Anti-Bot & Preview: bloqueia HeadlessChrome, Vercel screenshot, bots e localhost/preview", () => {
   const realChrome =
@@ -1903,6 +1906,95 @@ test("Filtro Anti-Bot & Preview: bloqueia HeadlessChrome, Vercel screenshot, bot
     isAutomatedOrBotTraffic("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", prodHeaders)
       .isAutomated,
     true
+  );
+
+  // Indexadores furtivos camuflados de Chrome Windows vindos de ASNs de Cloud/Datacenter
+  // (Council Bluffs IA = Google ASN 15169, Glenview IL = Microsoft ASN 8075, Boardman OR = AWS ASN 16509)
+  const googleWrsHeaders = new Headers({
+    host: "www.singviagens.com.br",
+    "x-vercel-ip-as-number": "15169",
+    "x-vercel-ip-city": "Council%20Bluffs",
+    "x-vercel-ip-country": "US",
+  });
+  assert.equal(
+    isAutomatedOrBotTraffic(realChrome, googleWrsHeaders).isAutomated,
+    true
+  );
+
+  const bingPreviewHeaders = new Headers({
+    host: "www.singviagens.com.br",
+    "x-vercel-ip-as-number": "8075",
+    "x-vercel-ip-city": "Glenview",
+    "x-vercel-ip-country": "US",
+  });
+  assert.equal(
+    isAutomatedOrBotTraffic(realChrome, bingPreviewHeaders).isAutomated,
+    true
+  );
+
+  // Cliente humano real usando VPN corporativa (ex.: Cloudflare WARP ASN 13335) que pesquisa um voo NÃO é bloqueado
+  const humanVpnHeaders = new Headers({
+    host: "www.singviagens.com.br",
+    "x-vercel-ip-as-number": "13335",
+    "x-vercel-ip-city": "Florian%C3%B3polis",
+    "x-vercel-ip-country": "BR",
+  });
+  assert.equal(
+    isAutomatedOrBotTraffic(realChrome, humanVpnHeaders, { isHumanIntentEvent: true })
+      .isAutomated,
+    false
+  );
+
+  // Filtro defensivo de perfis de visitantes (descarta robôs de Council Bluffs, Glenview, Boardman, Santa Clara, mas preserva humanos)
+  assert.equal(
+    isLikelyBotVisitorProfile({
+      geo_city: "Council Bluffs",
+      geo_country: "US",
+      os_family: "Windows",
+      total_pageviews: 1,
+      total_searches: 0,
+    }),
+    true
+  );
+  assert.equal(
+    isLikelyBotVisitorProfile({
+      geo_city: "Glenview",
+      geo_country: "US",
+      os_family: "iOS",
+      total_pageviews: 1,
+      total_searches: 0,
+    }),
+    true
+  );
+  assert.equal(
+    isLikelyBotVisitorProfile({
+      geo_city: "Boardman",
+      geo_country: "US",
+      os_family: "Windows",
+      total_pageviews: 1,
+      total_searches: 0,
+    }),
+    true
+  );
+  assert.equal(
+    isLikelyBotVisitorProfile({
+      geo_city: "Florianópolis",
+      geo_country: "BR",
+      os_family: "Windows",
+      total_pageviews: 1,
+      total_searches: 0,
+    }),
+    false
+  );
+  assert.equal(
+    isLikelyBotVisitorProfile({
+      geo_city: "San Jose",
+      geo_country: "US",
+      os_family: "iOS",
+      total_pageviews: 2,
+      total_searches: 1,
+    }),
+    false
   );
 });
 
