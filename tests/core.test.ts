@@ -45,6 +45,8 @@ import {
   parseEconomilhaHistoryPayloadToSummary,
   repriceOfferWithRealAirlineCash,
 } from "@/lib/economilhaService";
+import { selectCostOptimizedEconomilhaPrograms } from "@/lib/flightGateway";
+import type { FlightOfferResult } from "@/lib/flightEngine";
 import { slugifyShowTitle } from "@/lib/showsHelper";
 import {
   filterProvidersUsingRouteIntelligence,
@@ -2177,4 +2179,139 @@ test("Google Flights SerpApi v5.7: normaliza malha multi-cias estilo Skyscanner 
   assert.equal(latam.isSeparateTickets, false);
   assert.equal(latam.pricingBreakdown.airlineDirectCashPriceTotal, 11263);
   assert.equal(latam.pricingBreakdown.airlineCashPriceSource, "REAL_GOOGLE_FLIGHTS");
+});
+
+test("Funil Econômico + Tabelas Fixas: seleciona Top 2 cias emissíveis em R$, ignora low-costs e SEMPRE inclui Tabelas Fixas competitivas", () => {
+  const makeMockCashOffer = (
+    airlineName: string,
+    flightNumber: string,
+    cashTotalBrl: number
+  ): FlightOfferResult =>
+    ({
+      id: `mock-${flightNumber}`,
+      operatingAirlineCode: "LATAM",
+      operatingAirlineName: airlineName,
+      flightNumber,
+      departureTime: "10:00",
+      arrivalTime: "12:00",
+      duration: "02h 00m",
+      stops: 0,
+      stopsDescription: "Voo Direto",
+      legDirection: "OUTBOUND",
+      pricingBreakdown: {
+        totalMilesRequired: 0,
+        mileCostPerThousandApplied: 0,
+        milesMonetaryCost: 0,
+        boardingTaxesTotal: 0,
+        totalMilesCostWithTaxes: cashTotalBrl,
+        airlineDirectCashPriceTotal: cashTotalBrl,
+        airlineCashPriceSource: "REAL_GOOGLE_FLIGHTS",
+        grossSpreadDifference: 0,
+        profitSharePercentApplied: 0,
+        singProfitAmount: 0,
+        singFinalSalePriceTotal: cashTotalBrl,
+        singPricePerPersonAvg: cashTotalBrl,
+      },
+      airlineDirectComparison: [],
+      bestSavingsVsOperatingAirline: 0,
+    }) as unknown as FlightOfferResult;
+
+  // 1) Doméstico barato (R$ 320): seleciona apenas LATAM + SMILES (2 chamadas em vez de 6 -> poupa 4 créditos OW)
+  const domCheap = selectCostOptimizedEconomilhaPrograms({
+    searchParams: {
+      origin: "GRU",
+      destination: "GIG",
+      departureDate: "2027-02-10",
+      tripType: "ONE_WAY",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    pricingConfig: DEFAULT_DB.pricingConfig,
+    cashOffers: [
+      makeMockCashOffer("LATAM Airlines", "LA3010", 320),
+      makeMockCashOffer("GOL Linhas Aéreas", "G31020", 355),
+      makeMockCashOffer("Azul Linhas Aéreas", "AD4010", 590),
+    ],
+  });
+  assert.deepEqual(domCheap.selectedPrograms, ["LATAM", "SMILES"]);
+  assert.equal(domCheap.fixedAwardProgramsIncluded.length, 0);
+  assert.equal(domCheap.estimatedCreditsSaved, 4); // Antes: 3 MILES + 3 CASH = 6; Agora: 2 MILES = 2 -> 4 poupados!
+
+  // 2) Doméstico caro com GOL em 3º lugar (R$ 1.650): Top 2 R$ = LATAM + AZUL, MAS inclui AADVANTAGE (Tabela Fixa 7.500 mi GOL)!
+  const domExpensiveGol = selectCostOptimizedEconomilhaPrograms({
+    searchParams: {
+      origin: "GRU",
+      destination: "REC",
+      departureDate: "2027-02-10",
+      tripType: "ONE_WAY",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    pricingConfig: DEFAULT_DB.pricingConfig,
+    cashOffers: [
+      makeMockCashOffer("LATAM Airlines", "LA3410", 1350),
+      makeMockCashOffer("Azul Linhas Aéreas", "AD4110", 1480),
+      makeMockCashOffer("GOL Linhas Aéreas", "G31820", 1650),
+    ],
+  });
+  assert.deepEqual(domExpensiveGol.topCashPrograms, ["LATAM", "AZUL"]);
+  assert.ok(
+    domExpensiveGol.fixedAwardProgramsIncluded.includes("AADVANTAGE"),
+    "Deve incluir AADVANTAGE automaticamente pela Tabela Fixa 7.500 mi quando GOL opera rota cara"
+  );
+  assert.ok(domExpensiveGol.selectedPrograms.includes("AADVANTAGE"));
+
+  // 3) Internacional EUA com Low-Cost Spirit (NK) em 1º lugar: ignora NK da vaga de milhas, pega United + Delta e inclui Tabela Fixa AADVANTAGE!
+  const intlUsa = selectCostOptimizedEconomilhaPrograms({
+    searchParams: {
+      origin: "JAX",
+      destination: "CNF",
+      departureDate: "2027-01-26",
+      tripType: "ONE_WAY",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    pricingConfig: DEFAULT_DB.pricingConfig,
+    cashOffers: [
+      makeMockCashOffer("Spirit Airlines", "NK412", 1900),
+      makeMockCashOffer("United Airlines", "UA2011", 4900),
+      makeMockCashOffer("Delta Air Lines", "DL2990", 5300),
+      makeMockCashOffer("American Airlines", "AA950", 6100),
+    ],
+  });
+  assert.deepEqual(intlUsa.topCashPrograms, ["TAP_STAR_ALLIANCE", "LATAM"]);
+  assert.ok(
+    intlUsa.fixedAwardProgramsIncluded.includes("AADVANTAGE"),
+    "Deve incluir AADVANTAGE automaticamente pela Tabela Fixa EUA (30.000 mi)"
+  );
+  assert.ok(intlUsa.selectedPrograms.includes("AADVANTAGE"));
+  assert.ok(intlUsa.estimatedCreditsSaved >= 5);
+
+  // 4) Internacional Europa: TAP + Air France são Top 2 em dinheiro, mas inclui IBERIA pela Tabela Fixa Avios (20k/24.25k)!
+  const intlEur = selectCostOptimizedEconomilhaPrograms({
+    searchParams: {
+      origin: "GRU",
+      destination: "LIS",
+      departureDate: "2027-03-15",
+      tripType: "ONE_WAY",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    pricingConfig: DEFAULT_DB.pricingConfig,
+    cashOffers: [
+      makeMockCashOffer("TAP Air Portugal", "TP88", 4500),
+      makeMockCashOffer("Air France", "AF457", 4800),
+      makeMockCashOffer("Iberia", "IB6824", 5900),
+    ],
+  });
+  assert.deepEqual(intlEur.topCashPrograms, ["TAP", "SMILES_CONCIERGE"]);
+  assert.ok(
+    intlEur.fixedAwardProgramsIncluded.includes("IBERIA"),
+    "Deve incluir IBERIA automaticamente pela Tabela Fixa Avios Europa"
+  );
+  assert.ok(intlEur.selectedPrograms.includes("IBERIA"));
 });

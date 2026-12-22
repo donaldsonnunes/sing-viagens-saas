@@ -201,6 +201,7 @@ export async function POST(request: Request) {
               customProviders,
               forceRefresh: Boolean(body.forceRefresh),
               allowLiveCreditSpend: Boolean(wantsPaidLiveSearch && session),
+              expandAllPrograms: Boolean(body.expandAllPrograms),
               onProgress: (ev) => {
                 pushEvent(ev as unknown as Record<string, unknown>);
               },
@@ -244,6 +245,7 @@ export async function POST(request: Request) {
       customProviders,
       forceRefresh: Boolean(body.forceRefresh),
       allowLiveCreditSpend: Boolean(wantsPaidLiveSearch && session),
+      expandAllPrograms: Boolean(body.expandAllPrograms),
     });
 
     await persistHistoryAndLog(result);

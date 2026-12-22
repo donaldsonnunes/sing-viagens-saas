@@ -1,4 +1,5 @@
 import { findAirportByIata } from "@/data/airports";
+import { findGlobalAirportByIata } from "@/lib/worldAirportsSearch";
 import type { AirlineKey, PricingRuleConfig } from "@/lib/db";
 
 export type AwardRouteZone =
@@ -317,55 +318,123 @@ export const DEFAULT_FIXED_AWARD_RULES: FixedAwardRule[] = [
   },
 ];
 
-const CONE_SUL_COUNTRIES = new Set(["argentina", "chile", "uruguai", "paraguai"]);
-const SA_NORTH_COUNTRIES = new Set(["colômbia", "colombia", "peru", "equador", "bolívia", "bolivia"]);
+const CONE_SUL_COUNTRIES = new Set([
+  "argentina",
+  "ar",
+  "chile",
+  "cl",
+  "uruguai",
+  "uruguay",
+  "uy",
+  "paraguai",
+  "paraguay",
+  "py",
+]);
+const SA_NORTH_COUNTRIES = new Set([
+  "colômbia",
+  "colombia",
+  "co",
+  "peru",
+  "pe",
+  "equador",
+  "ecuador",
+  "ec",
+  "bolívia",
+  "bolivia",
+  "bo",
+]);
 const NORTH_AMERICA_COUNTRIES = new Set([
   "eua",
   "estados unidos",
   "usa",
+  "us",
+  "united states",
+  "united states of america",
   "canadá",
   "canada",
+  "ca",
   "méxico",
   "mexico",
+  "mx",
   "panamá",
   "panama",
+  "pa",
   "república dominicana",
   "republica dominicana",
+  "dominican republic",
+  "do",
 ]);
 const EUROPE_COUNTRIES = new Set([
   "portugal",
+  "pt",
   "espanha",
+  "spain",
+  "es",
   "frança",
   "franca",
+  "france",
+  "fr",
   "reino unido",
   "inglaterra",
+  "united kingdom",
+  "uk",
+  "gb",
   "itália",
   "italia",
+  "italy",
+  "it",
   "alemanha",
+  "germany",
+  "de",
   "holanda",
+  "netherlands",
+  "nl",
   "suíça",
   "suica",
+  "switzerland",
+  "ch",
   "bélgica",
   "belgica",
+  "belgium",
+  "be",
   "irlanda",
+  "ireland",
+  "ie",
   "áustria",
   "austria",
+  "at",
   "grécia",
   "grecia",
+  "greece",
+  "gr",
   "suécia",
   "suecia",
+  "sweden",
+  "se",
   "dinamarca",
+  "denmark",
+  "dk",
   "noruega",
+  "norway",
+  "no",
   "finlândia",
   "finlandia",
+  "finland",
+  "fi",
   "polônia",
   "polonia",
+  "poland",
+  "pl",
   "turquia",
+  "turkey",
+  "tr",
 ]);
 
 export function classifyAwardRouteZone(originIata: string, destinationIata: string): AwardRouteZone {
-  const orig = findAirportByIata(String(originIata || "").trim().toUpperCase());
-  const dest = findAirportByIata(String(destinationIata || "").trim().toUpperCase());
+  const cleanOrig = String(originIata || "").trim().toUpperCase();
+  const cleanDest = String(destinationIata || "").trim().toUpperCase();
+  const orig = findAirportByIata(cleanOrig) || findGlobalAirportByIata(cleanOrig);
+  const dest = findAirportByIata(cleanDest) || findGlobalAirportByIata(cleanDest);
 
   const origCountry = String(orig?.country || "").toLowerCase().trim();
   const destCountry = String(dest?.country || "").toLowerCase().trim();
@@ -375,7 +444,7 @@ export function classifyAwardRouteZone(originIata: string, destinationIata: stri
   }
 
   const foreignCountries = [origCountry, destCountry].filter(
-    (c) => c && c !== "brasil" && c !== "brazil"
+    (c) => c && c !== "brasil" && c !== "brazil" && c !== "br"
   );
 
   for (const c of foreignCountries) {

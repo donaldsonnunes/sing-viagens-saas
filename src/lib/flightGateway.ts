@@ -20,11 +20,20 @@ import {
 } from "@/lib/apiViagensService";
 import {
   type EconomilhaPriceHistory,
+  type EconomilhaProgram,
   fetchRoutePriceHistoryFromEconomilha,
   findEconomilhaCachedOfferById,
   repriceOfferWithRealAirlineCash,
   searchFlightsOnEconomilha,
+  selectProgramsForRoute,
 } from "@/lib/economilhaService";
+import { findAirportByIata, AIRPORTS, type Airport } from "@/data/airports";
+import { findGlobalAirportByIata } from "@/lib/worldAirportsSearch";
+import {
+  classifyAwardRouteZone,
+  evaluateFixedAwardOpportunities,
+  type FixedAwardRule,
+} from "@/lib/fixedAwardTable";
 import {
   ensureMonthlyCalendarIndexedForRoute,
   type MonthlyCalendarIntelligenceSummary,
@@ -40,6 +49,18 @@ import {
 
 export type FlightProviderMode = "HYBRID" | "APIVIAGENS" | "ECONOMILHA";
 
+export interface CostOptimizedProgramPlan {
+  active: boolean;
+  selectedPrograms: EconomilhaProgram[];
+  topCashPrograms: EconomilhaProgram[];
+  fixedAwardProgramsIncluded: EconomilhaProgram[];
+  skippedPrograms: EconomilhaProgram[];
+  allCandidatePrograms: EconomilhaProgram[];
+  estimatedCreditsSaved: number;
+  lowestCashLegBrl: number;
+  lowestCashTotalBrl: number;
+}
+
 export interface UnifiedGatewaySummary {
   providerMode: FlightProviderMode;
   sourcesUsed: Array<"APIVIAGENS" | "ECONOMILHA" | "GOOGLE_FLIGHTS">;
@@ -48,12 +69,13 @@ export interface UnifiedGatewaySummary {
   googleFlightsOffersCount?: number;
   mergedUniqueOffersCount: number;
   economilhaMode: "ECONOMILHA_LIVE" | "ECONOMILHA_SANDBOX" | "SKIPPED";
+  costOptimization?: CostOptimizedProgramPlan;
 }
 
 export type FlightSearchProgressEvent =
   | {
       type: "PARTIAL_OFFERS";
-      source: "APIVIAGENS" | "ECONOMILHA";
+      source: "APIVIAGENS" | "ECONOMILHA" | "GOOGLE_FLIGHTS";
       offers: FlightOfferResult[];
       returnOffers: FlightOfferResult[];
       telemetry?: ApiViagensOptimizationTelemetry;
@@ -119,10 +141,479 @@ export function findVerifiedOfferForCheckout(
   return findEconomilhaCachedOfferById(offerIdOrInternalId);
 }
 
+function resolveAirportForRouting(iata: string): Airport {
+  const clean = String(iata || "").trim().toUpperCase();
+  const found = findAirportByIata(clean) || findGlobalAirportByIata(clean);
+  if (found) return found;
+  return {
+    iata: clean || "GRU",
+    city: clean || "São Paulo",
+    name: `Aeroporto ${clean}`,
+    stateOrCountry: "Aeroporto IATA",
+    country: "Outros",
+    isInternational: clean !== "GRU" && clean !== "GIG" && clean !== "CNF",
+  };
+}
+
+const PURE_LOW_COST_PREFIXES = new Set([
+  "NK", // Spirit
+  "F9", // Frontier
+  "DM", // Arajet
+  "JA", // JetSmart
+  "H2", // SKY Airline
+  "FO", // Flybondi
+  "FR", // Ryanair
+  "U2", // easyJet
+  "W6", // Wizz Air
+  "WN", // Southwest
+  "SY", // Sun Country
+  "G4", // Allegiant
+]);
+
+const PURE_LOW_COST_NAME_TOKENS = [
+  "spirit",
+  "frontier",
+  "arajet",
+  "jetsmart",
+  "sky airline",
+  "flybondi",
+  "ryanair",
+  "easyjet",
+  "wizz",
+  "southwest",
+  "sun country",
+  "allegiant",
+];
+
+function extractFlightPrefixesFromOffer(offer: FlightOfferResult): string[] {
+  const raw = String(offer.flightNumber || "").toUpperCase();
+  const parts = raw
+    .split(/[\/+,]/)
+    .map((s) => s.trim().replace(/\s+/g, ""))
+    .filter(Boolean);
+  const prefixes: string[] = [];
+  for (const p of parts) {
+    const m = p.match(/^([A-Z0-9]{2})\d/);
+    if (m && m[1]) prefixes.push(m[1]);
+  }
+  return prefixes;
+}
+
+function mapCarrierToEconomilhaProgram(
+  prefix: string,
+  airlineName: string,
+  isInternational: boolean
+): EconomilhaProgram | null {
+  const upPrefix = String(prefix || "").trim().toUpperCase();
+  const lowerName = String(airlineName || "").toLowerCase();
+
+  if (
+    (upPrefix && PURE_LOW_COST_PREFIXES.has(upPrefix)) ||
+    (!upPrefix && PURE_LOW_COST_NAME_TOKENS.some((tok) => lowerName.includes(tok)))
+  ) {
+    return null;
+  }
+
+  if (!isInternational) {
+    if (upPrefix === "LA" || upPrefix === "JJ" || lowerName.includes("latam")) {
+      return "LATAM";
+    }
+    if (upPrefix === "G3" || lowerName.includes("gol")) {
+      return "SMILES";
+    }
+    if (upPrefix === "AD" || lowerName.includes("azul")) {
+      return "AZUL";
+    }
+    return null;
+  }
+
+  // Rotas internacionais: mapeia cia operadora ou parceira de aliança ao programa emissível na EconoMilha
+  if (
+    upPrefix === "LA" ||
+    upPrefix === "JJ" ||
+    upPrefix === "4C" ||
+    upPrefix === "LP" ||
+    upPrefix === "XL" ||
+    upPrefix === "DL" ||
+    lowerName.includes("latam") ||
+    lowerName.includes("delta")
+  ) {
+    return "LATAM";
+  }
+  if (
+    upPrefix === "AA" ||
+    upPrefix === "AS" ||
+    lowerName.includes("american") ||
+    lowerName.includes("alaska")
+  ) {
+    return "AADVANTAGE";
+  }
+  if (
+    upPrefix === "AD" ||
+    upPrefix === "B6" ||
+    lowerName.includes("azul") ||
+    lowerName.includes("jetblue")
+  ) {
+    return "AZUL_INTERLINE";
+  }
+  if (upPrefix === "CM" || lowerName.includes("copa")) {
+    return "COPA";
+  }
+  if (upPrefix === "TP" || lowerName.includes("tap")) {
+    return "TAP";
+  }
+  if (
+    upPrefix === "IB" ||
+    upPrefix === "BA" ||
+    upPrefix === "AY" ||
+    upPrefix === "QR" ||
+    lowerName.includes("iberia") ||
+    lowerName.includes("british") ||
+    lowerName.includes("finnair") ||
+    lowerName.includes("qatar")
+  ) {
+    return "IBERIA";
+  }
+  if (
+    upPrefix === "UA" ||
+    upPrefix === "AC" ||
+    upPrefix === "AV" ||
+    upPrefix === "LH" ||
+    upPrefix === "LX" ||
+    upPrefix === "TK" ||
+    lowerName.includes("united") ||
+    lowerName.includes("air canada") ||
+    lowerName.includes("avianca") ||
+    lowerName.includes("lufthansa") ||
+    lowerName.includes("swiss") ||
+    lowerName.includes("turkish")
+  ) {
+    return "TAP_STAR_ALLIANCE";
+  }
+  if (
+    upPrefix === "G3" ||
+    upPrefix === "AF" ||
+    upPrefix === "KL" ||
+    upPrefix === "AM" ||
+    upPrefix === "AR" ||
+    lowerName.includes("gol") ||
+    lowerName.includes("air france") ||
+    lowerName.includes("klm") ||
+    lowerName.includes("aeromexico") ||
+    lowerName.includes("aeroméxico") ||
+    lowerName.includes("aerolineas") ||
+    lowerName.includes("aerolíneas")
+  ) {
+    return "SMILES_CONCIERGE";
+  }
+
+  return null;
+}
+
+function mapFixedAwardRuleToEconomilhaProgram(
+  rule: FixedAwardRule,
+  isInternational: boolean
+): EconomilhaProgram {
+  switch (rule.programKey) {
+    case "AMERICAN":
+      return "AADVANTAGE";
+    case "IBERIA":
+      return "IBERIA";
+    case "LATAM":
+      return "LATAM";
+    case "TAP":
+      return rule.id.includes("star") ? "TAP_STAR_ALLIANCE" : "TAP";
+    case "AZUL":
+      return isInternational ? "AZUL_INTERLINE" : "AZUL";
+    case "GOL":
+      return isInternational ? "SMILES_CONCIERGE" : "SMILES";
+    case "AIRFRANCE":
+      return "SMILES_CONCIERGE";
+    default:
+      return "LATAM";
+  }
+}
+
+function doesFixedRulePartnerOperateInCashOffers(
+  rule: FixedAwardRule,
+  observedPrefixes: Set<string>,
+  observedNamesLower: string[]
+): boolean {
+  if (observedPrefixes.size === 0 && observedNamesLower.length === 0) {
+    return true;
+  }
+  const hasAnyPrefix = (codes: string[]) => codes.some((c) => observedPrefixes.has(c));
+  const hasAnyName = (tokens: string[]) =>
+    tokens.some((tok) => observedNamesLower.some((n) => n.includes(tok)));
+
+  if (rule.id === "aa-gol-br-dom-eco") {
+    return hasAnyPrefix(["G3"]) || hasAnyName(["gol"]);
+  }
+  switch (rule.programKey) {
+    case "AMERICAN":
+      return (
+        hasAnyPrefix(["AA", "G3", "IB", "BA", "AY", "QR", "AS"]) ||
+        hasAnyName(["american", "gol", "iberia", "british", "finnair", "qatar", "alaska"])
+      );
+    case "IBERIA":
+      return (
+        hasAnyPrefix(["IB", "BA", "AA", "LA", "JJ", "QR", "AY"]) ||
+        hasAnyName(["iberia", "british", "american", "latam", "qatar"])
+      );
+    case "TAP":
+      return (
+        hasAnyPrefix(["TP", "UA", "CM", "AV", "AC", "LH", "LX", "TK"]) ||
+        hasAnyName(["tap", "united", "copa", "avianca", "air canada", "lufthansa", "swiss", "turkish"])
+      );
+    case "LATAM":
+      return (
+        hasAnyPrefix(["LA", "JJ", "DL", "AM", "IB", "BA", "LH", "LX", "AF", "KL", "QR"]) ||
+        hasAnyName(["latam", "delta", "aeromexico", "iberia", "lufthansa", "air france", "klm", "qatar"])
+      );
+    default:
+      return true;
+  }
+}
+
+/**
+ * Funil Inteligente de Economia de Créditos + Verificador Obrigatório de Tabelas Fixas:
+ * 1. A partir dos voos reais em dinheiro (ex.: Google Flights), identifica as Top 2 cias aéreas
+ *    emissíveis mais baratas em dinheiro (ignorando low-costs puras sem programa de milhas para não roubarem vaga);
+ * 2. SEMPRE cruza com o catálogo de Tabelas Fixas (`evaluateFixedAwardOpportunities`) da zona da rota
+ *    (ex.: GOL doméstica cara -> AAdvantage 7.500 mi; EUA -> AAdvantage 30k / Star Alliance; Europa -> Iberia Avios 20k/24.25k)
+ *    e garante a inclusão dos programas de Tabela Fixa competitivos na consulta paga!
+ */
+export function selectCostOptimizedEconomilhaPrograms(params: {
+  searchParams: FlightSearchParams;
+  pricingConfig: PricingRuleConfig;
+  cashOffers: FlightOfferResult[];
+  maxTopCashAirlines?: number;
+}): CostOptimizedProgramPlan {
+  const { searchParams, pricingConfig, cashOffers } = params;
+  const maxTopCash = Math.max(1, params.maxTopCashAirlines ?? 2);
+
+  const origAirport = resolveAirportForRouting(searchParams.origin);
+  const destAirport = resolveAirportForRouting(searchParams.destination);
+  const zone = classifyAwardRouteZone(searchParams.origin, searchParams.destination);
+  const isInternational =
+    zone !== "BR_DOMESTIC" || origAirport.isInternational || destAirport.isInternational;
+
+  const baseCandidates = selectProgramsForRoute(origAirport, destAirport).slice(
+    0,
+    isInternational ? 8 : 3
+  );
+
+  const outboundCash = cashOffers
+    .filter(
+      (o) =>
+        (o.legDirection || "OUTBOUND") === "OUTBOUND" &&
+        Number(o.pricingBreakdown?.airlineDirectCashPriceTotal || 0) > 0
+    )
+    .sort(
+      (a, b) =>
+        a.pricingBreakdown.airlineDirectCashPriceTotal -
+        b.pricingBreakdown.airlineDirectCashPriceTotal
+    );
+
+  const returnCash = cashOffers
+    .filter(
+      (o) =>
+        o.legDirection === "RETURN" &&
+        Number(o.pricingBreakdown?.airlineDirectCashPriceTotal || 0) > 0
+    )
+    .sort(
+      (a, b) =>
+        a.pricingBreakdown.airlineDirectCashPriceTotal -
+        b.pricingBreakdown.airlineDirectCashPriceTotal
+    );
+
+  const observedPrefixes = new Set<string>();
+  const observedNamesLower: string[] = [];
+  let lowestGolLegCashBrl = 0;
+
+  for (const o of cashOffers) {
+    const prefixes = extractFlightPrefixesFromOffer(o);
+    for (const p of prefixes) observedPrefixes.add(p);
+    const nm = String(o.operatingAirlineName || "").toLowerCase().trim();
+    if (nm) observedNamesLower.push(nm);
+
+    const isGol = prefixes.includes("G3") || nm.includes("gol");
+    const legPrice = Number(o.pricingBreakdown?.airlineDirectCashPriceTotal || 0);
+    if (isGol && legPrice > 0 && (lowestGolLegCashBrl === 0 || legPrice < lowestGolLegCashBrl)) {
+      lowestGolLegCashBrl = legPrice;
+    }
+  }
+
+  // 1) Seleciona as Top 2 cias aéreas emissíveis mais baratas em dinheiro (preferindo bilhete único primeiro)
+  const prioritizedCashList = [
+    ...outboundCash.filter((o) => !o.isSeparateTickets),
+    ...outboundCash.filter((o) => Boolean(o.isSeparateTickets)),
+  ];
+
+  const topCashPrograms: EconomilhaProgram[] = [];
+  let lowestIssuableCashLegBrl = 0;
+  for (const offer of prioritizedCashList) {
+    const prefixes = extractFlightPrefixesFromOffer(offer);
+    const primaryPrefix = prefixes[0] || "";
+    const prog = mapCarrierToEconomilhaProgram(
+      primaryPrefix,
+      offer.operatingAirlineName,
+      isInternational
+    );
+    if (prog) {
+      const legCash = Number(offer.pricingBreakdown.airlineDirectCashPriceTotal || 0);
+      if (
+        legCash > 0 &&
+        (lowestIssuableCashLegBrl === 0 || legCash < lowestIssuableCashLegBrl)
+      ) {
+        lowestIssuableCashLegBrl = legCash;
+      }
+      if (topCashPrograms.length < maxTopCash && !topCashPrograms.includes(prog)) {
+        topCashPrograms.push(prog);
+      }
+    }
+  }
+
+  // 2) SEMPRE verifica as rotas com Tabelas Fixas aplicáveis à zona + cabine
+  // Compara contra a menor tarifa de Cia tradicional/emissível (para que uma low-cost sem bagagem não esconda Sweet Spots de Tabela Fixa!)
+  const paidSeatsCount =
+    Math.max(1, Number(searchParams.adults) || 1) +
+    (searchParams.childrenAges || []).filter((a) => a >= 2).length;
+  const legsMultiplier = searchParams.tripType === "ROUND_TRIP" ? 2 : 1;
+
+  const lowestCashLegBrl =
+    outboundCash.length > 0
+      ? outboundCash[0].pricingBreakdown.airlineDirectCashPriceTotal
+      : 0;
+  const referenceLegBrl =
+    lowestIssuableCashLegBrl > 0 ? lowestIssuableCashLegBrl : lowestCashLegBrl;
+  const lowestReturnLegBrl =
+    returnCash.length > 0
+      ? returnCash[0].pricingBreakdown.airlineDirectCashPriceTotal
+      : 0;
+  const lowestCashTotalBrl =
+    searchParams.tripType === "ROUND_TRIP"
+      ? lowestReturnLegBrl > 0
+        ? referenceLegBrl + lowestReturnLegBrl
+        : referenceLegBrl * 2
+      : referenceLegBrl;
+  const lowestGolTotalBrl = lowestGolLegCashBrl * legsMultiplier;
+
+  const fixedOpps = evaluateFixedAwardOpportunities({
+    origin: searchParams.origin,
+    destination: searchParams.destination,
+    cabinClass: searchParams.cabinClass,
+    tripType: searchParams.tripType,
+    paidSeatsCount,
+    bestDynamicCostBrl: lowestCashTotalBrl,
+    pricingConfig,
+  });
+
+  const fixedAwardProgramsIncluded: EconomilhaProgram[] = [];
+  for (const opp of fixedOpps) {
+    const partnerFliesRoute = doesFixedRulePartnerOperateInCashOffers(
+      opp.rule,
+      observedPrefixes,
+      observedNamesLower
+    );
+    if (!partnerFliesRoute) continue;
+
+    const mappedProg = mapFixedAwardRuleToEconomilhaProgram(
+      opp.rule,
+      isInternational
+    );
+
+    if (!isInternational) {
+      // No doméstico (ex.: AA 7.500 mi em voos GOL), consulta AAdvantage sempre que a GOL operar a rota
+      // e o custo da tabela fixa for competitivo frente ao menor preço em dinheiro (ou <= 92% da tarifa GOL em dinheiro)
+      const beatsRouteCash =
+        lowestCashTotalBrl > 0 && opp.estimatedTotalCostBrl <= lowestCashTotalBrl * 1.15;
+      const beatsGolCashWhenRouteModerate =
+        lowestGolTotalBrl > 0 &&
+        opp.estimatedTotalCostBrl <= lowestGolTotalBrl * 0.9 &&
+        opp.estimatedTotalCostBrl <= Math.max(lowestCashTotalBrl * 1.35, 1);
+
+      if (beatsRouteCash || beatsGolCashWhenRouteModerate) {
+        if (!fixedAwardProgramsIncluded.includes(mappedProg)) {
+          fixedAwardProgramsIncluded.push(mappedProg);
+        }
+      }
+    } else {
+      // No internacional, tabelas fixas (AAdvantage 10k/12.5k/30k/57.5k, Iberia 20k/24.25k/50.5k, Star Alliance, LATAM Parceiras)
+      // são sempre verificadas quando o custo estimado é competitivo frente ao dinheiro (até +25% de margem p/ variações)
+      const competitiveIntl =
+        lowestCashTotalBrl === 0 ||
+        opp.estimatedTotalCostBrl <= lowestCashTotalBrl * 1.25;
+      if (competitiveIntl && !fixedAwardProgramsIncluded.includes(mappedProg)) {
+        fixedAwardProgramsIncluded.push(mappedProg);
+        // Limita a até 2 programas extras exclusivos de tabela fixa p/ manter a busca enxuta
+        if (fixedAwardProgramsIncluded.length >= 2) break;
+      }
+    }
+  }
+
+  // Garantia adicional internacional: se houver regra de Tabela Fixa ativa competitiva na zona e nenhum parceiro
+  // foi casado por prefixo ainda, inclui o programa #1 de menor custo da Tabela Fixa da zona!
+  if (
+    isInternational &&
+    fixedAwardProgramsIncluded.length === 0 &&
+    fixedOpps.length > 0 &&
+    (lowestCashTotalBrl === 0 ||
+      fixedOpps[0].estimatedTotalCostBrl <= lowestCashTotalBrl * 1.25)
+  ) {
+    const bestFixedProg = mapFixedAwardRuleToEconomilhaProgram(
+      fixedOpps[0].rule,
+      true
+    );
+    fixedAwardProgramsIncluded.push(bestFixedProg);
+  }
+
+  const combinedSet = new Set<EconomilhaProgram>([
+    ...topCashPrograms,
+    ...fixedAwardProgramsIncluded,
+  ]);
+
+  // Fallback de segurança caso apenas low-costs tenham vindo no dinheiro e nenhuma tabela fixa tenha casado
+  if (combinedSet.size === 0) {
+    for (const fallbackProg of baseCandidates.slice(0, maxTopCash)) {
+      combinedSet.add(fallbackProg);
+    }
+  }
+
+  const selectedPrograms = Array.from(combinedSet);
+  const allCandidatePool = Array.from(
+    new Set<EconomilhaProgram>([...baseCandidates, ...fixedAwardProgramsIncluded])
+  );
+  const skippedPrograms = allCandidatePool.filter(
+    (p) => !selectedPrograms.includes(p)
+  );
+
+  // Cálculo real de créditos poupados na EconoMilha:
+  // Antes: baseCandidates.length chamadas MILES + (3 chamadas CASH no doméstico ou 1 CASH no internacional)
+  // Agora: selectedPrograms.length chamadas MILES + 0 chamadas CASH
+  const previousCompanionCashCalls = isInternational ? 1 : 3;
+  const previousTotalCalls = baseCandidates.length + previousCompanionCashCalls;
+  const currentTotalCalls = selectedPrograms.length;
+  const callsSaved = Math.max(0, previousTotalCalls - currentTotalCalls);
+  const creditsPerCall = searchParams.tripType === "ROUND_TRIP" ? 2 : 1;
+
+  return {
+    active: true,
+    selectedPrograms,
+    topCashPrograms,
+    fixedAwardProgramsIncluded,
+    skippedPrograms,
+    allCandidatePrograms: allCandidatePool,
+    estimatedCreditsSaved: callsSaved * creditsPerCall,
+    lowestCashLegBrl,
+    lowestCashTotalBrl,
+  };
+}
+
 /**
  * Orquestrador Multi-Provedor:
  * Combina APIVIAGENS (emissão / offer_id PNR + milhas + tarifado) com
- * EconoMilha API v1 (busca multi-programas + histórico de preços).
+ * EconoMilha API v1 (busca multi-programas + histórico de preços) e Google Flights (SerpApi).
  */
 export async function searchFlightsUnifiedGateway(params: {
   searchParams: FlightSearchParams;
@@ -132,6 +623,7 @@ export async function searchFlightsUnifiedGateway(params: {
   customProviders?: ApiViagensProvider[];
   forceRefresh?: boolean;
   allowLiveCreditSpend?: boolean;
+  expandAllPrograms?: boolean;
   onProgress?: (event: FlightSearchProgressEvent) => void;
 }): Promise<{
   offers: FlightOfferResult[];
@@ -161,7 +653,7 @@ export async function searchFlightsUnifiedGateway(params: {
 
   let partialEmitted = false;
   const emitPartialIfFirst = (
-    source: "APIVIAGENS" | "ECONOMILHA",
+    source: "APIVIAGENS" | "ECONOMILHA" | "GOOGLE_FLIGHTS",
     rawOffers: FlightOfferResult[],
     rawReturnOffers: FlightOfferResult[],
     extra?: {
@@ -233,67 +725,154 @@ export async function searchFlightsUnifiedGateway(params: {
       ? "CASH_FIRST"
       : params.strategy || "SMART_ECONOMY";
 
-  const [initialApiViagensRes, economilhaRes, googleFlightsRes, fallbackHistory] =
-    await Promise.all([
-      shouldCallApiViagensUpfront
-        ? searchFlightsWithApiViagensOptimization({
-            searchParams: params.searchParams,
-            pricingConfig: params.pricingConfig,
-            strategy: effectiveApiViagensStrategy,
-            customProviders: params.customProviders,
-            forceRefresh: params.forceRefresh,
-            allowLiveCreditSpend: params.allowLiveCreditSpend,
-          }).then((res) => {
-            if (shouldCallEconomilha && res?.offers?.length) {
-              emitPartialIfFirst(
-                "APIVIAGENS",
-                res.offers,
-                res.returnOffers || [],
-                { telemetry: res.telemetry }
-              );
-            }
-            return res;
-          })
-        : Promise.resolve(null),
-      shouldCallEconomilha
-        ? searchFlightsOnEconomilha({
-            searchParams: params.searchParams,
-            pricingConfig: params.pricingConfig,
-            allowLiveApi: params.allowLiveCreditSpend,
-            forceRefresh: params.forceRefresh,
-          }).then((res) => {
-            if (shouldCallApiViagens && res?.offers?.length) {
-              emitPartialIfFirst(
-                "ECONOMILHA",
-                res.offers,
-                res.returnOffers || [],
-                { priceHistory: res.priceHistory }
-              );
-            }
-            return res;
-          })
-        : Promise.resolve(null),
-      shouldCallGoogleFlights
-        ? searchFlightsOnGoogleFlightsSerp({
-            searchParams: params.searchParams,
-            pricingConfig: params.pricingConfig,
-            allowLiveApi: params.allowLiveCreditSpend,
-            forceRefresh: params.forceRefresh,
-          })
-        : Promise.resolve(null),
-      !shouldCallEconomilha
-        ? fetchRoutePriceHistoryFromEconomilha({
-            origin: params.searchParams.origin,
-            destination: params.searchParams.destination,
-            cabinClass: params.searchParams.cabinClass,
-            pricingConfig: params.pricingConfig,
-            allowLiveApi: params.allowLiveCreditSpend,
-          })
-        : Promise.resolve(null),
-    ]);
+  let initialApiViagensRes: Awaited<
+    ReturnType<typeof searchFlightsWithApiViagensOptimization>
+  > | null = null;
+  let economilhaRes: Awaited<
+    ReturnType<typeof searchFlightsOnEconomilha>
+  > | null = null;
+  let googleFlightsRes: Awaited<
+    ReturnType<typeof searchFlightsOnGoogleFlightsSerp>
+  > | null = null;
+  let fallbackHistory: EconomilhaPriceHistory | null = null;
+  let costOptimizationPlan: CostOptimizedProgramPlan | undefined;
 
-  // Fallback automático: se o Google Flights estava ativo mas retornou vazio (ex.: franquia mensal esgotada), aciona APIVIAGENS `CASH_FIRST`
+  // FUNIL INTELIGENTE EM 2 ETAPAS (Padrão quando Google Flights + EconoMilha estão ativos):
+  // Etapa 1: Consulta Google Flights em dinheiro (~1,5s, 0 créditos EconoMilha) -> entrega primeiros voos na tela.
+  // Etapa 2: Seleciona Top 2 cias emissíveis mais baratas em dinheiro + Programas de Tabela Fixa da rota,
+  //          e consulta SOMENTE esses programas na EconoMilha (desligando chamadas `CASH` redundantes!).
+  const useTwoStepCostFunnel =
+    shouldCallGoogleFlights &&
+    shouldCallEconomilha &&
+    isEconomilhaConfigured &&
+    Boolean(params.allowLiveCreditSpend) &&
+    !params.expandAllPrograms;
+
+  if (useTwoStepCostFunnel) {
+    googleFlightsRes = await searchFlightsOnGoogleFlightsSerp({
+      searchParams: params.searchParams,
+      pricingConfig: params.pricingConfig,
+      allowLiveApi: params.allowLiveCreditSpend,
+      forceRefresh: params.forceRefresh,
+    });
+
+    const gfOffers = [
+      ...(googleFlightsRes?.offers || []),
+      ...(googleFlightsRes?.returnOffers || []),
+    ];
+
+    if ((googleFlightsRes?.offers?.length || 0) > 0) {
+      emitPartialIfFirst(
+        "GOOGLE_FLIGHTS",
+        googleFlightsRes!.offers,
+        googleFlightsRes!.returnOffers || []
+      );
+
+      costOptimizationPlan = selectCostOptimizedEconomilhaPrograms({
+        searchParams: params.searchParams,
+        pricingConfig: params.pricingConfig,
+        cashOffers: gfOffers,
+        maxTopCashAirlines: 2,
+      });
+
+      economilhaRes = await searchFlightsOnEconomilha({
+        searchParams: params.searchParams,
+        pricingConfig: params.pricingConfig,
+        allowLiveApi: params.allowLiveCreditSpend,
+        forceRefresh: params.forceRefresh,
+        overridePrograms: costOptimizationPlan.selectedPrograms,
+        skipCompanionCashCalls: true,
+      });
+    } else {
+      // Fallback automático: se o Google Flights não retornou voos (ex.: franquia esgotada), roda EconoMilha completa + APIVIAGENS CASH_FIRST em paralelo
+      const [fallbackApiRes, fallbackEcoRes] = await Promise.all([
+        shouldCallApiViagens
+          ? searchFlightsWithApiViagensOptimization({
+              searchParams: params.searchParams,
+              pricingConfig: params.pricingConfig,
+              strategy: effectiveApiViagensStrategy,
+              customProviders: params.customProviders,
+              forceRefresh: params.forceRefresh,
+              allowLiveCreditSpend: params.allowLiveCreditSpend,
+            })
+          : Promise.resolve(null),
+        searchFlightsOnEconomilha({
+          searchParams: params.searchParams,
+          pricingConfig: params.pricingConfig,
+          allowLiveApi: params.allowLiveCreditSpend,
+          forceRefresh: params.forceRefresh,
+        }),
+      ]);
+      initialApiViagensRes = fallbackApiRes;
+      economilhaRes = fallbackEcoRes;
+    }
+  } else {
+    [initialApiViagensRes, economilhaRes, googleFlightsRes, fallbackHistory] =
+      await Promise.all([
+        shouldCallApiViagensUpfront
+          ? searchFlightsWithApiViagensOptimization({
+              searchParams: params.searchParams,
+              pricingConfig: params.pricingConfig,
+              strategy: effectiveApiViagensStrategy,
+              customProviders: params.customProviders,
+              forceRefresh: params.forceRefresh,
+              allowLiveCreditSpend: params.allowLiveCreditSpend,
+            }).then((res) => {
+              if (shouldCallEconomilha && res?.offers?.length) {
+                emitPartialIfFirst(
+                  "APIVIAGENS",
+                  res.offers,
+                  res.returnOffers || [],
+                  { telemetry: res.telemetry }
+                );
+              }
+              return res;
+            })
+          : Promise.resolve(null),
+        shouldCallEconomilha
+          ? searchFlightsOnEconomilha({
+              searchParams: params.searchParams,
+              pricingConfig: params.pricingConfig,
+              allowLiveApi: params.allowLiveCreditSpend,
+              forceRefresh: params.forceRefresh,
+              // Se o atendente clicou em "Expandir todos os programas" e o Google Flights está ativo,
+              // ainda poupamos as chamadas `CASH` redundantes da EconoMilha!
+              skipCompanionCashCalls: shouldCallGoogleFlights,
+            }).then((res) => {
+              if (shouldCallApiViagens && res?.offers?.length) {
+                emitPartialIfFirst(
+                  "ECONOMILHA",
+                  res.offers,
+                  res.returnOffers || [],
+                  { priceHistory: res.priceHistory }
+                );
+              }
+              return res;
+            })
+          : Promise.resolve(null),
+        shouldCallGoogleFlights
+          ? searchFlightsOnGoogleFlightsSerp({
+              searchParams: params.searchParams,
+              pricingConfig: params.pricingConfig,
+              allowLiveApi: params.allowLiveCreditSpend,
+              forceRefresh: params.forceRefresh,
+            })
+          : Promise.resolve(null),
+        !shouldCallEconomilha
+          ? fetchRoutePriceHistoryFromEconomilha({
+              origin: params.searchParams.origin,
+              destination: params.searchParams.destination,
+              cabinClass: params.searchParams.cabinClass,
+              pricingConfig: params.pricingConfig,
+              allowLiveApi: params.allowLiveCreditSpend,
+            })
+          : Promise.resolve(null),
+      ]);
+  }
+
+  // Fallback automático: se o Google Flights estava ativo no modo paralelo mas retornou vazio, aciona APIVIAGENS `CASH_FIRST`
   const apiViagensRes =
+    !useTwoStepCostFunnel &&
     !shouldCallApiViagensUpfront &&
     shouldCallApiViagens &&
     (!googleFlightsRes || googleFlightsRes.offers.length === 0)
@@ -636,6 +1215,7 @@ export async function searchFlightsUnifiedGateway(params: {
     googleFlightsOffersCount: googleOutbound.length + googleReturn.length,
     mergedUniqueOffersCount: mergedOffers.length + mergedReturnOffers.length,
     economilhaMode: economilhaRes?.mode || "SKIPPED",
+    ...(costOptimizationPlan ? { costOptimization: costOptimizationPlan } : {}),
   };
 
   // Envia imediatamente os voos consolidados da DATA SOLICITADA antes de indexar o mês inteiro!

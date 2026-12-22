@@ -18,6 +18,7 @@ import {
 } from "@/lib/assistedQuotes";
 import type { FlightOfferResult } from "@/lib/flightEngine";
 import type { FixedAwardOpportunity } from "@/lib/fixedAwardTable";
+import type { CostOptimizedProgramPlan } from "@/lib/flightGateway";
 import {
   QuoteProposalImageModal,
   type QuoteProposalCardInput,
@@ -170,6 +171,8 @@ export default function AdminAssistedQuotesPage() {
   const [outboundOffers, setOutboundOffers] = useState<FlightOfferResult[]>([]);
   const [returnOffers, setReturnOffers] = useState<FlightOfferResult[]>([]);
   const [fixedAwardOpps, setFixedAwardOpps] = useState<FixedAwardOpportunity[]>([]);
+  const [costOptimizationPlan, setCostOptimizationPlan] =
+    useState<CostOptimizedProgramPlan | null>(null);
   const [realCalendarPrices, setRealCalendarPrices] = useState<
     Record<string, RealCalendarDayPrice>
   >({});
@@ -717,7 +720,8 @@ export default function AdminAssistedQuotesPage() {
   const handleRunFlightSearch = async (
     allowLiveCreditSpend: boolean,
     overrideDepartureDate?: string,
-    overrideReturnDate?: string
+    overrideReturnDate?: string,
+    options?: { expandAllPrograms?: boolean }
   ) => {
     const cleanOrigin = origin.trim().toUpperCase();
     const cleanDestination = destination.trim().toUpperCase();
@@ -753,6 +757,7 @@ export default function AdminAssistedQuotesPage() {
           providerMode: "HYBRID",
           strategy: "SMART_ECONOMY",
           allowLiveCreditSpend,
+          expandAllPrograms: Boolean(options?.expandAllPrograms),
           saveToHistory: true,
         }),
       });
@@ -772,6 +777,11 @@ export default function AdminAssistedQuotesPage() {
       setSelectedAirlineFilter("ALL");
       setFixedAwardOpps(
         Array.isArray(data.fixedAwardOpportunities) ? data.fixedAwardOpportunities : []
+      );
+      setCostOptimizationPlan(
+        options?.expandAllPrograms
+          ? null
+          : data.gatewaySummary?.costOptimization || null
       );
 
       // Atualiza calendário 100% REAL (sem projeções fictícias)
@@ -2151,6 +2161,53 @@ export default function AdminAssistedQuotesPage() {
                   {/* Seleção Visual dos Voos Retornados */}
                   {outboundOffers.length > 0 && (
                     <div className="space-y-3 pt-2">
+                      {costOptimizationPlan?.active && (
+                        <div className="rounded-xl bg-emerald-50/90 border border-emerald-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+                          <div className="space-y-0.5">
+                            <div className="font-extrabold flex flex-wrap items-center gap-1.5">
+                              <span>
+                                Economia de API ativa ({costOptimizationPlan.selectedPrograms.length} programa(s) consultado(s)
+                                {costOptimizationPlan.estimatedCreditsSaved > 0
+                                  ? ` • ~${costOptimizationPlan.estimatedCreditsSaved} crédito(s) poupado(s)`
+                                  : ""}
+                                )
+                              </span>
+                              <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-emerald-200 text-emerald-900">
+                                {costOptimizationPlan.selectedPrograms.join(", ")}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-emerald-800">
+                              Priorizadas as 2 cias mais baratas em dinheiro + verificação automática das Tabelas Fixas da rota
+                              {costOptimizationPlan.fixedAwardProgramsIncluded.length > 0
+                                ? ` (Tabela Fixa incluída: ${costOptimizationPlan.fixedAwardProgramsIncluded.join(", ")})`
+                                : ""}
+                              .
+                            </div>
+                          </div>
+                          {costOptimizationPlan.skippedPrograms.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={searchingFlights}
+                              onClick={() =>
+                                handleRunFlightSearch(
+                                  true,
+                                  undefined,
+                                  undefined,
+                                  { expandAllPrograms: true }
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#172C3B] hover:bg-[#0E1B24] text-white text-[11px] font-extrabold transition shrink-0 disabled:opacity-60"
+                            >
+                              <Sparkles className="w-3 h-3 text-[#BD9472]" />
+                              <span>
+                                Consultar demais programas (+
+                                {costOptimizationPlan.skippedPrograms.length})
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
                       {/* Radio Dinâmico com as Companhias Aéreas retornadas na pesquisa */}
                       {availableAirlinesInSearch.length > 0 && (
                         <div
