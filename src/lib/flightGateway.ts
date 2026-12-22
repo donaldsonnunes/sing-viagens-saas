@@ -956,6 +956,16 @@ export async function searchFlightsUnifiedGateway(params: {
     const singleTicketGoogleCash = googleLegOffers.filter(
       (g) => !g.isSeparateTickets && !String(g.operatingAirlineName || "").includes("+")
     );
+    const airlinesWithDirectCashInLeg = new Set<AirlineKey>();
+    for (const cOffer of [...apiLegOffers, ...singleTicketGoogleCash]) {
+      if (
+        cOffer.loyaltyProgram === "tarifado" ||
+        cOffer.pricingBreakdown.airlineCashPriceSource === "REAL_TARIFADO" ||
+        cOffer.pricingBreakdown.airlineCashPriceSource === "REAL_GOOGLE_FLIGHTS"
+      ) {
+        airlinesWithDirectCashInLeg.add(cOffer.operatingAirlineCode);
+      }
+    }
     const refPool = [
       ...(apiLegOffers.length > 0 ? apiLegOffers : fallbackApiOffers),
       ...singleTicketGoogleCash,
@@ -1053,13 +1063,42 @@ export async function searchFlightsUnifiedGateway(params: {
       return eco;
     });
 
+    // Quando já existe voo tarifado real em dinheiro da mesma Cia na perna atual (ex.: TAP no Google Flights),
+    // descarta emissões em milhas cujo preço final Sing ficaria MAIS CARO que o próprio site da Cia Aérea!
+    const competitiveEcoOffers = ecoRepriced.filter((eco) => {
+      const directCash = Number(
+        eco.pricingBreakdown.airlineDirectCashPriceTotal || 0
+      );
+      const singPrice = Number(
+        eco.pricingBreakdown.singFinalSalePriceTotal || 0
+      );
+      const hasRealCashCardForCarrier = airlinesWithDirectCashInLeg.has(
+        eco.operatingAirlineCode
+      );
+      if (
+        hasRealCashCardForCarrier &&
+        directCash > 0 &&
+        singPrice > directCash
+      ) {
+        return false;
+      }
+      return true;
+    });
+
     const dedupMap = new Map<string, FlightOfferResult>();
-    for (const offer of [...apiLegOffers, ...googleLegOffers, ...ecoRepriced]) {
+    for (const offer of [
+      ...apiLegOffers,
+      ...googleLegOffers,
+      ...competitiveEcoOffers,
+    ]) {
       const primaryFl = String(offer.flightNumber || "")
         .split("/")[0]
         .trim()
         .toUpperCase();
-      const key = `${offer.operatingAirlineName}|${primaryFl}|${offer.departureTime}|${offer.stops}`;
+      const normCarrier = String(offer.operatingAirlineName || "")
+        .trim()
+        .toLowerCase();
+      const key = `${normCarrier}|${primaryFl}|${offer.departureTime}|${offer.stops}`;
       const existing = dedupMap.get(key);
       if (!existing) {
         dedupMap.set(key, offer);
@@ -1083,6 +1122,13 @@ export async function searchFlightsUnifiedGateway(params: {
     return { merged, ecoRepriced };
   };
 
+  const outboundSingleTicketFallback = [
+    ...apiOutbound,
+    ...googleOutbound.filter(
+      (g) => !g.isSeparateTickets && !String(g.operatingAirlineName || "").includes("+")
+    ),
+  ];
+
   const outboundMergedRes = crossPriceAndMergeLeg(
     apiOutbound,
     rawEcoOutbound,
@@ -1091,7 +1137,12 @@ export async function searchFlightsUnifiedGateway(params: {
   );
   const returnMergedRes =
     params.searchParams.tripType === "ROUND_TRIP"
-      ? crossPriceAndMergeLeg(apiReturn, rawEcoReturn, googleReturn, apiOutbound)
+      ? crossPriceAndMergeLeg(
+          apiReturn,
+          rawEcoReturn,
+          googleReturn,
+          outboundSingleTicketFallback
+        )
       : { merged: [], ecoRepriced: [] };
 
   const mergedOffers = filterOffersBySeatAvailability(
@@ -1264,7 +1315,9 @@ export async function searchFlightsUnifiedGateway(params: {
       destination: params.searchParams.destination,
       departureDate: params.searchParams.departureDate,
       cabinClass: params.searchParams.cabinClass,
-      allowLiveAnchorCall: Boolean(params.allowLiveCreditSpend),
+      // Poupa 100% dos créditos de pré-aquecimento da APIVIAGENS quando o Google Flights já está ativo!
+      allowLiveAnchorCall:
+        Boolean(params.allowLiveCreditSpend) && !shouldCallGoogleFlights,
       baseReferencePriceBRL: lowestMergedSingPrice,
     }),
     getRouteIntelligence(

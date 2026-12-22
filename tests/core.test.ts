@@ -2724,3 +2724,102 @@ test("Cotação via Atendente — Data Flexível por Mês (Mês Ida + Mês Volta
   assert.equal(ranked.monthHighestBrl, 6100);
   assert.equal(ranked.bestPair!.savingsVsMonthHighestBrl, 2280);
 });
+
+test("Google Flights Ida e Volta (type=1): captura tarifa promocional Round-Trip (ex.: TAP CNF<->MAD) e unifica nome das Cias", () => {
+  const tapRoundTripOutPayload = {
+    best_flights: [
+      {
+        flights: [
+          {
+            departure_airport: { id: "CNF", name: "Confins", time: "2027-04-08 17:20" },
+            arrival_airport: { id: "LIS", name: "Lisboa", time: "2027-04-09 06:30" },
+            duration: 550,
+            airline: "Tap Air Portugal",
+            flight_number: "TP 104",
+          },
+          {
+            departure_airport: { id: "LIS", name: "Lisboa", time: "2027-04-09 08:15" },
+            arrival_airport: { id: "MAD", name: "Madrid", time: "2027-04-09 10:35" },
+            duration: 80,
+            airline: "Tap Air Portugal",
+            flight_number: "TP 1012",
+          },
+        ],
+        layovers: [{ id: "LIS", name: "Lisboa", duration: 105 }],
+        total_duration: 735,
+        price: 4751, // Preço total Ida + Volta no site da TAP (flytap.com)
+        departure_token: "tok_tap_104",
+      },
+    ],
+  };
+
+  const tapRoundTripRetPayload = {
+    best_flights: [
+      {
+        flights: [
+          {
+            departure_airport: { id: "MAD", name: "Madrid", time: "2027-04-15 11:25" },
+            arrival_airport: { id: "LIS", name: "Lisboa", time: "2027-04-15 11:45" },
+            duration: 80,
+            airline: "Tap Air Portugal",
+            flight_number: "TP 1013",
+          },
+          {
+            departure_airport: { id: "LIS", name: "Lisboa", time: "2027-04-15 14:00" },
+            arrival_airport: { id: "CNF", name: "Confins", time: "2027-04-15 19:45" },
+            duration: 585,
+            airline: "Tap Air Portugal",
+            flight_number: "TP 103",
+          },
+        ],
+        layovers: [{ id: "LIS", name: "Lisboa", duration: 135 }],
+        total_duration: 800,
+        price: 4751,
+      },
+    ],
+  };
+
+  const rtParams = {
+    origin: "CNF",
+    destination: "MAD",
+    departureDate: "2027-04-08",
+    returnDate: "2027-04-15",
+    tripType: "ROUND_TRIP" as const,
+    adults: 1,
+    childrenAges: [],
+    cabinClass: "ECONOMY" as const,
+  };
+
+  const outOffers = normalizeSerpGoogleFlightsPayload({
+    payload: tapRoundTripOutPayload,
+    searchParams: rtParams,
+    legDirection: "OUTBOUND",
+    pricingConfig: DEFAULT_DB.pricingConfig,
+    roundTripPriceTransform: { mode: "HALF_ROUND_TRIP" },
+  });
+  assert.equal(outOffers.length, 1);
+  // Padroniza "Tap Air Portugal" -> "TAP Air Portugal" para deduplicar com EconoMilha!
+  assert.equal(outOffers[0].operatingAirlineName, "TAP Air Portugal");
+  assert.equal(outOffers[0].pricingBreakdown.singFinalSalePriceTotal, 2376);
+
+  const retOffers = normalizeSerpGoogleFlightsPayload({
+    payload: tapRoundTripRetPayload,
+    searchParams: rtParams,
+    legDirection: "RETURN",
+    pricingConfig: DEFAULT_DB.pricingConfig,
+    roundTripPriceTransform: {
+      mode: "SUBTRACT_OUTBOUND_ANCHOR",
+      anchorOutboundLegBrl: outOffers[0].pricingBreakdown.singFinalSalePriceTotal,
+    },
+  });
+  assert.equal(retOffers.length, 1);
+  assert.equal(retOffers[0].operatingAirlineName, "TAP Air Portugal");
+  assert.equal(retOffers[0].pricingBreakdown.singFinalSalePriceTotal, 2375);
+
+  // Soma Ida + Volta bate EXATAMENTE com o valor total Ida+Volta do site da TAP (R$ 4.751)!
+  assert.equal(
+    outOffers[0].pricingBreakdown.singFinalSalePriceTotal +
+      retOffers[0].pricingBreakdown.singFinalSalePriceTotal,
+    4751
+  );
+});
