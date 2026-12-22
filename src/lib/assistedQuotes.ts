@@ -278,6 +278,15 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
       ? Math.round((directRef - singPrice) * 100) / 100
       : 0;
 
+  const isSelfTransferQuote = [
+    quote.airline,
+    quote.flightCode,
+    quote.returnAirline,
+    quote.returnFlightCode,
+  ]
+    .filter(Boolean)
+    .some((txt) => String(txt).toLowerCase().includes("conexão por conta"));
+
   const lines: string[] = [
     `✈️ *COTAÇÃO PERSONALIZADA — SING VIAGENS*`,
     `Olá, ${firstName}! Segue a cotação preparada para sua viagem:`,
@@ -307,6 +316,11 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
       : [`• *Modalidade:* Somente Ida`]),
     `• *Passageiros:* ${quote.passengersSummary}`,
     `• *Classe:* ${cabinLabel}`,
+    ...(isSelfTransferQuote
+      ? [
+          `• *Conexão Inteligente por Conta:* Bilhetes independentes planejados com margem segura (mín. 3h na conexão; necessário retirar e redespachar bagagem despachada, se houver).`,
+        ]
+      : []),
     ``,
     `💰 *CONDIÇÃO EXCLUSIVA SING VIAGENS*`,
     ...(creditDeduction > 0

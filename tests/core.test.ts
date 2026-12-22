@@ -46,6 +46,11 @@ import {
   repriceOfferWithRealAirlineCash,
 } from "@/lib/economilhaService";
 import { selectCostOptimizedEconomilhaPrograms } from "@/lib/flightGateway";
+import {
+  determineRequiredLeg2Dates,
+  pairSelfTransferCombinations,
+  selectSmartSelfTransferHubs,
+} from "@/lib/selfTransferEngine";
 import type { FlightOfferResult } from "@/lib/flightEngine";
 import { slugifyShowTitle } from "@/lib/showsHelper";
 import {
@@ -2365,4 +2370,177 @@ test("Funil Econômico + Tabelas Fixas: seleciona Top 2 cias emissíveis em R$, 
     miaRoute.selectedPrograms.includes("SMILES"),
     "Quando American opera o trecho, deve avaliar também SMILES pela parceria GOL + American"
   );
+});
+
+test("Motor Inteligente de Conexão por Conta (Self-Transfer >= 3h): seleciona hubs, trata virada +1 dia, bloqueia < 3h e destaca economia", () => {
+  const hubsDom = selectSmartSelfTransferHubs({
+    originIata: "FLN",
+    destinationIata: "REC",
+  });
+  assert.equal(hubsDom.length, 2);
+  assert.equal(hubsDom[0].iata, "GRU");
+  assert.equal(hubsDom[1].iata, "BSB");
+
+  const hubsUsa = selectSmartSelfTransferHubs({
+    originIata: "JAX",
+    destinationIata: "CNF",
+  });
+  assert.deepEqual(
+    hubsUsa.map((h) => h.iata),
+    ["MIA", "GRU"]
+  );
+
+  // Quando origem já é GRU (ex.: GRU->FCO), exclui GRU/CGH/VCP da mesma cidade/região de SP e escolhe gateways europeus MAD e LIS
+  const hubsEur = selectSmartSelfTransferHubs({
+    originIata: "GRU",
+    destinationIata: "FCO",
+  });
+  assert.deepEqual(
+    hubsEur.map((h) => h.iata),
+    ["MAD", "LIS"]
+  );
+
+  const mkOffer = (params: {
+    airline: string;
+    flight: string;
+    dep: string;
+    arr: string;
+    miles: number;
+    costBrl: number;
+    singBrl: number;
+    directBrl: number;
+  }): FlightOfferResult =>
+    ({
+      id: `st-${params.flight}-${params.dep}`,
+      operatingAirlineCode: "LATAM",
+      operatingAirlineName: params.airline,
+      flightNumber: params.flight,
+      departureTime: params.dep,
+      arrivalTime: params.arr,
+      duration: "08h 00m",
+      stops: 0,
+      stopsDescription: "Voo Direto",
+      legDirection: "OUTBOUND",
+      pricingBreakdown: {
+        totalMilesRequired: params.miles,
+        mileCostPerThousandApplied: 25,
+        milesMonetaryCost: params.costBrl,
+        boardingTaxesTotal: 0,
+        totalMilesCostWithTaxes: params.costBrl,
+        airlineDirectCashPriceTotal: params.directBrl,
+        airlineCashPriceSource: "REAL_GOOGLE_FLIGHTS",
+        grossSpreadDifference: params.directBrl - params.costBrl,
+        profitSharePercentApplied: 50,
+        singProfitAmount: params.singBrl - params.costBrl,
+        singFinalSalePriceTotal: params.singBrl,
+        singPricePerPersonAvg: params.singBrl,
+      },
+      airlineDirectComparison: [],
+      bestSavingsVsOperatingAirline: params.directBrl - params.singBrl,
+    }) as unknown as FlightOfferResult;
+
+  // Voo internacional JAX -> GRU saindo 2027-01-26 às 20:15 e pousando em GRU às 06:40 (+1) de 2027-01-27
+  const leg1Overnight = mkOffer({
+    airline: "American Airlines",
+    flight: "AA950",
+    dep: "20:15",
+    arr: "06:40 (+1)",
+    miles: 60000,
+    costBrl: 3600,
+    singBrl: 4500,
+    directBrl: 6200,
+  });
+
+  const leg2Dates = determineRequiredLeg2Dates({
+    leg1Offers: [leg1Overnight],
+    leg1DateIso: "2027-01-26",
+    minLayoverMinutes: 180,
+  });
+  assert.deepEqual(leg2Dates, ["2027-01-27"]);
+
+  // Em 2027-01-27 em GRU:
+  // - Voo às 09:00 tem apenas 2h 20m de conexão (< 3h -> DEVE SER BLOQUEADO!)
+  // - Voo às 10:25 tem 3h 45m de conexão (>= 3h -> VÁLIDO e mais barato que o bilhete único de R$ 9.810!)
+  // - Voo caro às 11:30 custa R$ 6.000 (total R$ 10.500 > R$ 9.810 -> isCheaperThanBaseline = false)
+  const leg2TooTight = mkOffer({
+    airline: "LATAM Airlines",
+    flight: "LA3100",
+    dep: "09:00",
+    arr: "10:15",
+    miles: 12000,
+    costBrl: 350,
+    singBrl: 480,
+    directBrl: 650,
+  });
+  const leg2SafeAndCheap = mkOffer({
+    airline: "Azul Linhas Aéreas",
+    flight: "AD4120",
+    dep: "10:25",
+    arr: "11:40",
+    miles: 18000,
+    costBrl: 520,
+    singBrl: 790,
+    directBrl: 1120,
+  });
+  const leg2Expensive = mkOffer({
+    airline: "GOL Linhas Aéreas",
+    flight: "G31999",
+    dep: "11:30",
+    arr: "12:45",
+    miles: 0,
+    costBrl: 5500,
+    singBrl: 6000,
+    directBrl: 6000,
+  });
+
+  const combos = pairSelfTransferCombinations({
+    direction: "OUTBOUND",
+    hubIata: "GRU",
+    hubCity: "São Paulo",
+    leg1DateIso: "2027-01-26",
+    leg1Offers: [leg1Overnight],
+    leg2OffersByDate: {
+      "2027-01-27": [leg2TooTight, leg2SafeAndCheap, leg2Expensive],
+    },
+    paidSeatsCount: 2,
+    baselineSingleTicketSingBrl: 9810,
+    minLayoverMinutes: 180,
+  });
+
+  // LA3100 (2h20m) foi bloqueado; sobram AD4120 (3h45m, R$ 5.290) e G31999 (4h50m, R$ 10.500)
+  assert.ok(
+    !combos.some((c) => c.leg2.flightNumber === "LA3100"),
+    "Jamais deve permitir conexão por conta com menos de 3h (180 min)"
+  );
+  assert.equal(combos[0].leg2.flightNumber, "AD4120");
+  assert.equal(combos[0].layoverMinutes, 225); // 03h 45m
+  assert.equal(combos[0].layoverFormatted, "03h 45m");
+  assert.equal(combos[0].totalSingPriceBrl, 5290);
+  assert.equal(combos[0].totalMilesRequired, 78000);
+  assert.equal(combos[0].isCheaperThanBaseline, true);
+  assert.equal(combos[0].savingsVsBaselineBrl, 4520);
+  assert.equal(combos[0].finalArrivalTimeLabel, "11:40 (+1)");
+
+  const expensiveCombo = combos.find((c) => c.leg2.flightNumber === "G31999")!;
+  assert.equal(expensiveCombo.isCheaperThanBaseline, false);
+
+  // Verifica nota automática transparente na proposta WhatsApp quando há Conexão por Conta
+  const waSelfTransfer = buildAssistedQuoteClientWhatsApp({
+    id: "COT-ST01",
+    customerName: "Donaldson Nunes",
+    customerPhone: "48991807905",
+    origin: "JAX",
+    destination: "CNF",
+    tripType: "ONE_WAY",
+    departureDate: "2027-01-26",
+    airline: combos[0].combinedAirlineLabel,
+    flightCode: combos[0].combinedFlightCodeLabel,
+    outboundDepartureTime: combos[0].departureTimeLabel,
+    outboundArrivalTime: combos[0].finalArrivalTimeLabel,
+    passengersSummary: "2 Adultos",
+    singTotalPrice: combos[0].totalSingPriceBrl,
+    airlineDirectReferencePrice: 9810,
+  });
+  assert.match(waSelfTransfer.formattedMessage, /Conexão Inteligente por Conta/);
+  assert.match(waSelfTransfer.formattedMessage, /mín\. 3h/);
 });

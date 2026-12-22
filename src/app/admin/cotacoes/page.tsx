@@ -19,6 +19,10 @@ import {
 import type { FlightOfferResult } from "@/lib/flightEngine";
 import type { FixedAwardOpportunity } from "@/lib/fixedAwardTable";
 import type { CostOptimizedProgramPlan } from "@/lib/flightGateway";
+import type {
+  SelfTransferCombination,
+  SelfTransferHubCandidate,
+} from "@/lib/selfTransferEngine";
 import {
   QuoteProposalImageModal,
   type QuoteProposalCardInput,
@@ -186,6 +190,24 @@ export default function AdminAssistedQuotesPage() {
   );
   const [selectedReturnOfferId, setSelectedReturnOfferId] = useState<string | null>(null);
   const [selectedAirlineFilter, setSelectedAirlineFilter] = useState<string>("ALL");
+
+  // Motor Inteligente de Conexão por Conta (Self-Transfer c/ margem >= 3h)
+  const [searchingSelfTransfer, setSearchingSelfTransfer] = useState(false);
+  const [selfTransferMinHours, setSelfTransferMinHours] = useState<number>(3);
+  const [selfTransferCustomHub, setSelfTransferCustomHub] = useState<string>("AUTO");
+  const [selfTransferShowAll, setSelfTransferShowAll] = useState<boolean>(false);
+  const [selfTransferResult, setSelfTransferResult] = useState<{
+    hubsEvaluated: SelfTransferHubCandidate[];
+    minLayoverMinutes: number;
+    outboundCombinations: SelfTransferCombination[];
+    cheaperOutboundCombinations: SelfTransferCombination[];
+    returnCombinations: SelfTransferCombination[];
+    cheaperReturnCombinations: SelfTransferCombination[];
+  } | null>(null);
+  const [selectedSelfTransferOut, setSelectedSelfTransferOut] =
+    useState<SelfTransferCombination | null>(null);
+  const [selectedSelfTransferRet, setSelectedSelfTransferRet] =
+    useState<SelfTransferCombination | null>(null);
 
   // Dados da Proposta / Voo Escolhido (auto-preenchido pela busca ou editável manualmente)
   const [airline, setAirline] = useState("");
@@ -741,6 +763,9 @@ export default function AdminAssistedQuotesPage() {
     setSearchingFlights(true);
     setSearchFeedback("");
     setErrorMsg("");
+    setSelfTransferResult(null);
+    setSelectedSelfTransferOut(null);
+    setSelectedSelfTransferRet(null);
     try {
       const res = await fetch("/api/flights/search", {
         method: "POST",
@@ -953,6 +978,210 @@ export default function AdminAssistedQuotesPage() {
       setErrorMsg("Erro de rede ao consultar o motor de passagens.");
     } finally {
       setSearchingFlights(false);
+    }
+  };
+
+  const applySelfTransferToEtapa3 = (
+    nextSelfOut: SelfTransferCombination | null,
+    nextSelfRet: SelfTransferCombination | null
+  ) => {
+    setSelectedSelfTransferOut(nextSelfOut);
+    setSelectedSelfTransferRet(nextSelfRet);
+
+    const activeRegularOut =
+      outboundOffers.find((o) => o.id === selectedOutboundOfferId) ||
+      outboundOffers[0] ||
+      null;
+    const activeRegularRet =
+      tripType === "ROUND_TRIP"
+        ? returnOffers.find((r) => r.id === selectedReturnOfferId) ||
+          returnOffers[0] ||
+          null
+        : null;
+
+    let outMiles = 0;
+    let outCost = 0;
+    let outSing = 0;
+    let outDirect = 0;
+
+    if (nextSelfOut) {
+      setSelectedOutboundOfferId(null);
+      setAirline(nextSelfOut.combinedAirlineLabel);
+      setFlightCode(nextSelfOut.combinedFlightCodeLabel);
+      setOutboundDepartureTime(nextSelfOut.departureTimeLabel);
+      setOutboundArrivalTime(nextSelfOut.finalArrivalTimeLabel);
+      outMiles = nextSelfOut.totalMilesRequired;
+      outCost = nextSelfOut.totalMilesCostWithTaxesBrl;
+      outSing = nextSelfOut.totalSingPriceBrl;
+      outDirect = nextSelfOut.totalAirlineDirectCashBrl;
+    } else if (activeRegularOut) {
+      setAirline(activeRegularOut.operatingAirlineName);
+      setFlightCode(activeRegularOut.flightNumber);
+      setOutboundDepartureTime(activeRegularOut.departureTime);
+      setOutboundArrivalTime(activeRegularOut.arrivalTime);
+      outMiles = activeRegularOut.pricingBreakdown.totalMilesRequired || 0;
+      outCost = activeRegularOut.pricingBreakdown.totalMilesCostWithTaxes || 0;
+      outSing = activeRegularOut.pricingBreakdown.singFinalSalePriceTotal || 0;
+      outDirect =
+        activeRegularOut.pricingBreakdown.airlineDirectCashPriceTotal || outSing;
+    }
+
+    let retMiles = 0;
+    let retCost = 0;
+    let retSing = 0;
+    let retDirect = 0;
+
+    if (tripType === "ROUND_TRIP") {
+      if (nextSelfRet) {
+        setSelectedReturnOfferId(null);
+        setReturnAirline(nextSelfRet.combinedAirlineLabel);
+        setReturnFlightCode(nextSelfRet.combinedFlightCodeLabel);
+        setReturnDepartureTime(nextSelfRet.departureTimeLabel);
+        setReturnArrivalTime(nextSelfRet.finalArrivalTimeLabel);
+        retMiles = nextSelfRet.totalMilesRequired;
+        retCost = nextSelfRet.totalMilesCostWithTaxesBrl;
+        retSing = nextSelfRet.totalSingPriceBrl;
+        retDirect = nextSelfRet.totalAirlineDirectCashBrl;
+      } else if (activeRegularRet) {
+        setReturnAirline(activeRegularRet.operatingAirlineName);
+        setReturnFlightCode(activeRegularRet.flightNumber);
+        setReturnDepartureTime(activeRegularRet.departureTime);
+        setReturnArrivalTime(activeRegularRet.arrivalTime);
+        retMiles = activeRegularRet.pricingBreakdown.totalMilesRequired || 0;
+        retCost = activeRegularRet.pricingBreakdown.totalMilesCostWithTaxes || 0;
+        retSing = activeRegularRet.pricingBreakdown.singFinalSalePriceTotal || 0;
+        retDirect =
+          activeRegularRet.pricingBreakdown.airlineDirectCashPriceTotal || retSing;
+      }
+    } else {
+      setReturnAirline("");
+      setReturnFlightCode("");
+      setReturnDepartureTime("");
+      setReturnArrivalTime("");
+    }
+
+    setTotalMilesRequired(String(Math.round(outMiles + retMiles)));
+    setMilesCostTotal(String(Math.round((outCost + retCost) * 100) / 100));
+    setSingTotalPrice(String(Math.round((outSing + retSing) * 100) / 100));
+    setAirlineDirectReferencePrice(
+      String(Math.round((outDirect + retDirect) * 100) / 100)
+    );
+  };
+
+  const handleRunSelfTransferSearch = async () => {
+    const cleanOrigin = origin.trim().toUpperCase();
+    const cleanDestination = destination.trim().toUpperCase();
+    if (!cleanOrigin || !cleanDestination) {
+      setErrorMsg("Informe os códigos IATA de origem e destino antes de buscar conexões por conta.");
+      return;
+    }
+    if (isSameCityAirports(cleanOrigin, cleanDestination)) {
+      setErrorMsg("A cidade de destino não pode ser a mesma cidade de origem.");
+      return;
+    }
+
+    const baselineOutboundSingBrl =
+      outboundOffers.length > 0
+        ? Math.min(
+            ...outboundOffers
+              .map((o) => Number(o.pricingBreakdown?.singFinalSalePriceTotal || 0))
+              .filter((v) => v > 0)
+          )
+        : 0;
+    const baselineReturnSingBrl =
+      tripType === "ROUND_TRIP" && returnOffers.length > 0
+        ? Math.min(
+            ...returnOffers
+              .map((r) => Number(r.pricingBreakdown?.singFinalSalePriceTotal || 0))
+              .filter((v) => v > 0)
+          )
+        : 0;
+
+    setSearchingSelfTransfer(true);
+    setSelfTransferShowAll(false);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/flights/self-transfer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origin: cleanOrigin,
+          destination: cleanDestination,
+          departureDate,
+          returnDate: tripType === "ROUND_TRIP" ? returnDate : undefined,
+          tripType,
+          adults,
+          childrenAges: parsedChildrenAges,
+          cabinClass,
+          minLayoverMinutes: Math.max(3, selfTransferMinHours) * 60,
+          customHubIata: selfTransferCustomHub,
+          baselineOutboundSingBrl: Number.isFinite(baselineOutboundSingBrl)
+            ? baselineOutboundSingBrl
+            : 0,
+          baselineReturnSingBrl: Number.isFinite(baselineReturnSingBrl)
+            ? baselineReturnSingBrl
+            : 0,
+          allowLiveCreditSpend: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setErrorMsg(data.error || "Não foi possível buscar conexões por conta agora.");
+        return;
+      }
+
+      const payload = {
+        hubsEvaluated: Array.isArray(data.hubsEvaluated) ? data.hubsEvaluated : [],
+        minLayoverMinutes: Number(data.minLayoverMinutes || 180),
+        outboundCombinations: Array.isArray(data.outboundCombinations)
+          ? data.outboundCombinations
+          : [],
+        cheaperOutboundCombinations: Array.isArray(data.cheaperOutboundCombinations)
+          ? data.cheaperOutboundCombinations
+          : [],
+        returnCombinations: Array.isArray(data.returnCombinations)
+          ? data.returnCombinations
+          : [],
+        cheaperReturnCombinations: Array.isArray(data.cheaperReturnCombinations)
+          ? data.cheaperReturnCombinations
+          : [],
+      };
+      setSelfTransferResult(payload);
+
+      const cheaperOut = payload.cheaperOutboundCombinations.length;
+      const cheaperRet = payload.cheaperReturnCombinations.length;
+      if (cheaperOut > 0 || cheaperRet > 0) {
+        const bestSaveOut =
+          cheaperOut > 0
+            ? payload.cheaperOutboundCombinations[0].savingsVsBaselineBrl
+            : 0;
+        const bestSaveRet =
+          cheaperRet > 0
+            ? payload.cheaperReturnCombinations[0].savingsVsBaselineBrl
+            : 0;
+        const totalSave = Math.round((bestSaveOut + bestSaveRet) * 100) / 100;
+        setSearchFeedback(
+          `Conexão por Conta concluída (margem mín. ${selfTransferMinHours}h via ${payload.hubsEvaluated
+            .map((h: SelfTransferHubCandidate) => h.iata)
+            .join(", ")}): encontrada(s) ${cheaperOut} opção(ões) mais barata(s) na ida${
+            tripType === "ROUND_TRIP" ? ` e ${cheaperRet} na volta` : ""
+          }${
+            totalSave > 0
+              ? ` — economia de até ${formatBRL(totalSave)} vs. bilhete único!`
+              : "!"
+          }`
+        );
+      } else {
+        setSearchFeedback(
+          `Busca de Conexão por Conta concluída via ${payload.hubsEvaluated
+            .map((h: SelfTransferHubCandidate) => h.iata)
+            .join(", ")} (mín. ${selfTransferMinHours}h): nenhuma combinação separada ficou mais barata que o bilhete único atual.`
+        );
+      }
+    } catch {
+      setErrorMsg("Erro de rede ao consultar o motor de conexão por conta.");
+    } finally {
+      setSearchingSelfTransfer(false);
     }
   };
 
@@ -1445,7 +1674,7 @@ export default function AdminAssistedQuotesPage() {
   return (
     <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] pb-20">
       <SingFlightLoadingModal
-        open={searchingFlights}
+        open={searchingFlights || searchingSelfTransfer}
         origin={origin}
         destination={destination}
         variant="FLIGHT_SEARCH"
@@ -2002,7 +2231,7 @@ export default function AdminAssistedQuotesPage() {
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <button
                       type="button"
-                      disabled={searchingFlights}
+                      disabled={searchingFlights || searchingSelfTransfer}
                       onClick={() => handleRunFlightSearch(true)}
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#172C3B] hover:bg-[#0E1B24] text-white text-xs font-extrabold transition shadow-sm disabled:opacity-60"
                     >
@@ -2015,13 +2244,61 @@ export default function AdminAssistedQuotesPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={searchingFlights}
+                      disabled={searchingFlights || searchingSelfTransfer}
                       onClick={() => handleRunFlightSearch(false)}
                       className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FAF8F5] border border-gray-300 hover:border-[#BD9472] text-[#172C3B] text-xs font-bold transition disabled:opacity-60"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-[#BD9472]" />
                       <span>Cotação Rápida (Cache / 0 Créditos)</span>
                     </button>
+
+                    {/* Botão & Controles do Motor Inteligente de Conexão por Conta (Mín. 3h) */}
+                    <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50/80 px-2.5 py-1.5">
+                      <button
+                        type="button"
+                        disabled={searchingFlights || searchingSelfTransfer}
+                        onClick={handleRunSelfTransferSearch}
+                        title="Pesquisa 2 trechos independentes via hubs estratégicos com margem mínima segura de 3h+ e filtra opções mais baratas que o bilhete único"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold transition shadow-2xs disabled:opacity-60"
+                      >
+                        <Plane className="w-3.5 h-3.5" />
+                        <span>
+                          {searchingSelfTransfer
+                            ? "Calculando Conexão por Conta..."
+                            : `Buscar Conexão por Conta (Mín. ${selfTransferMinHours}h)`}
+                        </span>
+                      </button>
+                      <select
+                        aria-label="Margem mínima entre voos na conexão por conta"
+                        value={selfTransferMinHours}
+                        onChange={(e) =>
+                          setSelfTransferMinHours(Math.max(3, Number(e.target.value) || 3))
+                        }
+                        className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-bold text-amber-950"
+                      >
+                        <option value={3}>Margem ≥ 3h (Padrão)</option>
+                        <option value={4}>Margem ≥ 4h (c/ Bagagem/Imigração)</option>
+                        <option value={5}>Margem ≥ 5h (Folga Extra)</option>
+                      </select>
+                      <select
+                        aria-label="Hub de conexão por conta"
+                        value={selfTransferCustomHub}
+                        onChange={(e) => setSelfTransferCustomHub(e.target.value)}
+                        className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-bold text-amber-950"
+                      >
+                        <option value="AUTO">Hubs Inteligentes (Auto)</option>
+                        <option value="GRU">Via GRU (Guarulhos)</option>
+                        <option value="VCP">Via VCP (Campinas)</option>
+                        <option value="BSB">Via BSB (Brasília)</option>
+                        <option value="CNF">Via CNF (Confins)</option>
+                        <option value="GIG">Via GIG (Galeão)</option>
+                        <option value="MIA">Via MIA (Miami)</option>
+                        <option value="MCO">Via MCO (Orlando)</option>
+                        <option value="PTY">Via PTY (Panamá)</option>
+                        <option value="LIS">Via LIS (Lisboa)</option>
+                        <option value="MAD">Via MAD (Madrid)</option>
+                      </select>
+                    </div>
                   </div>
 
                   {isRestoredSnapshot &&
@@ -2080,6 +2357,258 @@ export default function AdminAssistedQuotesPage() {
                       onSelectDate={handleSelectCalendarDate}
                       onScanNearbyDays={handleScanNearbyDays}
                     />
+                  )}
+
+                  {/* Painel de Resultados: Motor Inteligente de Conexão por Conta (Margem Segura >= 3h) */}
+                  {selfTransferResult && (
+                    <div className="rounded-2xl border-2 border-amber-400 bg-amber-50/70 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-extrabold text-amber-950 flex flex-wrap items-center gap-1.5">
+                            <Plane className="w-4 h-4 text-amber-700" />
+                            <span>
+                              Conexões Inteligentes por Conta (Margem Segura ≥{" "}
+                              {Math.round(selfTransferResult.minLayoverMinutes / 60)}h)
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-white border border-amber-300 font-mono text-[11px] text-amber-900">
+                              Hubs avaliados:{" "}
+                              {selfTransferResult.hubsEvaluated
+                                .map((h) => `${h.iata} (${h.city})`)
+                                .join(" • ") || "—"}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-amber-900">
+                            Combina 2 bilhetes independentes no mesmo aeroporto de conexão respeitando janela mínima de{" "}
+                            <strong>
+                              {Math.round(selfTransferResult.minLayoverMinutes / 60)}h00
+                            </strong>{" "}
+                            para desembarque, retirada e eventual redespacho de bagagem.
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {(selfTransferResult.cheaperOutboundCombinations.length > 0 ||
+                            selfTransferResult.cheaperReturnCombinations.length > 0) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const bestOut =
+                                  selfTransferResult.cheaperOutboundCombinations[0] ||
+                                  selectedSelfTransferOut ||
+                                  null;
+                                const bestRet =
+                                  tripType === "ROUND_TRIP"
+                                    ? selfTransferResult.cheaperReturnCombinations[0] ||
+                                      selectedSelfTransferRet ||
+                                      null
+                                    : null;
+                                applySelfTransferToEtapa3(bestOut, bestRet);
+                                setFeedbackMsg(
+                                  "Melhor combinação de Conexão por Conta aplicada automaticamente na Etapa 3!"
+                                );
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold transition"
+                            >
+                              ✓ Aplicar Melhor Economia na Etapa 3
+                            </button>
+                          )}
+                          {(selfTransferResult.outboundCombinations.length >
+                            selfTransferResult.cheaperOutboundCombinations.length ||
+                            selfTransferResult.returnCombinations.length >
+                              selfTransferResult.cheaperReturnCombinations.length) && (
+                            <button
+                              type="button"
+                              onClick={() => setSelfTransferShowAll((prev) => !prev)}
+                              className="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 hover:border-amber-500 text-amber-950 text-[11px] font-bold transition"
+                            >
+                              {selfTransferShowAll
+                                ? "Mostrar apenas mais baratas"
+                                : "Ver todas encontradas"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {(() => {
+                        const visibleOut = selfTransferShowAll
+                          ? selfTransferResult.outboundCombinations
+                          : selfTransferResult.cheaperOutboundCombinations;
+                        const visibleRet = selfTransferShowAll
+                          ? selfTransferResult.returnCombinations
+                          : selfTransferResult.cheaperReturnCombinations;
+
+                        if (visibleOut.length === 0 && visibleRet.length === 0) {
+                          return (
+                            <div className="rounded-xl bg-white border border-amber-200 p-3 text-xs text-slate-700">
+                              Nenhuma conexão por conta com margem ≥{" "}
+                              {Math.round(selfTransferResult.minLayoverMinutes / 60)}h ficou mais barata que o bilhete único atual. O bilhete único já é a opção mais vantajosa nesta data!
+                            </div>
+                          );
+                        }
+
+                        const renderComboCard = (
+                          combo: SelfTransferCombination,
+                          isReturnLeg: boolean
+                        ) => {
+                          const isSelected = isReturnLeg
+                            ? selectedSelfTransferRet?.id === combo.id
+                            : selectedSelfTransferOut?.id === combo.id;
+                          const nextDayLeg2 = combo.leg2DateIso > combo.leg1DateIso;
+                          return (
+                            <div
+                              key={combo.id}
+                              className={`rounded-xl border p-3 transition space-y-2 text-xs ${
+                                isSelected
+                                  ? "border-emerald-600 bg-emerald-50/80 ring-2 ring-emerald-500/30"
+                                  : "border-amber-200 bg-white hover:border-amber-400"
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="space-y-1 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-[#172C3B]">
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 text-[10px] font-mono">
+                                      Via {combo.hubIata} ({combo.hubCity})
+                                    </span>
+                                    <span>
+                                      {combo.departureTimeLabel} →{" "}
+                                      {combo.finalArrivalTimeLabel}
+                                    </span>
+                                    <span className="text-[10px] font-mono text-slate-500">
+                                      (Total {combo.totalJourneyFormatted})
+                                    </span>
+                                    {combo.savingsVsBaselineBrl > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold">
+                                        Economiza {formatBRL(combo.savingsVsBaselineBrl)} vs. bilhete único
+                                      </span>
+                                    )}
+                                    {isSelected && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#172C3B] text-white text-[9px] font-extrabold uppercase">
+                                        ✓ Na Etapa 3
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {/* Trecho 1 */}
+                                  <div className="text-[11px] text-slate-700 font-mono">
+                                    <strong>1º Voo:</strong>{" "}
+                                    {combo.leg1.operatingAirlineName} •{" "}
+                                    <span className="text-orange-700 font-bold">
+                                      {combo.leg1.flightNumber}
+                                    </span>{" "}
+                                    ({combo.leg1.departureTime} → {combo.leg1.arrivalTime}) •{" "}
+                                    {formatBRL(
+                                      combo.leg1.pricingBreakdown.singFinalSalePriceTotal
+                                    )}
+                                  </div>
+
+                                  {/* Janela de Conexão Segura */}
+                                  <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-900">
+                                    <span>
+                                      ⏱️ Margem em {combo.hubIata}:{" "}
+                                      {combo.layoverFormatted}
+                                    </span>
+                                    <span>•</span>
+                                    <span>Retirar/redespachar bagagem se houver</span>
+                                  </div>
+
+                                  {/* Trecho 2 */}
+                                  <div className="text-[11px] text-slate-700 font-mono">
+                                    <strong>2º Voo:</strong>{" "}
+                                    {combo.leg2.operatingAirlineName} •{" "}
+                                    <span className="text-orange-700 font-bold">
+                                      {combo.leg2.flightNumber}
+                                    </span>{" "}
+                                    ({combo.leg2.departureTime} → {combo.leg2.arrivalTime}
+                                    {nextDayLeg2 ? ` em ${combo.leg2DateIso}` : ""}) •{" "}
+                                    {formatBRL(
+                                      combo.leg2.pricingBreakdown.singFinalSalePriceTotal
+                                    )}
+                                  </div>
+
+                                  <div className="text-[10px] text-slate-500">
+                                    {combo.totalMilesRequired > 0
+                                      ? `${combo.totalMilesRequired.toLocaleString(
+                                          "pt-BR"
+                                        )} milhas somadas • `
+                                      : ""}
+                                    Custo total:{" "}
+                                    {formatBRL(combo.totalMilesCostWithTaxesBrl)} • Ref. Cias:{" "}
+                                    {formatBRL(combo.totalAirlineDirectCashBrl)}
+                                  </div>
+                                </div>
+
+                                <div className="text-right shrink-0 space-y-1.5">
+                                  <div className="font-mono font-black text-sm text-emerald-700">
+                                    {formatBRL(combo.totalSingPriceBrl)}
+                                  </div>
+                                  <div className="text-[10px] font-mono text-slate-600">
+                                    {formatBRL(combo.singPricePerPersonAvgBrl)}/pax
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isReturnLeg) {
+                                        applySelfTransferToEtapa3(
+                                          selectedSelfTransferOut,
+                                          combo
+                                        );
+                                      } else {
+                                        applySelfTransferToEtapa3(
+                                          combo,
+                                          selectedSelfTransferRet
+                                        );
+                                      }
+                                    }}
+                                    className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition ${
+                                      isSelected
+                                        ? "bg-emerald-700 text-white"
+                                        : "bg-[#172C3B] hover:bg-[#0E1B24] text-white"
+                                    }`}
+                                  >
+                                    {isSelected
+                                      ? "✓ Aplicado"
+                                      : isReturnLeg
+                                      ? "Usar na Volta (Etapa 3)"
+                                      : "Usar na Ida (Etapa 3)"}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        };
+
+                        return (
+                          <div
+                            className={`grid grid-cols-1 ${
+                              tripType === "ROUND_TRIP" && visibleRet.length > 0
+                                ? "lg:grid-cols-2"
+                                : ""
+                            } gap-3`}
+                          >
+                            {visibleOut.length > 0 && (
+                              <div className="space-y-2">
+                                <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-950">
+                                  Conexão por Conta — IDA ({origin} → Hub → {destination})
+                                </div>
+                                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                                  {visibleOut.map((c) => renderComboCard(c, false))}
+                                </div>
+                              </div>
+                            )}
+                            {tripType === "ROUND_TRIP" && visibleRet.length > 0 && (
+                              <div className="space-y-2">
+                                <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-950">
+                                  Conexão por Conta — VOLTA ({destination} → Hub → {origin})
+                                </div>
+                                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                                  {visibleRet.map((c) => renderComboCard(c, true))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
                   )}
 
                   {/* Inteligência de Tabelas Fixas / Sweet Spots (Acordos entre Cias) */}
@@ -2334,16 +2863,54 @@ export default function AdminAssistedQuotesPage() {
                                 key={o.id}
                                 type="button"
                                 onClick={() => {
+                                  setSelectedSelfTransferOut(null);
                                   setSelectedOutboundOfferId(o.id);
-                                  const ret =
-                                    tripType === "ROUND_TRIP"
-                                      ? returnOffers.find(
-                                          (r) => r.id === selectedReturnOfferId
-                                        ) ||
-                                        returnOffers[0] ||
-                                        null
-                                      : null;
-                                  applySelectedOffersToPricing(o, ret);
+                                  if (selectedSelfTransferRet) {
+                                    // Mantém a Volta por Conta caso esteja selecionada, trocando apenas a Ida p/ bilhete único
+                                    const outMiles = o.pricingBreakdown.totalMilesRequired || 0;
+                                    const outCost = o.pricingBreakdown.totalMilesCostWithTaxes || 0;
+                                    const outSing = o.pricingBreakdown.singFinalSalePriceTotal || 0;
+                                    const outDirect =
+                                      o.pricingBreakdown.airlineDirectCashPriceTotal || outSing;
+                                    setAirline(o.operatingAirlineName);
+                                    setFlightCode(o.flightNumber);
+                                    setOutboundDepartureTime(o.departureTime);
+                                    setOutboundArrivalTime(o.arrivalTime);
+                                    setTotalMilesRequired(
+                                      String(Math.round(outMiles + selectedSelfTransferRet.totalMilesRequired))
+                                    );
+                                    setMilesCostTotal(
+                                      String(
+                                        Math.round(
+                                          (outCost + selectedSelfTransferRet.totalMilesCostWithTaxesBrl) * 100
+                                        ) / 100
+                                      )
+                                    );
+                                    setSingTotalPrice(
+                                      String(
+                                        Math.round(
+                                          (outSing + selectedSelfTransferRet.totalSingPriceBrl) * 100
+                                        ) / 100
+                                      )
+                                    );
+                                    setAirlineDirectReferencePrice(
+                                      String(
+                                        Math.round(
+                                          (outDirect + selectedSelfTransferRet.totalAirlineDirectCashBrl) * 100
+                                        ) / 100
+                                      )
+                                    );
+                                  } else {
+                                    const ret =
+                                      tripType === "ROUND_TRIP"
+                                        ? returnOffers.find(
+                                            (r) => r.id === selectedReturnOfferId
+                                          ) ||
+                                          returnOffers[0] ||
+                                          null
+                                        : null;
+                                    applySelectedOffersToPricing(o, ret);
+                                  }
                                 }}
                                 className={`w-full text-left rounded-xl border p-3 transition flex flex-wrap items-center justify-between gap-2 text-xs ${
                                   selected
@@ -2481,14 +3048,51 @@ export default function AdminAssistedQuotesPage() {
                                   key={r.id}
                                   type="button"
                                   onClick={() => {
+                                    setSelectedSelfTransferRet(null);
                                     setSelectedReturnOfferId(r.id);
-                                    const out =
-                                      outboundOffers.find(
-                                        (o) => o.id === selectedOutboundOfferId
-                                      ) ||
-                                      outboundOffers[0] ||
-                                      null;
-                                    applySelectedOffersToPricing(out, r);
+                                    if (selectedSelfTransferOut) {
+                                      const retMiles = r.pricingBreakdown.totalMilesRequired || 0;
+                                      const retCost = r.pricingBreakdown.totalMilesCostWithTaxes || 0;
+                                      const retSing = r.pricingBreakdown.singFinalSalePriceTotal || 0;
+                                      const retDirect =
+                                        r.pricingBreakdown.airlineDirectCashPriceTotal || retSing;
+                                      setReturnAirline(r.operatingAirlineName);
+                                      setReturnFlightCode(r.flightNumber);
+                                      setReturnDepartureTime(r.departureTime);
+                                      setReturnArrivalTime(r.arrivalTime);
+                                      setTotalMilesRequired(
+                                        String(Math.round(selectedSelfTransferOut.totalMilesRequired + retMiles))
+                                      );
+                                      setMilesCostTotal(
+                                        String(
+                                          Math.round(
+                                            (selectedSelfTransferOut.totalMilesCostWithTaxesBrl + retCost) * 100
+                                          ) / 100
+                                        )
+                                      );
+                                      setSingTotalPrice(
+                                        String(
+                                          Math.round(
+                                            (selectedSelfTransferOut.totalSingPriceBrl + retSing) * 100
+                                          ) / 100
+                                        )
+                                      );
+                                      setAirlineDirectReferencePrice(
+                                        String(
+                                          Math.round(
+                                            (selectedSelfTransferOut.totalAirlineDirectCashBrl + retDirect) * 100
+                                          ) / 100
+                                        )
+                                      );
+                                    } else {
+                                      const out =
+                                        outboundOffers.find(
+                                          (o) => o.id === selectedOutboundOfferId
+                                        ) ||
+                                        outboundOffers[0] ||
+                                        null;
+                                      applySelectedOffersToPricing(out, r);
+                                    }
                                   }}
                                   className={`w-full text-left rounded-xl border p-3 transition flex flex-wrap items-center justify-between gap-2 text-xs ${
                                     selected
