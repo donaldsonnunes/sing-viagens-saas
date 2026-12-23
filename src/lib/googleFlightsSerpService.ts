@@ -39,6 +39,33 @@ export interface SerpCalendarPricePoint {
   isLowPrice: boolean;
 }
 
+export interface SerpBookingFareOption {
+  bookWith: string;
+  isAirlineDirect: boolean;
+  optionTitle: string;
+  priceTotalBrl: number;
+  includesCheckedBag: boolean;
+  checkedBagsEstimate: number;
+  baggageNotes: string[];
+  extensions: string[];
+}
+
+export interface SerpBaggageOptionsLookupResult {
+  ok: boolean;
+  cacheHit: boolean;
+  basePriceTotalBrl: number;
+  lowestCheckedBagOption: SerpBookingFareOption | null;
+  extraPriceForCheckedBagBrl: number | null;
+  baggagePriceNotes: string[];
+  options: SerpBookingFareOption[];
+}
+
+interface SerpBookingCacheEntry {
+  result: Omit<SerpBaggageOptionsLookupResult, "cacheHit">;
+  createdAtMs: number;
+  expiresAtMs: number;
+}
+
 interface SerpCalendarCacheEntry {
   points: SerpCalendarPricePoint[];
   createdAtMs: number;
@@ -47,11 +74,16 @@ interface SerpCalendarCacheEntry {
 
 const globalForSerpCalendar = globalThis as unknown as {
   __singGoogleFlightsSerpCalendarCache?: Map<string, SerpCalendarCacheEntry>;
+  __singGoogleFlightsBookingOptionsCache?: Map<string, SerpBookingCacheEntry>;
 };
 
 const serpCalendarCache =
   globalForSerpCalendar.__singGoogleFlightsSerpCalendarCache ||
   (globalForSerpCalendar.__singGoogleFlightsSerpCalendarCache = new Map());
+
+const serpBookingOptionsCache =
+  globalForSerpCalendar.__singGoogleFlightsBookingOptionsCache ||
+  (globalForSerpCalendar.__singGoogleFlightsBookingOptionsCache = new Map());
 
 /**
  * Converte códigos metropolitanos agregados (ex.: `SAO` -> `GRU,CGH,VCP`; `RIO` -> `GIG,SDU`)
@@ -424,10 +456,75 @@ export function normalizeSerpGoogleFlightsPayload(params: {
     );
 
     const dirTag = legDirection === "RETURN" ? "ret" : "out";
+    const bookingToken = it?.booking_token ? String(it.booking_token) : undefined;
+    const departureToken = it?.departure_token
+      ? String(it.departure_token)
+      : undefined;
+
+    const topBagNotes: string[] = [
+      ...(Array.isArray(payload?.baggage_prices?.together)
+        ? payload.baggage_prices.together
+        : []),
+      ...(Array.isArray(payload?.baggage_prices?.departing) &&
+      legDirection === "OUTBOUND"
+        ? payload.baggage_prices.departing
+        : []),
+      ...(Array.isArray(payload?.baggage_prices?.returning) &&
+      legDirection === "RETURN"
+        ? payload.baggage_prices.returning
+        : []),
+    ]
+      .map((x) => String(x || "").trim())
+      .filter(Boolean);
+
+    const itExtensions: string[] = [
+      ...(Array.isArray(it?.extensions) ? it.extensions : []),
+      ...segments.flatMap((s: any) =>
+        Array.isArray(s?.extensions) ? s.extensions : []
+      ),
+    ]
+      .map((x) => String(x || "").trim())
+      .filter(Boolean);
+
+    const combinedBagSignals = [...topBagNotes, ...itExtensions]
+      .join(" | ")
+      .toLowerCase();
+    const carryOnPaidSeparately =
+      combinedBagSignals.includes("carry-on bag for a fee") ||
+      combinedBagSignals.includes("no carry-on") ||
+      combinedBagSignals.includes("bagagem de mão por uma taxa") ||
+      combinedBagSignals.includes("bagagem de mão paga");
+    const explicitFreeCheckedBag =
+      (combinedBagSignals.includes("free checked bag") ||
+        combinedBagSignals.includes("bagagem despachada gratuita") ||
+        combinedBagSignals.includes("1ª bagagem despachada gratuita")) &&
+      !combinedBagSignals.includes("checked bag for a fee");
+    const checkedBagsIncluded =
+      searchParams.cabinClass === "BUSINESS"
+        ? 2
+        : explicitFreeCheckedBag
+        ? 1
+        : 0;
+    const isInternationalLeg =
+      originAirport.isInternational || destinationAirport.isInternational;
+
+    const baggageIncluded =
+      checkedBagsIncluded >= 2
+        ? "2 Bagagens Despachadas 23kg + Mão 10kg + Item Pessoal"
+        : checkedBagsIncluded === 1
+        ? "1 Bagagem Despachada 23kg + Mão 10kg + Item Pessoal"
+        : carryOnPaidSeparately
+        ? "1 Item Pessoal incluso (Mala de mão 10kg e despachada 23kg à parte)"
+        : "1 Bagagem de Mão 10kg + Item Pessoal (Sem mala despachada)";
 
     offers.push({
       id: `gf-${dirTag}-${(allFlightCodes[0] || "fl").toLowerCase()}-${departureTime.replace(/\D/g, "")}-${totalGroupPrice}-${idx + 1}`,
-      offerId: String(it?.departure_token || it?.booking_token || `gf_${dirTag}_${idx + 1}`),
+      offerId: String(
+        bookingToken || departureToken || `gf_${dirTag}_${idx + 1}`
+      ),
+      ...(bookingToken ? { bookingToken } : {}),
+      ...(departureToken ? { departureToken } : {}),
+      ...(topBagNotes.length > 0 ? { baggageFeeNotes: topBagNotes } : {}),
       offerExpiresAt: expiresAtIso,
       sourceGateway: "GOOGLE_FLIGHTS",
       loyaltyProgram: "tarifado_global",
@@ -446,8 +543,16 @@ export function normalizeSerpGoogleFlightsPayload(params: {
       stops: stopsCount,
       stopsDescription,
       connections,
-      baggageIncluded:
-        "1 Item Pessoal + Bagagem conforme regra tarifária da Cia",
+      baggageIncluded,
+      baggagePolicy: {
+        personalItemIncluded: true,
+        carryOnIncluded: !carryOnPaidSeparately,
+        checkedBagsIncluded,
+        allowsExtraCheckedBaggage: true,
+        extraCheckedBagPricePerWay: isInternationalLeg ? 340 : 145,
+        allowsSpecialBaggage: true,
+        specialBaggagePricePerWay: isInternationalLeg ? 490 : 230,
+      },
       eventRecommendationBadge: isSeparate
         ? "⚠️ Escala não vinculada (Bilhetes separados)"
         : "Tarifa Comercial Global",
@@ -1201,5 +1306,385 @@ export async function fetchSerpGoogleFlightsCalendarPrices(params: {
     clearTimeout(timeoutId);
     console.warn("[GoogleFlightsSerpCalendar] Erro na consulta:", err);
     return [];
+  }
+}
+
+/**
+ * Classifica se uma opção de compra (`booking_options[]` do Google Flights) inclui
+ * pelo menos 1 mala despachada gratuita (ex.: TAP Classic/Plus, LATAM Standard/Plus/Full,
+ * Iberia Optimal/Comfort, Azul Mais Azul, GOL Plus/Max, American Main Cabin/Plus, etc.).
+ */
+export function parseSerpBookingOptionsPayload(
+  payload: any
+): Omit<SerpBaggageOptionsLookupResult, "cacheHit"> {
+  const topNotes: string[] = [
+    ...(Array.isArray(payload?.baggage_prices?.together)
+      ? payload.baggage_prices.together
+      : []),
+    ...(Array.isArray(payload?.baggage_prices?.departing)
+      ? payload.baggage_prices.departing
+      : []),
+    ...(Array.isArray(payload?.baggage_prices?.returning)
+      ? payload.baggage_prices.returning
+      : []),
+  ]
+    .map((x) => String(x || "").trim())
+    .filter(Boolean);
+
+  const rawOptions: any[] = Array.isArray(payload?.booking_options)
+    ? payload.booking_options
+    : [];
+
+  const preliminary: Array<{
+    bookWith: string;
+    isAirlineDirect: boolean;
+    optionTitle: string;
+    priceTotalBrl: number;
+    baggageNotes: string[];
+    extensions: string[];
+  }> = [];
+
+  for (const entry of rawOptions) {
+    const node = entry?.together || entry?.departing || entry;
+    const price = Math.round(Number(node?.price || 0));
+    if (!Number.isFinite(price) || price <= 0) continue;
+
+    const bookWith = canonicalizeCarrierName(
+      String(node?.book_with || "Companhia Aérea").trim()
+    );
+    const optionTitle = String(
+      node?.option_title || (node?.airline ? "Tarifa Padrão Cia" : "Tarifa Agente")
+    ).trim();
+    const baggageNotes: string[] = Array.isArray(node?.baggage_prices)
+      ? node.baggage_prices.map((s: unknown) => String(s || "").trim()).filter(Boolean)
+      : [];
+    const extensions: string[] = Array.isArray(node?.extensions)
+      ? node.extensions.map((s: unknown) => String(s || "").trim()).filter(Boolean)
+      : [];
+
+    preliminary.push({
+      bookWith,
+      isAirlineDirect: Boolean(node?.airline),
+      optionTitle,
+      priceTotalBrl: price,
+      baggageNotes,
+      extensions,
+    });
+  }
+
+  preliminary.sort((a, b) => a.priceTotalBrl - b.priceTotalBrl);
+  const basePriceTotalBrl = preliminary[0]?.priceTotalBrl || 0;
+
+  const options: SerpBookingFareOption[] = preliminary.map((opt) => {
+    const textJoined = [
+      opt.optionTitle,
+      ...opt.baggageNotes,
+      ...opt.extensions,
+    ]
+      .join(" | ")
+      .toLowerCase();
+    const bagJoined = opt.baggageNotes.join(" | ").toLowerCase();
+    const titleLower = opt.optionTitle.toLowerCase();
+
+    // Verifica se o campo baggage_prices cobra explicitamente a 1ª mala despachada (ex: "1st checked bag: R$ 350")
+    const chargesForFirstCheckedBag =
+      /(1st checked bag|first checked bag|1ª bagagem despachada|primeira bagagem despachada|bagagem despachada)\s*:\s*(r\$|brl|us\$|eur|\d)/i.test(
+        bagJoined
+      ) ||
+      textJoined.includes("no free checked bag") ||
+      textJoined.includes("checked bag for a fee") ||
+      textJoined.includes("sem bagagem despachada");
+
+    const explicitTwoBags =
+      /2\s*(free\s*)?(checked bags|bagagens despachadas|malas despachadas)/i.test(
+        textJoined
+      ) && !chargesForFirstCheckedBag;
+
+    const explicitOneBag =
+      !chargesForFirstCheckedBag &&
+      (/(1|first|1st|uma|1ª)\s*(free\s*)?(checked bag|bagagem despachada|mala despachada)/i.test(
+        textJoined
+      ) ||
+        textJoined.includes("checked bag included") ||
+        textJoined.includes("bagagem despachada inclu") ||
+        textJoined.includes("bagagem despachada grátis") ||
+        textJoined.includes("bagagem despachada gratuita"));
+
+    const isLightOrBasicTitle =
+      /\b(light|basic|discount|promo|saver|hand baggage|só mão|sem bagagem)\b/i.test(
+        titleLower
+      );
+
+    const isCheckedFareFamilyTitle =
+      !isLightOrBasicTitle &&
+      !chargesForFirstCheckedBag &&
+      /\b(classic|plus|standard|full|top|max|comfort|optimal|flex|flexible|mais azul|executiva|business)\b/i.test(
+        titleLower
+      );
+
+    const includesCheckedBag =
+      explicitTwoBags || explicitOneBag || isCheckedFareFamilyTitle;
+    const checkedBagsEstimate = explicitTwoBags
+      ? 2
+      : includesCheckedBag
+      ? 1
+      : 0;
+
+    return {
+      ...opt,
+      includesCheckedBag,
+      checkedBagsEstimate,
+    };
+  });
+
+  // Prioriza tarifa oficial da própria companhia aérea (`isAirlineDirect`) com mala inclusa; senão a menor geral com mala
+  const checkedAirlineDirect = options.filter(
+    (o) => o.includesCheckedBag && o.isAirlineDirect
+  );
+  const checkedAny = options.filter((o) => o.includesCheckedBag);
+  const lowestCheckedBagOption =
+    checkedAirlineDirect[0] || checkedAny[0] || null;
+
+  const extraPriceForCheckedBagBrl =
+    lowestCheckedBagOption && basePriceTotalBrl > 0
+      ? Math.max(0, lowestCheckedBagOption.priceTotalBrl - basePriceTotalBrl)
+      : null;
+
+  const mergedNotes = Array.from(
+    new Set([
+      ...topNotes,
+      ...options.flatMap((o) => o.baggageNotes),
+    ])
+  ).slice(0, 8);
+
+  return {
+    ok: options.length > 0 || mergedNotes.length > 0,
+    basePriceTotalBrl,
+    lowestCheckedBagOption,
+    extraPriceForCheckedBagBrl,
+    baggagePriceNotes: mergedNotes,
+    options,
+  };
+}
+
+/**
+ * Consulta sob demanda as famílias tarifárias e custos reais de mala despachada (`booking_options` + `baggage_prices`)
+ * do MESMO voo selecionado no Google Flights via `booking_token` (ou resolvendo `departure_token` em Ida e Volta).
+ */
+export async function fetchSerpGoogleFlightsBaggageOptions(params: {
+  bookingToken?: string;
+  departureToken?: string;
+  origin: string;
+  destination: string;
+  departureDate: string;
+  returnDate?: string;
+  tripType: "ROUND_TRIP" | "ONE_WAY";
+  returnFlightNumber?: string;
+  adults?: number;
+  childrenAges?: number[];
+  cabinClass?: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS";
+}): Promise<SerpBaggageOptionsLookupResult> {
+  const creds = getSerpApiCredentials();
+  if (!creds.isConfigured) {
+    return {
+      ok: false,
+      cacheHit: false,
+      basePriceTotalBrl: 0,
+      lowestCheckedBagOption: null,
+      extraPriceForCheckedBagBrl: null,
+      baggagePriceNotes: [],
+      options: [],
+    };
+  }
+
+  const origin = params.origin.trim().toUpperCase();
+  const destination = params.destination.trim().toUpperCase();
+  const adults = Math.min(9, Math.max(1, Number(params.adults) || 1));
+  const children = Math.min(
+    8,
+    (params.childrenAges || []).filter((a) => Number(a) >= 2).length
+  );
+  const infantsOnLap = Math.min(
+    4,
+    (params.childrenAges || []).filter((a) => Number(a) < 2).length
+  );
+  const travelClass =
+    params.cabinClass === "BUSINESS"
+      ? "3"
+      : params.cabinClass === "PREMIUM_ECONOMY"
+      ? "2"
+      : "1";
+
+  let resolvedBookingToken = String(params.bookingToken || "").trim();
+
+  // Em ROUND_TRIP, se o atendente trocou o voo de Ida (temos `departureToken` da Ida, mas ainda não o `bookingToken` par Ida+Volta), resolve-o:
+  if (
+    !resolvedBookingToken &&
+    params.departureToken &&
+    params.tripType === "ROUND_TRIP" &&
+    params.returnDate
+  ) {
+    const qsRet = new URLSearchParams({
+      engine: "google_flights",
+      departure_id: resolveSerpLocationId(origin),
+      arrival_id: resolveSerpLocationId(destination),
+      outbound_date: params.departureDate,
+      return_date: params.returnDate,
+      type: "1",
+      departure_token: params.departureToken.trim(),
+      travel_class: travelClass,
+      adults: String(adults),
+      currency: "BRL",
+      hl: "pt-br",
+      gl: "br",
+      api_key: creds.apiKey,
+    });
+    if (children > 0) qsRet.set("children", String(children));
+    if (infantsOnLap > 0) qsRet.set("infants_on_lap", String(infantsOnLap));
+
+    try {
+      const resRet = await fetch(`${SERPAPI_BASE_URL}?${qsRet.toString()}`, {
+        method: "GET",
+        cache: "no-store",
+      });
+      if (resRet.ok) {
+        const retJson = await resRet.json();
+        const retList: any[] = [
+          ...(Array.isArray(retJson?.best_flights) ? retJson.best_flights : []),
+          ...(Array.isArray(retJson?.other_flights) ? retJson.other_flights : []),
+        ];
+        const cleanWantedRetCode = String(params.returnFlightNumber || "")
+          .split("/")[0]
+          .replace(/\s+/g, "")
+          .toUpperCase();
+        const matchedRet =
+          (cleanWantedRetCode
+            ? retList.find((it) =>
+                Array.isArray(it?.flights) &&
+                it.flights.some(
+                  (s: any) =>
+                    String(s?.flight_number || "")
+                      .replace(/\s+/g, "")
+                      .toUpperCase() === cleanWantedRetCode
+                )
+              )
+            : null) || retList[0];
+        if (matchedRet?.booking_token) {
+          resolvedBookingToken = String(matchedRet.booking_token);
+        }
+      }
+    } catch (err) {
+      console.warn("[GoogleFlightsBaggage] Falha ao resolver departure_token:", err);
+    }
+  }
+
+  if (!resolvedBookingToken) {
+    return {
+      ok: false,
+      cacheHit: false,
+      basePriceTotalBrl: 0,
+      lowestCheckedBagOption: null,
+      extraPriceForCheckedBagBrl: null,
+      baggagePriceNotes: [],
+      options: [],
+    };
+  }
+
+  const cacheKey = `gf_book|${resolvedBookingToken.slice(0, 120)}|A${adults}C${children}I${infantsOnLap}`;
+  const cached = serpBookingOptionsCache.get(cacheKey);
+  if (cached && cached.expiresAtMs > Date.now()) {
+    return {
+      ...cached.result,
+      cacheHit: true,
+    };
+  }
+
+  const qsBook = new URLSearchParams({
+    engine: "google_flights",
+    departure_id: resolveSerpLocationId(origin),
+    arrival_id: resolveSerpLocationId(destination),
+    outbound_date: params.departureDate,
+    type: params.tripType === "ROUND_TRIP" && params.returnDate ? "1" : "2",
+    booking_token: resolvedBookingToken,
+    travel_class: travelClass,
+    adults: String(adults),
+    currency: "BRL",
+    hl: "pt-br",
+    gl: "br",
+    api_key: creds.apiKey,
+  });
+  if (params.tripType === "ROUND_TRIP" && params.returnDate) {
+    qsBook.set("return_date", params.returnDate);
+  }
+  if (children > 0) qsBook.set("children", String(children));
+  if (infantsOnLap > 0) qsBook.set("infants_on_lap", String(infantsOnLap));
+
+  const startMs = Date.now();
+  try {
+    const res = await fetch(`${SERPAPI_BASE_URL}?${qsBook.toString()}`, {
+      method: "GET",
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        cacheHit: false,
+        basePriceTotalBrl: 0,
+        lowestCheckedBagOption: null,
+        extraPriceForCheckedBagBrl: null,
+        baggagePriceNotes: [],
+        options: [],
+      };
+    }
+
+    const json = await res.json();
+    const parsed = parseSerpBookingOptionsPayload(json);
+
+    if (parsed.ok) {
+      serpBookingOptionsCache.set(cacheKey, {
+        result: parsed,
+        createdAtMs: Date.now(),
+        expiresAtMs: Date.now() + SERP_CACHE_TTL_MS,
+      });
+    }
+
+    await logExternalApiTestToSupabase({
+      providerName: "SERPAPI_GOOGLE_FLIGHTS_BAGGAGE_OPTIONS",
+      endpoint: "serpapi.com/search.json?engine=google_flights&booking_token",
+      requestPayload: {
+        origin,
+        destination,
+        departureDate: params.departureDate,
+        returnDate: params.returnDate,
+        tripType: params.tripType,
+        adults,
+        children,
+      },
+      responsePayload: {
+        basePriceTotalBrl: parsed.basePriceTotalBrl,
+        lowestCheckedBagOption: parsed.lowestCheckedBagOption,
+        optionsCount: parsed.options.length,
+        baggagePriceNotes: parsed.baggagePriceNotes,
+      },
+      httpStatus: res.status,
+      latencyMs: Date.now() - startMs,
+      notes: `Google Flights Baggage Options (${origin}->${destination}) • ${parsed.options.length} famílias tarifárias`,
+    });
+
+    return {
+      ...parsed,
+      cacheHit: false,
+    };
+  } catch (err) {
+    console.warn("[GoogleFlightsBaggage] Erro ao consultar booking_options:", err);
+    return {
+      ok: false,
+      cacheHit: false,
+      basePriceTotalBrl: 0,
+      lowestCheckedBagOption: null,
+      extraPriceForCheckedBagBrl: null,
+      baggagePriceNotes: [],
+      options: [],
+    };
   }
 }

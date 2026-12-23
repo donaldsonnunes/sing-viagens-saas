@@ -5,6 +5,8 @@
  * Usa a mesma infraestrutura Resend já configurada no portal (`RESEND_API_KEY` + `ALERT_FROM_EMAIL`).
  */
 
+import { formatStandardBaggageDisclosure } from "@/lib/flightEngine";
+
 export interface CrmDemandEmailInput {
   id: string;
   customerName?: string;
@@ -26,6 +28,7 @@ export interface CrmDemandEmailInput {
   outboundArrivalTime?: string;
   returnDepartureTime?: string;
   returnArrivalTime?: string;
+  baggageSummary?: string;
   passengersCount?: number;
   passengersSummary?: string;
   passengersDetails?: Array<Record<string, any>>;
@@ -188,6 +191,8 @@ export function buildCrmDemandNotificationEmail(
         })
       : [`  Resumo: ${order.passengersSummary || `${paxCount} passageiro(s)`}`];
 
+  const baggageDisclosure = formatStandardBaggageDisclosure(order.baggageSummary);
+
   const text = [
     `NOVA SOLICITAÇÃO NO CRM — SING VIAGENS`,
     `==========================================`,
@@ -210,6 +215,7 @@ export function buildCrmDemandNotificationEmail(
         ]
       : []),
     `• Passageiros (${paxCount}): ${order.passengersSummary || `${paxCount} pax`}`,
+    `• Franquia de Bagagem: ${baggageDisclosure}`,
     ...paxLinesText,
     ``,
     `MILHAS & FINANCEIRO:`,
@@ -316,6 +322,7 @@ export function buildCrmDemandNotificationEmail(
             ? `<strong>Volta:</strong> ${escapeHtml(fmtDatePt(order.returnDate))} — ${escapeHtml(order.returnAirline || order.airline || "—")} ${escapeHtml(order.returnFlightCode || "")} (${escapeHtml(returnTime)})<br/>`
             : ""
         }
+        <strong>Franquia de Bagagem:</strong> ${escapeHtml(baggageDisclosure)}<br/>
         ${order.couponCode ? `<strong>Cupom:</strong> ${escapeHtml(order.couponCode)} (-${fmtBRL(order.couponDiscountBrl)})<br/>` : ""}
       </p>
 

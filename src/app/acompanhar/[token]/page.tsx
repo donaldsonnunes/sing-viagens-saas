@@ -670,6 +670,19 @@ export default function PublicClientTrackingPage() {
                 )}
               </div>
 
+              {/* Franquia de Bagagem da Viagem */}
+              <div className="rounded-xl bg-amber-50/75 border border-amber-200 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-900 block">
+                    🧳 Franquia de Bagagem do Bilhete
+                  </span>
+                  <span className="font-bold text-[#172C3B]">
+                    {data.baggageSummary ||
+                      "1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa"}
+                  </span>
+                </div>
+              </div>
+
               {/* Passageiros */}
               <div className="space-y-2 pt-2 border-t border-gray-100">
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">

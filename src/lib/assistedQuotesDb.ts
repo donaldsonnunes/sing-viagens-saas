@@ -1,10 +1,27 @@
 import { buildSupabaseServerHeaders, SUPABASE_URL } from "@/lib/db";
 import {
   normalizeAssistedQuoteStatus,
+  normalizeBaggageDisclosureText,
   type AssistedQuoteItem,
 } from "@/lib/assistedQuotes";
 
 function mapRowToAssistedQuote(r: any): AssistedQuoteItem {
+  const cabinClass =
+    r.cabin_class === "BUSINESS" || r.cabin_class === "PREMIUM_ECONOMY"
+      ? r.cabin_class
+      : "ECONOMY";
+  const snapshot =
+    r.selected_options_snapshot && typeof r.selected_options_snapshot === "object"
+      ? r.selected_options_snapshot
+      : {};
+  const rawBaggage =
+    typeof r.baggage_summary === "string" && r.baggage_summary.trim()
+      ? r.baggage_summary.trim()
+      : typeof snapshot.baggageSummary === "string" &&
+        snapshot.baggageSummary.trim()
+      ? snapshot.baggageSummary.trim()
+      : "";
+
   return {
     id: r.id,
     originatedByAdminEmail: r.originated_by_admin_email || "",
@@ -25,10 +42,8 @@ function mapRowToAssistedQuote(r: any): AssistedQuoteItem {
     tripType: r.trip_type === "ONE_WAY" ? "ONE_WAY" : "ROUND_TRIP",
     departureDate: r.departure_date || "",
     returnDate: r.return_date || null,
-    cabinClass:
-      r.cabin_class === "BUSINESS" || r.cabin_class === "PREMIUM_ECONOMY"
-        ? r.cabin_class
-        : "ECONOMY",
+    cabinClass,
+    baggageSummary: normalizeBaggageDisclosureText(rawBaggage, cabinClass),
     adults: Number(r.adults || 1),
     childrenAges: Array.isArray(r.children_ages) ? r.children_ages : [],
     passengersSummary: r.passengers_summary || "1 Adulto",
@@ -147,7 +162,13 @@ export async function insertAssistedQuoteToSupabase(
       credit_deduction_reason: item.creditDeductionReason || "",
       airline_direct_reference_price: Number(item.airlineDirectReferencePrice || 0),
       savings_amount: Number(item.savingsAmount || 0),
-      selected_options_snapshot: item.selectedOptionsSnapshot || {},
+      selected_options_snapshot: {
+        ...(item.selectedOptionsSnapshot || {}),
+        baggageSummary: normalizeBaggageDisclosureText(
+          item.baggageSummary || item.selectedOptionsSnapshot?.baggageSummary,
+          item.cabinClass
+        ),
+      },
       converted_order_id: item.convertedOrderId || null,
       converted_at: item.convertedAt || null,
       sent_to_client_at: item.sentToClientAt || null,

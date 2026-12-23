@@ -18,6 +18,7 @@ import {
   computeAssistedQuotePayableAmount,
   computeAssistedQuoteStats,
   normalizeAssistedQuoteStatus,
+  normalizeBaggageDisclosureText,
   type AssistedQuoteItem,
   type AssistedQuotePassenger,
 } from "@/lib/assistedQuotes";
@@ -275,6 +276,10 @@ export async function POST(request: Request) {
           body?.cabinClass === "BUSINESS" || body?.cabinClass === "PREMIUM_ECONOMY"
             ? body.cabinClass
             : "ECONOMY",
+        baggageSummary: normalizeBaggageDisclosureText(
+          body?.baggageSummary || body?.selectedOptionsSnapshot?.baggageSummary,
+          body?.cabinClass
+        ),
         adults,
         childrenAges,
         passengersSummary:
@@ -296,10 +301,16 @@ export async function POST(request: Request) {
         creditDeductionReason,
         airlineDirectReferencePrice,
         savingsAmount,
-        selectedOptionsSnapshot:
-          body?.selectedOptionsSnapshot && typeof body.selectedOptionsSnapshot === "object"
+        selectedOptionsSnapshot: {
+          ...(body?.selectedOptionsSnapshot &&
+          typeof body.selectedOptionsSnapshot === "object"
             ? body.selectedOptionsSnapshot
-            : {},
+            : {}),
+          baggageSummary: normalizeBaggageDisclosureText(
+            body?.baggageSummary || body?.selectedOptionsSnapshot?.baggageSummary,
+            body?.cabinClass
+          ),
+        },
         convertedOrderId: null,
         convertedAt: null,
         sentToClientAt: null,
@@ -425,8 +436,31 @@ export async function POST(request: Request) {
       if (
         body.selectedOptionsSnapshot &&
         typeof body.selectedOptionsSnapshot === "object"
-      )
-        patch.selectedOptionsSnapshot = body.selectedOptionsSnapshot;
+      ) {
+        patch.selectedOptionsSnapshot = {
+          ...body.selectedOptionsSnapshot,
+          baggageSummary: normalizeBaggageDisclosureText(
+            body.baggageSummary ??
+              body.selectedOptionsSnapshot.baggageSummary ??
+              existing.baggageSummary,
+            patch.cabinClass ?? existing.cabinClass
+          ),
+        };
+      } else if (body.baggageSummary !== undefined) {
+        patch.selectedOptionsSnapshot = {
+          ...(existing.selectedOptionsSnapshot || {}),
+          baggageSummary: normalizeBaggageDisclosureText(
+            body.baggageSummary,
+            patch.cabinClass ?? existing.cabinClass
+          ),
+        };
+      }
+      if (body.baggageSummary !== undefined) {
+        patch.baggageSummary = normalizeBaggageDisclosureText(
+          body.baggageSummary,
+          patch.cabinClass ?? existing.cabinClass
+        );
+      }
       if (body.internalNotes !== undefined)
         patch.internalNotes = String(body.internalNotes).trim();
 
@@ -618,6 +652,10 @@ export async function POST(request: Request) {
         returnArrivalTime: quote.returnArrivalTime || "",
         returnAirline: quote.returnAirline || "",
         returnFlightCode: quote.returnFlightCode || "",
+        baggageSummary: normalizeBaggageDisclosureText(
+          quote.baggageSummary,
+          quote.cabinClass
+        ),
         passengersSummary: quote.passengersSummary,
         passengersCount: Math.max(
           normalizedPassengers.length,
@@ -678,6 +716,7 @@ export async function POST(request: Request) {
         returnDate: newOrder.returnDate,
         outboundDepartureTime: newOrder.outboundDepartureTime,
         outboundArrivalTime: newOrder.outboundArrivalTime,
+        baggageSummary: newOrder.baggageSummary,
         passengersCount: newOrder.passengersCount || 1,
         totalMilesRequired: newOrder.totalMilesRequired || 0,
         singTotalPrice: newOrder.singTotalPrice,
@@ -700,6 +739,7 @@ export async function POST(request: Request) {
         flightCode: newOrder.flightCode,
         returnAirline: newOrder.returnAirline,
         returnFlightCode: newOrder.returnFlightCode,
+        baggageSummary: newOrder.baggageSummary,
         amountBrl: newOrder.singTotalPrice,
         passengersSummary: newOrder.passengersSummary,
         trackingToken: newOrder.trackingToken,

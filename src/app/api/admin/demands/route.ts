@@ -914,6 +914,7 @@ export async function POST(request: Request) {
         customerPhone: order.customerPhone,
         originCity: order.originCity || order.origin,
         destinationCity: order.destinationCity || order.destination,
+        baggageSummary: order.baggageSummary,
         netPixAmountBrl: calc.netAmountToSingBrl,
         installments: calc.installments,
         grossTotalWithFeeBrl: calc.grossTotalWithFeeBrl,
@@ -1282,6 +1283,7 @@ export async function POST(request: Request) {
         returnArrivalTime: updatedOrder.returnArrivalTime,
         returnAirline: updatedOrder.returnAirline,
         returnFlightCode: updatedOrder.returnFlightCode,
+        baggageSummary: updatedOrder.baggageSummary,
         passengersSummary: updatedOrder.passengersSummary,
         passengersDetails: updatedOrder.passengersDetails,
         totalMilesRequired: updatedOrder.totalMilesRequired,
@@ -1329,6 +1331,7 @@ export async function POST(request: Request) {
         returnDate: updatedOrder.returnDate,
         airline: updatedOrder.airline,
         flightCode: updatedOrder.flightCode,
+        baggageSummary: updatedOrder.baggageSummary,
         amountBrl: Number(updatedOrder.finalAmountBrl ?? updatedOrder.singTotalPrice ?? 0),
         trackingToken: updatedOrder.trackingToken,
       }).catch(() => {});
@@ -1356,6 +1359,7 @@ export async function POST(request: Request) {
         flightCode: updatedOrder.flightCode,
         returnAirline: updatedOrder.returnAirline,
         returnFlightCode: updatedOrder.returnFlightCode,
+        baggageSummary: updatedOrder.baggageSummary,
         pnr: updatedOrder.pnr,
         passengersDetails: updatedOrder.passengersDetails,
         trackingToken: updatedOrder.trackingToken,
@@ -1377,6 +1381,7 @@ export async function POST(request: Request) {
         destination: updatedOrder.destination,
         originCity: updatedOrder.originCity,
         destinationCity: updatedOrder.destinationCity,
+        baggageSummary: updatedOrder.baggageSummary,
         amountBrl: Number(updatedOrder.finalAmountBrl ?? updatedOrder.singTotalPrice ?? 0),
         trackingToken: updatedOrder.trackingToken,
       }).catch(() => null);
@@ -1408,6 +1413,7 @@ export async function POST(request: Request) {
         departureDate: updatedOrder.departureDate,
         airline: updatedOrder.airline,
         flightCode: updatedOrder.flightCode,
+        baggageSummary: updatedOrder.baggageSummary,
         trackingToken: updatedOrder.trackingToken,
       }).catch(() => null);
       if (waTicket?.sent) {

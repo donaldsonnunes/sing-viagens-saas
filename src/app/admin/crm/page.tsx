@@ -2719,6 +2719,8 @@ export default function AdminCrmPage() {
                       originCity: selectedDemand.originCity || selectedDemand.origin,
                       destinationCity:
                         selectedDemand.destinationCity || selectedDemand.destination,
+                      baggageSummary:
+                        formBaggageSummary || selectedDemand.baggageSummary,
                       netPixAmountBrl: cardCalc.netAmountToSingBrl,
                       installments: formCardInstallments,
                       grossTotalWithFeeBrl: cardCalc.grossTotalWithFeeBrl,

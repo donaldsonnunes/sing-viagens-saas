@@ -131,6 +131,16 @@ export function TicketVoucherModal({ order, onClose }: TicketVoucherModalProps) 
                 </div>
               </div>
             </div>
+
+            <div className="pt-3 border-t border-zinc-200/80 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span className="font-extrabold text-[#172C3B] uppercase text-[10px] tracking-wider">
+                🧳 Franquia de Bagagem:
+              </span>
+              <span className="font-semibold text-zinc-800">
+                {order.baggageSummary ||
+                  "1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa"}
+              </span>
+            </div>
           </div>
 
           {/* Lista Nominal de Passageiros (ANAC / Cia Aérea) */}

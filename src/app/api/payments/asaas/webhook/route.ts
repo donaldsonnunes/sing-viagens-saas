@@ -127,6 +127,7 @@ export async function POST(request: Request) {
             returnDate: existingOrder.returnDate,
             airline: existingOrder.airline,
             flightCode: existingOrder.flightCode,
+            baggageSummary: existingOrder.baggageSummary,
             amountBrl: paidAmount,
             trackingToken: existingOrder.trackingToken,
           }).catch(() => {});
@@ -143,6 +144,7 @@ export async function POST(request: Request) {
             destination: existingOrder.destination,
             originCity: existingOrder.originCity,
             destinationCity: existingOrder.destinationCity,
+            baggageSummary: existingOrder.baggageSummary,
             amountBrl: paidAmount,
             trackingToken: existingOrder.trackingToken,
           }).catch(() => null);

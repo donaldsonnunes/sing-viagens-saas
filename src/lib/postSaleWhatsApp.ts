@@ -3,6 +3,7 @@ import {
   normalizeBrazilianPhoneForMeta,
   sendMetaWhatsAppTemplate,
 } from "@/lib/whatsappCloudApi";
+import { formatStandardBaggageDisclosure } from "@/lib/flightEngine";
 
 /**
  * Orquestrador de Pós-Venda Automático via Meta WhatsApp Business Cloud API Oficial (v4.9.0).
@@ -152,6 +153,7 @@ export async function sendPostSalePaymentConfirmedWhatsApp(input: {
   destination: string;
   originCity?: string;
   destinationCity?: string;
+  baggageSummary?: string;
   amountBrl: number;
   trackingToken?: string;
 }): Promise<PostSaleWhatsAppResult> {
@@ -167,6 +169,9 @@ export async function sendPostSalePaymentConfirmedWhatsApp(input: {
   const formattedMessage = [
     `✅ *PAGAMENTO CONFIRMADO — SING TURISMO*`,
     `Olá, ${name}! Recebemos seu pagamento de *${amountLabel}* para a viagem *${route}*.`,
+    `🧳 *Franquia de Bagagem:* ${formatStandardBaggageDisclosure(
+      input.baggageSummary
+    )}`,
     ``,
     `Nossa equipe já está finalizando os detalhes da sua emissão. Você pode acompanhar tudo em tempo real no link abaixo:`,
     `🔗 ${trackingUrl}`,
@@ -202,6 +207,7 @@ export async function sendPostSaleTicketIssuedWhatsApp(input: {
   departureDate: string;
   airline?: string;
   flightCode?: string;
+  baggageSummary?: string;
   trackingToken?: string;
 }): Promise<PostSaleWhatsAppResult> {
   const name = firstNameOf(input.customerName);
@@ -222,6 +228,9 @@ export async function sendPostSaleTicketIssuedWhatsApp(input: {
     ...(input.airline || input.flightCode
       ? [`🏢 *Voo:* ${input.airline || ""} ${input.flightCode || ""}`.trim()]
       : []),
+    `🧳 *Franquia de Bagagem:* ${formatStandardBaggageDisclosure(
+      input.baggageSummary
+    )}`,
     ``,
     `Acesse seu cartão de viagem e link direto de check-in na companhia:`,
     `🔗 ${trackingUrl}`,

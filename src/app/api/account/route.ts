@@ -895,8 +895,9 @@ export async function POST(request: Request) {
           "",
         baggageSummary:
           String(body.baggageSummary || "").trim() ||
+          linkedAssistedQuote?.baggageSummary ||
           verifiedOffer?.baggageIncluded ||
-          "Mala de mão 10kg + item pessoal",
+          "1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa",
         outboundStopsLabel:
           String(body.outboundStopsLabel || "").trim() ||
           verifiedOffer?.stopsDescription ||
@@ -982,6 +983,7 @@ export async function POST(request: Request) {
         returnDate: newOrder.returnDate,
         outboundDepartureTime: newOrder.outboundDepartureTime,
         outboundArrivalTime: newOrder.outboundArrivalTime,
+        baggageSummary: newOrder.baggageSummary,
         passengersCount: newOrder.passengersCount,
         totalMilesRequired: newOrder.totalMilesRequired,
         singTotalPrice: newOrder.singTotalPrice,
@@ -1001,6 +1003,7 @@ export async function POST(request: Request) {
         flightCode: newOrder.flightCode,
         returnAirline: newOrder.returnAirline,
         returnFlightCode: newOrder.returnFlightCode,
+        baggageSummary: newOrder.baggageSummary,
         amountBrl: newOrder.singTotalPrice,
         passengersSummary: newOrder.passengersSummary,
         trackingToken: newOrder.trackingToken,

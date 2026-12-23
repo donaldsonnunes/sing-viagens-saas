@@ -13,6 +13,7 @@ import {
   isMetaWhatsAppCloudConfigured,
   sendMetaWhatsAppTemplate,
 } from "@/lib/whatsappCloudApi";
+import { formatStandardBaggageDisclosure } from "@/lib/flightEngine";
 
 export interface TriggeredAlertNotification {
   id: string;
@@ -176,6 +177,7 @@ export interface OrderConfirmationNotificationInput {
   returnDate?: string;
   airline: string;
   flightCode: string;
+  baggageSummary?: string;
   passengersSummary: string;
   totalAmountBrl: number;
   savingsAmountBrl: number;
@@ -203,7 +205,8 @@ export async function sendOrderConfirmationNotifications(
       ? "Aguardando Pagamento / Em Emissão"
       : "Cancelado";
 
-  const plainMessage = `Olá, ${order.customerName}! Seu pedido Sing Viagens (${order.pnr}) foi registrado.\nTrecho: ${order.origin} → ${order.destination} (${order.departureDate}${order.returnDate ? ` a ${order.returnDate}` : ""})\nVoo: ${order.airline} ${order.flightCode}\nPassageiros: ${order.passengersSummary}\nTotal: ${formattedTotal} (Economia: ${formattedSavings})\nStatus: ${statusLabel}\nAcesse seu voucher completo em https://www.singviagens.com.br/conta`;
+  const baggageDisclosure = formatStandardBaggageDisclosure(order.baggageSummary);
+  const plainMessage = `Olá, ${order.customerName}! Seu pedido Sing Viagens (${order.pnr}) foi registrado.\nTrecho: ${order.origin} → ${order.destination} (${order.departureDate}${order.returnDate ? ` a ${order.returnDate}` : ""})\nVoo: ${order.airline} ${order.flightCode}\nPassageiros: ${order.passengersSummary}\nBagagem: ${baggageDisclosure}\nTotal: ${formattedTotal} (Economia: ${formattedSavings})\nStatus: ${statusLabel}\nAcesse seu voucher completo em https://www.singviagens.com.br/conta`;
 
   const htmlVoucher = `
     <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e4e4e7;border-radius:16px;overflow:hidden;">
@@ -220,6 +223,7 @@ export async function sendOrderConfirmationNotifications(
           <tr><td style="padding:8px 12px;color:#71717a;">Datas</td><td style="padding:8px 12px;">${order.departureDate}${order.returnDate ? ` até ${order.returnDate}` : " (Somente ida)"}</td></tr>
           <tr><td style="padding:8px 12px;color:#71717a;">Companhia / Voo</td><td style="padding:8px 12px;">${order.airline} • ${order.flightCode}</td></tr>
           <tr><td style="padding:8px 12px;color:#71717a;">Passageiros</td><td style="padding:8px 12px;">${order.passengersSummary}</td></tr>
+          <tr><td style="padding:8px 12px;color:#71717a;">Franquia de Bagagem</td><td style="padding:8px 12px;font-weight:600;">${baggageDisclosure}</td></tr>
           <tr><td style="padding:8px 12px;color:#71717a;">Valor Total</td><td style="padding:8px 12px;font-weight:700;color:#1E7E5A;">${formattedTotal} (Economia de ${formattedSavings})</td></tr>
         </table>
         <p style="font-size:13px;color:#52525b;">Você pode acompanhar a linha do tempo de emissão e baixar seu Voucher PDF a qualquer momento em <a href="https://www.singviagens.com.br/conta" style="color:#BD9472;font-weight:700;">Minha Conta</a>.</p>
@@ -558,6 +562,7 @@ export interface NewDemandTeamAlertInput {
   returnDate?: string;
   outboundDepartureTime?: string;
   outboundArrivalTime?: string;
+  baggageSummary?: string;
   passengersCount: number;
   totalMilesRequired: number;
   singTotalPrice: number;
@@ -597,6 +602,7 @@ export async function notifyTeamNewTravelDemand(
     `👥 *Passageiros:* ${demand.passengersCount} | 🪙 *Milhas:* ${Number(
       demand.totalMilesRequired || 0
     ).toLocaleString("pt-BR")}`,
+    `🧳 *Bagagem:* ${formatStandardBaggageDisclosure(demand.baggageSummary)}`,
     `👤 *Cliente:* ${demand.customerName} (${demand.customerPhone})`,
     `💰 *Valor Estimado:* ${fmtBrl(demand.singTotalPrice)}`,
     ``,

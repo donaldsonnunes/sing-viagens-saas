@@ -5,6 +5,8 @@
  * 3. Passagem emitida com Localizador (PNR) + Link VIP /acompanhar/[token]
  */
 
+import { formatStandardBaggageDisclosure } from "@/lib/flightEngine";
+
 export interface ClientOrderEmailInput {
   orderId: string;
   customerName?: string;
@@ -23,6 +25,7 @@ export interface ClientOrderEmailInput {
   outboundArrivalTime?: string;
   returnDepartureTime?: string;
   returnArrivalTime?: string;
+  baggageSummary?: string;
   pnr?: string;
   amountBrl?: number | null;
   passengersSummary?: string;
@@ -134,6 +137,8 @@ export function buildClientRequestReceivedEmail(
   const trackingUrl = buildTrackingUrl(input.trackingToken);
   const subject = `[Sing Viagens] Recebemos sua solicitação de passagem — ${route}`;
 
+  const baggageDisclosure = formatStandardBaggageDisclosure(input.baggageSummary);
+
   const text = [
     `Olá, ${firstName}!`,
     ``,
@@ -144,6 +149,7 @@ export function buildClientRequestReceivedEmail(
     ...(input.returnDate
       ? [`Volta: ${fmtDatePt(input.returnDate)} (${input.returnAirline || input.airline || ""} ${input.returnFlightCode || ""})`]
       : []),
+    `Franquia de bagagem: ${baggageDisclosure}`,
     ...(Number(input.amountBrl || 0) > 0 ? [`Valor estimado: ${fmtBRL(input.amountBrl)}`] : []),
     ``,
     `Nossa equipe já está validando a disponibilidade e em breve enviaremos os dados de pagamento e emissão.`,
@@ -165,6 +171,7 @@ export function buildClientRequestReceivedEmail(
           : ""
       }
       ${input.passengersSummary ? `<strong>Passageiros:</strong> ${escapeHtml(input.passengersSummary)}<br/>` : ""}
+      <strong>Franquia de bagagem:</strong> ${escapeHtml(baggageDisclosure)}<br/>
       ${Number(input.amountBrl || 0) > 0 ? `<strong>Valor total:</strong> <span style="color:#059669;font-weight:700;">${fmtBRL(input.amountBrl)}</span>` : ""}
     </div>
   `;
@@ -195,12 +202,15 @@ export function buildClientPaymentConfirmedEmail(
   const trackingUrl = buildTrackingUrl(input.trackingToken);
   const subject = `[Sing Viagens] Pagamento confirmado — Emissão em andamento (${route})`;
 
+  const baggageDisclosure = formatStandardBaggageDisclosure(input.baggageSummary);
+
   const text = [
     `Olá, ${firstName}!`,
     ``,
     `Seu pagamento foi confirmado com sucesso!`,
     `Pedido: ${input.orderId}`,
     `Rota: ${input.originCity || input.origin || "—"} → ${input.destinationCity || input.destination || "—"}`,
+    `Franquia de bagagem: ${baggageDisclosure}`,
     ...(Number(input.amountBrl || 0) > 0 ? [`Valor confirmado: ${fmtBRL(input.amountBrl)}`] : []),
     ``,
     `Agora estamos finalizando a emissão do seu bilhete junto à companhia aérea. Assim que sair o código localizador oficial (PNR), você receberá um novo e-mail automaticamente.`,
@@ -215,6 +225,7 @@ export function buildClientPaymentConfirmedEmail(
       <strong>Status:</strong> Pagamento Confirmado ✓<br/>
       <strong>Pedido:</strong> <span style="font-family:monospace;">${escapeHtml(input.orderId)}</span><br/>
       <strong>Trecho:</strong> ${escapeHtml(input.originCity || input.origin || "—")} → ${escapeHtml(input.destinationCity || input.destination || "—")}<br/>
+      <strong>Franquia de bagagem:</strong> ${escapeHtml(baggageDisclosure)}<br/>
       ${Number(input.amountBrl || 0) > 0 ? `<strong>Valor pago:</strong> ${fmtBRL(input.amountBrl)}` : ""}
     </div>
     <p style="margin:14px 0 0;font-size:13px;color:#475569;line-height:1.6;">
@@ -255,6 +266,8 @@ export function buildClientTicketIssuedEmail(
         .filter(Boolean)
     : [];
 
+  const baggageDisclosure = formatStandardBaggageDisclosure(input.baggageSummary);
+
   const text = [
     `Olá, ${firstName}! Boa viagem!`,
     ``,
@@ -266,6 +279,7 @@ export function buildClientTicketIssuedEmail(
     ...(input.returnDate
       ? [`Volta: ${fmtDatePt(input.returnDate)} — ${input.returnAirline || input.airline || "—"} ${input.returnFlightCode || ""}`]
       : []),
+    `Franquia de bagagem: ${baggageDisclosure}`,
     ...(paxNames.length > 0 ? [`Passageiros: ${paxNames.join(", ")}`] : []),
     ``,
     `Com este código localizador você já pode consultar sua reserva e fazer o check-in diretamente no app ou site da companhia aérea.`,
@@ -295,6 +309,7 @@ export function buildClientTicketIssuedEmail(
           ? `<strong>Volta:</strong> ${escapeHtml(fmtDatePt(input.returnDate))} — ${escapeHtml(input.returnAirline || input.airline || "—")} ${escapeHtml(input.returnFlightCode || "")}<br/>`
           : ""
       }
+      <strong>Franquia de bagagem:</strong> ${escapeHtml(baggageDisclosure)}<br/>
       ${paxNames.length > 0 ? `<strong>Passageiros:</strong> ${escapeHtml(paxNames.join(", "))}` : ""}
     </div>
   `;

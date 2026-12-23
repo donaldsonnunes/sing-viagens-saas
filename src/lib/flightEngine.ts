@@ -32,6 +32,30 @@ export interface FlightStopConnection {
   changeAircraft: boolean;
 }
 
+export const DEFAULT_LIGHT_BAGGAGE_SUMMARY =
+  "1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa";
+
+export const DEFAULT_CHECKED_1_BAGGAGE_SUMMARY =
+  "1 item pessoal + 1 mala de mão (10kg) + 1 mala despachada (23kg) por passageiro";
+
+export const DEFAULT_CHECKED_2_BAGGAGE_SUMMARY =
+  "1 item pessoal + 1 mala de mão (10kg) + 2 malas despachadas (23kg) por passageiro";
+
+export function formatStandardBaggageDisclosure(rawSummary?: string | null): string {
+  const clean = String(rawSummary || "").trim();
+  if (!clean) return DEFAULT_LIGHT_BAGGAGE_SUMMARY;
+  const lower = clean.toLowerCase();
+  // Se for o texto antigo curto "Mala de mão 10kg + item pessoal" sem mencionar despachada, deixa explícito que não inclui despachada
+  if (
+    !lower.includes("despachad") &&
+    (lower === "mala de mão 10kg + item pessoal" ||
+      lower === "1 bagagem de mão 10kg + item pessoal")
+  ) {
+    return DEFAULT_LIGHT_BAGGAGE_SUMMARY;
+  }
+  return clean;
+}
+
 export interface FlightBaggagePolicy {
   personalItemIncluded: boolean; // Bolsa / Mochila
   carryOnIncluded: boolean; // Mala pequena de mão (10kg)
@@ -40,6 +64,21 @@ export interface FlightBaggagePolicy {
   extraCheckedBagPricePerWay: number; // Valor por mala despachada extra por trecho
   allowsSpecialBaggage: boolean; // Permite bagagem especial (instrumento, equipamento esportivo, etc.)
   specialBaggagePricePerWay: number; // Valor por bagagem especial por trecho
+}
+
+export interface FlightCheckedBagOption {
+  fareType: string;
+  checkedBagsIncluded: number;
+  baggageLabel: string;
+  totalMilesRequired: number;
+  milesMonetaryCost: number;
+  boardingTaxesTotal: number;
+  totalMilesCostWithTaxes: number;
+  airlineDirectCashPriceTotal: number;
+  singFinalSalePriceTotal: number;
+  singPricePerPersonAvg: number;
+  extraSingPriceTotal: number;
+  source: "ECONOMILHA_EXACT_FARE" | "GOOGLE_FLIGHTS_BOOKING_OPTION";
 }
 
 export interface FlightOfferResult {
@@ -67,6 +106,10 @@ export interface FlightOfferResult {
   connections: FlightStopConnection[];
   baggageIncluded: string;
   baggagePolicy?: FlightBaggagePolicy;
+  checkedBagOption?: FlightCheckedBagOption;
+  baggageFeeNotes?: string[];
+  bookingToken?: string;
+  departureToken?: string;
   eventRecommendationBadge?: string;
   passengerBreakdown: {
     adultsCount: number;

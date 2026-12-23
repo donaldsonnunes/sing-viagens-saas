@@ -1489,6 +1489,17 @@ export default function CheckoutPage() {
                   Passageiros no bilhete: {passengersDetails.length} viajante(s)
                 </div>
 
+                <div className="p-3 rounded-xl bg-white/10 border border-white/15 text-xs space-y-1">
+                  <div className="font-extrabold text-[#BD9472] uppercase tracking-wider text-[10px]">
+                    🧳 Franquia de Bagagem Inclusa na Tarifa
+                  </div>
+                  <div className="font-semibold text-white">
+                    {selectedData?.baggageSummary ||
+                      selectedData?.offer?.baggageIncluded ||
+                      "1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa"}
+                  </div>
+                </div>
+
                 {selectedData?.baggageExtras &&
                   (selectedData.baggageExtras.extraCheckedBags > 0 ||
                     selectedData.baggageExtras.specialBags > 0) && (

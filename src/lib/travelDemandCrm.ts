@@ -1,4 +1,5 @@
 import type { PassengerDetailItem } from "@/lib/db";
+import { formatStandardBaggageDisclosure } from "@/lib/flightEngine";
 
 export type DemandStatus =
   | "SOLICITACAO_PENDENTE"
@@ -130,6 +131,7 @@ export interface DemandWhatsAppPayloadInput {
   returnArrivalTime?: string;
   returnAirline?: string;
   returnFlightCode?: string;
+  baggageSummary?: string;
   passengersSummary: string;
   passengersDetails?: PassengerDetailItem[];
   totalMilesRequired?: number;
@@ -220,6 +222,9 @@ export function buildAdminPaymentWhatsAppMessage(
       : [`• *Tipo:* Somente Ida`]),
     `👥 *Passageiros (${demand.passengersSummary}):*`,
     ...(paxNames.length > 0 ? paxNames : [`• ${demand.passengersSummary}`]),
+    `🧳 *Franquia de Bagagem:* ${formatStandardBaggageDisclosure(
+      demand.baggageSummary
+    )}`,
     ``,
     `💰 *Valor Final da Viagem:* *${fmtBrl(demand.finalAmountBrl)}*`,
   ];
@@ -308,6 +313,7 @@ export function buildPassengerTicketWhatsAppMessage(
     | "returnArrivalTime"
     | "returnAirline"
     | "returnFlightCode"
+    | "baggageSummary"
   >,
   passenger: PassengerDetailItem
 ): {
@@ -360,6 +366,9 @@ export function buildPassengerTicketWhatsAppMessage(
             : []),
         ]
       : []),
+    `🧳 *Franquia de Bagagem:* ${formatStandardBaggageDisclosure(
+      demand.baggageSummary
+    )}`,
     ``,
     `Você pode usar o localizador *${demand.pnr}* no app da companhia aérea para acompanhar seu voo e fazer o check-in quando for necessário. Boa viagem!`,
   ].join("\n");

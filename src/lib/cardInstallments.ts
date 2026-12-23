@@ -8,6 +8,7 @@
  */
 
 import { formatWhatsAppE164 } from "@/lib/travelDemandCrm";
+import { formatStandardBaggageDisclosure } from "@/lib/flightEngine";
 
 export const DEFAULT_CARD_FEE_TABLE: Record<number, number> = {
   1: 4.99,
@@ -108,6 +109,7 @@ export function buildCardPaymentWhatsAppMessage(input: {
   customerPhone: string;
   originCity: string;
   destinationCity: string;
+  baggageSummary?: string;
   netPixAmountBrl: number;
   installments: number;
   grossTotalWithFeeBrl: number;
@@ -134,6 +136,9 @@ export function buildCardPaymentWhatsAppMessage(input: {
       input.pnr && input.pnr !== "AGUARDANDO" ? ` • *Localizador:* ${input.pnr}` : ""
     }`,
     `🛫 *Trecho:* ${input.originCity} → ${input.destinationCity}`,
+    `🧳 *Franquia de Bagagem:* ${formatStandardBaggageDisclosure(
+      input.baggageSummary
+    )}`,
     ``,
     `💳 *Opção Cartão de Crédito (parcelado com juros da operadora do cartão):*`,
     ...(input.grossTotalWithFeeBrl > input.netPixAmountBrl + 0.01

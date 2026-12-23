@@ -2823,3 +2823,305 @@ test("Google Flights Ida e Volta (type=1): captura tarifa promocional Round-Trip
     4751
   );
 });
+
+import { parseSerpBookingOptionsPayload } from "@/lib/googleFlightsSerpService";
+import { resolveOperatingCarrierFromFlightCode } from "@/lib/economilhaService";
+
+test("Bagagem Despachada nas APIs + Cia Operadora Real: extrai LATAM_STANDARD c/ mala 23kg, famílias Google Flights e resolve TP1023 -> TAP Air Portugal", () => {
+  // 1) Voo parceiro TP1023 emitido via Smiles deve exibir TAP Air Portugal como operadora física, mantendo loyaltyProgram = smiles
+  const resolvedTap = resolveOperatingCarrierFromFlightCode("TP1023", {
+    code: "GOL",
+    name: "GOL Linhas Aéreas",
+  });
+  assert.equal(resolvedTap.code, "TAP");
+  assert.equal(resolvedTap.name, "TAP Air Portugal");
+
+  // 2) EconoMilha LATAM: extrai LATAM_LIGHT como base (sem despachada) + LATAM_STANDARD como checkedBagOption (1 mala 23kg), ignorando LATAM_PREMIUM_BUSINESS em busca Econômica
+  const ecoSplit = normalizeEconomilhaResponseToSplitOffers(
+    {
+      results: [
+        {
+          airline: "LATAM",
+          flights: [
+            {
+              id: "latam-cnf-mad-1",
+              airlineLoyalty: "LATAM",
+              direction: "OUTBOUND",
+              flightCode: "LA3553",
+              departureDate: "2027-04-11T19:10:00",
+              arrivalDate: "2027-04-12T11:25:00",
+              stops: 1,
+              fares: [
+                {
+                  fareType: "LATAM_LIGHT",
+                  miles: 102481,
+                  money: 0,
+                  taxes: 103.76,
+                  fees: 0,
+                  totalMoney: 103.76,
+                },
+                {
+                  fareType: "LATAM_STANDARD",
+                  miles: 112335,
+                  money: 0,
+                  taxes: 103.76,
+                  fees: 0,
+                  totalMoney: 103.76,
+                },
+                {
+                  fareType: "LATAM_FULL",
+                  miles: 131846,
+                  money: 0,
+                  taxes: 103.76,
+                  fees: 0,
+                  totalMoney: 103.76,
+                },
+                {
+                  fareType: "LATAM_PREMIUM_BUSINESS",
+                  miles: 509451,
+                  money: 0,
+                  taxes: 103.76,
+                  fees: 0,
+                  totalMoney: 103.76,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          airline: "SMILES",
+          flights: [
+            {
+              id: "smiles-mad-cnf-1",
+              airlineLoyalty: "SMILES",
+              direction: "RETURN",
+              flightCode: "TP1023",
+              departureDate: "2027-04-18T06:35:00",
+              arrivalDate: "2027-04-18T15:50:00",
+              stops: 1,
+              fares: [
+                {
+                  fareType: "SMILES_CLUB",
+                  miles: 98000,
+                  money: 0,
+                  taxes: 240,
+                  fees: 0,
+                  totalMoney: 240,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      origin: "CNF",
+      destination: "MAD",
+      departureDate: "2027-04-11",
+      returnDate: "2027-04-18",
+      tripType: "ROUND_TRIP",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    DEFAULT_DB.pricingConfig,
+    "ECONOMILHA_LIVE"
+  );
+
+  assert.equal(ecoSplit.outboundOffers.length, 1);
+  const latamOffer = ecoSplit.outboundOffers[0];
+  assert.equal(latamOffer.baggagePolicy?.checkedBagsIncluded, 0);
+  assert.equal(latamOffer.pricingBreakdown.totalMilesRequired, 102481);
+  assert.ok(latamOffer.checkedBagOption, "Deve extrair opção LATAM_STANDARD c/ 1 mala 23kg");
+  assert.equal(latamOffer.checkedBagOption!.fareType, "LATAM_STANDARD");
+  assert.equal(latamOffer.checkedBagOption!.checkedBagsIncluded, 1);
+  assert.equal(latamOffer.checkedBagOption!.totalMilesRequired, 112335);
+  assert.ok(
+    latamOffer.checkedBagOption!.singFinalSalePriceTotal >
+      latamOffer.pricingBreakdown.singFinalSalePriceTotal
+  );
+
+  // Ao reprecificar com preço real da cia aérea, o diferencial da mala despachada permanece consistente
+  const repriced = repriceOfferWithRealAirlineCash(
+    latamOffer,
+    3400,
+    DEFAULT_DB.pricingConfig
+  );
+  assert.ok(repriced.checkedBagOption);
+  assert.equal(
+    repriced.checkedBagOption!.extraSingPriceTotal,
+    repriced.checkedBagOption!.singFinalSalePriceTotal -
+      repriced.pricingBreakdown.singFinalSalePriceTotal
+  );
+  assert.ok(repriced.checkedBagOption!.extraSingPriceTotal > 0);
+
+  // Volta TP1023 emitida via Smiles: operadora TAP Air Portugal, programa smiles
+  assert.equal(ecoSplit.returnOffers.length, 1);
+  assert.equal(ecoSplit.returnOffers[0].operatingAirlineName, "TAP Air Portugal");
+  assert.equal(ecoSplit.returnOffers[0].loyaltyProgram, "smiles");
+
+  // 3) Google Flights booking_options: identifica família tarifária Classic c/ mala despachada vs Discount s/ mala
+  const parsedGfBag = parseSerpBookingOptionsPayload({
+    baggage_prices: {
+      together: ["1 bagagem de mão gratuita", "1ª bagagem despachada: R$ 365-620"],
+    },
+    booking_options: [
+      {
+        together: {
+          book_with: "Tap Air Portugal",
+          airline: true,
+          price: 4751,
+          option_title: "Discount",
+          baggage_prices: ["1 bagagem de mão gratuita", "1ª bagagem despachada: R$ 365"],
+        },
+      },
+      {
+        together: {
+          book_with: "Tap Air Portugal",
+          airline: true,
+          price: 5390,
+          option_title: "Classic",
+          baggage_prices: ["1 bagagem de mão gratuita", "1ª bagagem despachada gratuita"],
+        },
+      },
+    ],
+  });
+
+  assert.equal(parsedGfBag.ok, true);
+  assert.equal(parsedGfBag.basePriceTotalBrl, 4751);
+  assert.ok(parsedGfBag.lowestCheckedBagOption);
+  assert.equal(parsedGfBag.lowestCheckedBagOption!.bookWith, "TAP Air Portugal");
+  assert.equal(parsedGfBag.lowestCheckedBagOption!.optionTitle, "Classic");
+  assert.equal(parsedGfBag.lowestCheckedBagOption!.priceTotalBrl, 5390);
+  assert.equal(parsedGfBag.extraPriceForCheckedBagBrl, 639);
+});
+
+test("Comunicados Sing Viagens: todos os WhatsApps e E-mails informam explicitamente a franquia de bagagem", () => {
+  // 1) Proposta WhatsApp da Cotação Assistida (padrão sem mala despachada)
+  const quoteWaLight = buildAssistedQuoteClientWhatsApp({
+    id: "COT-3612B6",
+    customerName: "Delcimar Araujo Nunes",
+    customerPhone: "31988955409",
+    origin: "CNF",
+    destination: "MAD",
+    originCity: "Belo Horizonte",
+    destinationCity: "Madri",
+    tripType: "ROUND_TRIP",
+    departureDate: "2027-04-11",
+    returnDate: "2027-04-18",
+    passengersSummary: "1 Adulto",
+    singTotalPrice: 4518,
+    airlineDirectReferencePrice: 5220,
+  });
+  assert.match(quoteWaLight.formattedMessage, /Franquia de Bagagem:/);
+  assert.match(quoteWaLight.formattedMessage, /sem mala despachada/i);
+
+  // 2) Proposta WhatsApp quando contratada com 1 mala despachada 23kg
+  const checkedBagLabel =
+    "1 item pessoal + 1 mala de mão (10kg) + 1 mala despachada (23kg) por passageiro";
+  const quoteWaChecked = buildAssistedQuoteClientWhatsApp({
+    id: "COT-3612B6",
+    customerName: "Delcimar Araujo Nunes",
+    origin: "CNF",
+    destination: "MAD",
+    tripType: "ROUND_TRIP",
+    departureDate: "2027-04-11",
+    returnDate: "2027-04-18",
+    passengersSummary: "1 Adulto",
+    baggageSummary: checkedBagLabel,
+    singTotalPrice: 5157,
+  });
+  assert.match(quoteWaChecked.formattedMessage, /1 mala despachada \(23kg\)/);
+
+  // 3) WhatsApp de Cobrança PIX/Cartão + WhatsApp Individual do Passageiro + WhatsApp Link de Cartão
+  const adminChargeWa = buildAdminPaymentWhatsAppMessage({
+    id: "DEM-771",
+    pnr: "TAP99K",
+    customerName: "Delcimar Araujo Nunes",
+    customerPhone: "31988955409",
+    airline: "TAP Air Portugal",
+    flightCode: "TP104",
+    origin: "CNF",
+    destination: "MAD",
+    departureDate: "2027-04-11",
+    passengersSummary: "1 Adulto",
+    finalAmountBrl: 4518,
+    pixKey: "00.000.000/0001-00",
+  });
+  assert.match(adminChargeWa.formattedMessage, /Franquia de Bagagem:/);
+  assert.match(adminChargeWa.formattedMessage, /sem mala despachada/i);
+
+  const paxTicketWa = buildPassengerTicketWhatsAppMessage(
+    {
+      pnr: "TAP99K",
+      airline: "TAP Air Portugal",
+      flightCode: "TP104",
+      origin: "CNF",
+      destination: "MAD",
+      departureDate: "2027-04-11",
+      baggageSummary: checkedBagLabel,
+    },
+    {
+      typeLabel: "Adulto 1",
+      fullName: "Delcimar Araujo Nunes",
+      documentCpfOrPassport: "12345678901",
+      birthDate: "1980-05-10",
+      phone: "31988955409",
+    }
+  );
+  assert.match(paxTicketWa.formattedMessage, /Franquia de Bagagem:/);
+  assert.match(paxTicketWa.formattedMessage, /1 mala despachada \(23kg\)/);
+
+  const cardWa = buildCardPaymentWhatsAppMessage({
+    id: "DEM-771",
+    pnr: "TAP99K",
+    customerName: "Delcimar",
+    customerPhone: "31988955409",
+    originCity: "Belo Horizonte",
+    destinationCity: "Madri",
+    netPixAmountBrl: 4518,
+    installments: 10,
+    grossTotalWithFeeBrl: 5482.34,
+    installmentValueBrl: 548.23,
+    cardCheckoutUrl: "https://app.recebeaqui.com.br/Pagar/abc",
+  });
+  assert.match(cardWa.formattedMessage, /Franquia de Bagagem:/);
+
+  // 4) Todos os 3 E-mails Transacionais ao Cliente + E-mail Interno do CRM
+  const emailInput = {
+    orderId: "DEM-771",
+    customerName: "Delcimar Araujo Nunes",
+    customerEmail: "delcimar@cliente.com",
+    origin: "CNF",
+    originCity: "Belo Horizonte",
+    destination: "MAD",
+    destinationCity: "Madri",
+    departureDate: "2027-04-11",
+    airline: "TAP Air Portugal",
+    flightCode: "TP104",
+    pnr: "TAP99K",
+    amountBrl: 4518,
+  };
+  const m1 = buildClientRequestReceivedEmail(emailInput);
+  const m2 = buildClientPaymentConfirmedEmail(emailInput);
+  const m3 = buildClientTicketIssuedEmail(emailInput);
+  assert.match(m1.html, /Franquia de bagagem:/);
+  assert.match(m1.text, /Franquia de bagagem:/);
+  assert.match(m2.html, /Franquia de bagagem:/);
+  assert.match(m2.text, /Franquia de bagagem:/);
+  assert.match(m3.html, /Franquia de bagagem:/);
+  assert.match(m3.text, /Franquia de bagagem:/);
+
+  const crmMail = buildCrmDemandNotificationEmail({
+    id: "DEM-771",
+    customerName: "Delcimar Araujo Nunes",
+    origin: "CNF",
+    destination: "MAD",
+    departureDate: "2027-04-11",
+    airline: "TAP Air Portugal",
+    flightCode: "TP104",
+    singTotalPrice: 4518,
+  });
+  assert.match(crmMail.html, /Franquia de Bagagem:/);
+  assert.match(crmMail.text, /Franquia de Bagagem:/);
+});

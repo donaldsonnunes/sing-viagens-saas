@@ -11,12 +11,15 @@ import {
   buildDirectCheckoutUrl,
   buildPassengersSummaryFromCounts,
   CONTACT_CHANNEL_OPTIONS,
+  normalizeBaggageDisclosureText,
+  resolveDefaultBaggageSummaryForCabin,
   type AssistedQuoteItem,
   type AssistedQuotePassenger,
   type AssistedQuoteStatsSummary,
   type AssistedQuoteStatus,
 } from "@/lib/assistedQuotes";
 import type { FlightOfferResult } from "@/lib/flightEngine";
+import type { SerpBaggageOptionsLookupResult } from "@/lib/googleFlightsSerpService";
 import type { FixedAwardOpportunity } from "@/lib/fixedAwardTable";
 import type { CostOptimizedProgramPlan } from "@/lib/flightGateway";
 import type {
@@ -241,6 +244,14 @@ export default function AdminAssistedQuotesPage() {
   const [creditDeductionBrl, setCreditDeductionBrl] = useState("");
   const [creditDeductionReason, setCreditDeductionReason] = useState("");
   const [airlineDirectReferencePrice, setAirlineDirectReferencePrice] = useState("");
+  const [baggageSummary, setBaggageSummary] = useState(() =>
+    resolveDefaultBaggageSummaryForCabin("ECONOMY")
+  );
+  const [useCheckedBagOutbound, setUseCheckedBagOutbound] = useState(false);
+  const [useCheckedBagReturn, setUseCheckedBagReturn] = useState(false);
+  const [googleBaggageLoading, setGoogleBaggageLoading] = useState(false);
+  const [googleBaggageResult, setGoogleBaggageResult] =
+    useState<SerpBaggageOptionsLookupResult | null>(null);
   const [passengers, setPassengers] = useState<AssistedQuotePassenger[]>([]);
 
   // Feedback / Ações / Modais
@@ -515,6 +526,10 @@ export default function AdminAssistedQuotesPage() {
     setCreditDeductionBrl("");
     setCreditDeductionReason("");
     setAirlineDirectReferencePrice("");
+    setBaggageSummary(resolveDefaultBaggageSummaryForCabin("ECONOMY"));
+    setUseCheckedBagOutbound(false);
+    setUseCheckedBagReturn(false);
+    setGoogleBaggageResult(null);
     setPassengers([]);
     setErrorMsg("");
   };
@@ -552,6 +567,12 @@ export default function AdminAssistedQuotesPage() {
     setCreditDeductionBrl(q.creditDeductionBrl ? String(q.creditDeductionBrl) : "");
     setCreditDeductionReason(q.creditDeductionReason || "");
     setAirlineDirectReferencePrice(String(q.airlineDirectReferencePrice || ""));
+    setBaggageSummary(
+      normalizeBaggageDisclosureText(q.baggageSummary, q.cabinClass)
+    );
+    setUseCheckedBagOutbound(false);
+    setUseCheckedBagReturn(false);
+    setGoogleBaggageResult(null);
     setPassengers(Array.isArray(q.passengersDetails) ? q.passengersDetails : []);
 
     // Restaura a última pesquisa vinculada a esta cotação (Supabase selectedOptionsSnapshot ou cache local da mesma rota/data)
@@ -643,11 +664,57 @@ export default function AdminAssistedQuotesPage() {
     }
   };
 
+  const deriveBaggageSummaryFromSelection = (
+    outOffer: FlightOfferResult | null,
+    retOffer: FlightOfferResult | null,
+    outChecked: boolean,
+    retChecked: boolean
+  ): string => {
+    const outBags =
+      outChecked && outOffer?.checkedBagOption
+        ? outOffer.checkedBagOption.checkedBagsIncluded
+        : outOffer?.baggagePolicy?.checkedBagsIncluded ??
+          (cabinClass === "BUSINESS" ? 2 : cabinClass === "PREMIUM_ECONOMY" ? 1 : 0);
+    const hasRet = tripType === "ROUND_TRIP" && Boolean(retOffer);
+    const retBags = hasRet
+      ? retChecked && retOffer?.checkedBagOption
+        ? retOffer.checkedBagOption.checkedBagsIncluded
+        : retOffer?.baggagePolicy?.checkedBagsIncluded ??
+          (cabinClass === "BUSINESS" ? 2 : cabinClass === "PREMIUM_ECONOMY" ? 1 : 0)
+      : outBags;
+
+    if (outBags >= 2 && retBags >= 2) {
+      return "1 item pessoal + 1 mala de mão (10kg) + 2 malas despachadas (23kg) por passageiro";
+    }
+    if (outBags >= 1 && retBags >= 1) {
+      return "1 item pessoal + 1 mala de mão (10kg) + 1 mala despachada (23kg) por passageiro";
+    }
+    if (hasRet && (outBags >= 1 || retBags >= 1)) {
+      return `Ida: ${
+        outBags >= 1 ? "c/ 1 mala despachada (23kg)" : "mão 10kg (s/ despachada)"
+      } • Volta: ${
+        retBags >= 1 ? "c/ 1 mala despachada (23kg)" : "mão 10kg (s/ despachada)"
+      }`;
+    }
+    return "1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa";
+  };
+
   const applySelectedOffersToPricing = (
     outOffer: FlightOfferResult | null,
-    retOffer: FlightOfferResult | null
+    retOffer: FlightOfferResult | null,
+    baggageToggle?: { outChecked?: boolean; retChecked?: boolean }
   ) => {
     if (!outOffer && !retOffer) return;
+    const outChecked = Boolean(
+      baggageToggle?.outChecked && outOffer?.checkedBagOption
+    );
+    const retChecked = Boolean(
+      baggageToggle?.retChecked && retOffer?.checkedBagOption
+    );
+    setUseCheckedBagOutbound(outChecked);
+    setUseCheckedBagReturn(retChecked);
+    setGoogleBaggageResult(null);
+
     const isOneWay = tripType === "ONE_WAY";
     const isCombined =
       Boolean(outOffer && outOffer.priceScope === "ROUND_TRIP_COMBINED") ||
@@ -660,11 +727,25 @@ export default function AdminAssistedQuotesPage() {
       setOutboundArrivalTime(outOffer.arrivalTime);
     }
 
-    const outMiles = outOffer ? outOffer.pricingBreakdown.totalMilesRequired || 0 : 0;
-    const outCost = outOffer ? outOffer.pricingBreakdown.totalMilesCostWithTaxes || 0 : 0;
-    const outSing = outOffer ? outOffer.pricingBreakdown.singFinalSalePriceTotal || 0 : 0;
+    const outMiles = outOffer
+      ? outChecked && outOffer.checkedBagOption
+        ? outOffer.checkedBagOption.totalMilesRequired
+        : outOffer.pricingBreakdown.totalMilesRequired || 0
+      : 0;
+    const outCost = outOffer
+      ? outChecked && outOffer.checkedBagOption
+        ? outOffer.checkedBagOption.totalMilesCostWithTaxes
+        : outOffer.pricingBreakdown.totalMilesCostWithTaxes || 0
+      : 0;
+    const outSing = outOffer
+      ? outChecked && outOffer.checkedBagOption
+        ? outOffer.checkedBagOption.singFinalSalePriceTotal
+        : outOffer.pricingBreakdown.singFinalSalePriceTotal || 0
+      : 0;
     const outDirect = outOffer
-      ? outOffer.pricingBreakdown.airlineDirectCashPriceTotal || outSing
+      ? outChecked && outOffer.checkedBagOption
+        ? outOffer.checkedBagOption.airlineDirectCashPriceTotal
+        : outOffer.pricingBreakdown.airlineDirectCashPriceTotal || outSing
       : 0;
 
     if (!isCombined && retOffer) {
@@ -673,11 +754,22 @@ export default function AdminAssistedQuotesPage() {
       setReturnDepartureTime(retOffer.departureTime);
       setReturnArrivalTime(retOffer.arrivalTime);
 
-      const retMiles = retOffer.pricingBreakdown.totalMilesRequired || 0;
-      const retCost = retOffer.pricingBreakdown.totalMilesCostWithTaxes || 0;
-      const retSing = retOffer.pricingBreakdown.singFinalSalePriceTotal || 0;
+      const retMiles =
+        retChecked && retOffer.checkedBagOption
+          ? retOffer.checkedBagOption.totalMilesRequired
+          : retOffer.pricingBreakdown.totalMilesRequired || 0;
+      const retCost =
+        retChecked && retOffer.checkedBagOption
+          ? retOffer.checkedBagOption.totalMilesCostWithTaxes
+          : retOffer.pricingBreakdown.totalMilesCostWithTaxes || 0;
+      const retSing =
+        retChecked && retOffer.checkedBagOption
+          ? retOffer.checkedBagOption.singFinalSalePriceTotal
+          : retOffer.pricingBreakdown.singFinalSalePriceTotal || 0;
       const retDirect =
-        retOffer.pricingBreakdown.airlineDirectCashPriceTotal || retSing || 0;
+        retChecked && retOffer.checkedBagOption
+          ? retOffer.checkedBagOption.airlineDirectCashPriceTotal
+          : retOffer.pricingBreakdown.airlineDirectCashPriceTotal || retSing || 0;
 
       setTotalMilesRequired(String(outMiles + retMiles));
       setMilesCostTotal(String(Math.round((outCost + retCost) * 100) / 100));
@@ -700,6 +792,14 @@ export default function AdminAssistedQuotesPage() {
       setSingTotalPrice(String(Math.round(outSing * 100) / 100));
       setAirlineDirectReferencePrice(String(Math.round(outDirect * 100) / 100));
     }
+
+    const derivedBag = deriveBaggageSummaryFromSelection(
+      outOffer,
+      !isCombined ? retOffer : null,
+      outChecked,
+      retChecked
+    );
+    setBaggageSummary(derivedBag);
 
     if (typeof window !== "undefined") {
       try {
@@ -1568,6 +1668,7 @@ export default function AdminAssistedQuotesPage() {
         departureDate,
         returnDate: tripType === "ROUND_TRIP" ? returnDate : null,
         cabinClass,
+        baggageSummary: normalizeBaggageDisclosureText(baggageSummary, cabinClass),
         adults,
         childrenAges: parsedChildrenAges,
         passengersSummary: passengersSummaryPreview,
@@ -1604,6 +1705,7 @@ export default function AdminAssistedQuotesPage() {
           realCalendarRouteKey,
           selectedOutboundOfferId,
           selectedReturnOfferId,
+          baggageSummary: normalizeBaggageDisclosureText(baggageSummary, cabinClass),
         },
       };
 
@@ -1862,6 +1964,157 @@ export default function AdminAssistedQuotesPage() {
     );
     return matches.length > 0 ? matches : returnOffers;
   }, [returnOffers, selectedAirlineFilter]);
+
+  const activeSelectedOutboundOffer = useMemo(
+    () =>
+      outboundOffers.find((o) => o.id === selectedOutboundOfferId) ||
+      outboundOffers[0] ||
+      null,
+    [outboundOffers, selectedOutboundOfferId]
+  );
+
+  const activeSelectedReturnOffer = useMemo(
+    () =>
+      tripType === "ROUND_TRIP"
+        ? returnOffers.find((r) => r.id === selectedReturnOfferId) ||
+          returnOffers[0] ||
+          null
+        : null,
+    [tripType, returnOffers, selectedReturnOfferId]
+  );
+
+  // Localiza token do Google Flights do próprio voo selecionado ou do voo comercial equivalente da mesma Cia/Voo
+  const googleTokensForSelectedFlight = useMemo(() => {
+    const cleanCode = (c?: string) =>
+      String(c || "")
+        .split("/")[0]
+        .replace(/\s+/g, "")
+        .toUpperCase();
+    const outCode = cleanCode(
+      activeSelectedOutboundOffer?.flightNumber || flightCode
+    );
+    const retCode = cleanCode(
+      activeSelectedReturnOffer?.flightNumber || returnFlightCode
+    );
+
+    const gfOut =
+      (activeSelectedOutboundOffer?.bookingToken ||
+      activeSelectedOutboundOffer?.departureToken
+        ? activeSelectedOutboundOffer
+        : null) ||
+      outboundOffers.find(
+        (o) =>
+          (o.bookingToken || o.departureToken) &&
+          outCode &&
+          cleanCode(o.flightNumber) === outCode
+      ) ||
+      outboundOffers.find(
+        (o) =>
+          (o.bookingToken || o.departureToken) &&
+          airline &&
+          o.operatingAirlineName.toLowerCase() === airline.toLowerCase()
+      ) ||
+      null;
+
+    const gfRet =
+      tripType === "ROUND_TRIP"
+        ? (activeSelectedReturnOffer?.bookingToken
+            ? activeSelectedReturnOffer
+            : null) ||
+          returnOffers.find(
+            (r) =>
+              Boolean(r.bookingToken) &&
+              retCode &&
+              cleanCode(r.flightNumber) === retCode
+          ) ||
+          returnOffers.find(
+            (r) =>
+              Boolean(r.bookingToken) &&
+              (returnAirline || airline) &&
+              r.operatingAirlineName.toLowerCase() ===
+                (returnAirline || airline).toLowerCase()
+          ) ||
+          null
+        : null;
+
+    if (tripType === "ONE_WAY") {
+      return gfOut?.bookingToken
+        ? {
+            bookingToken: gfOut.bookingToken,
+            departureToken: undefined,
+            carrierLabel: gfOut.operatingAirlineName,
+          }
+        : null;
+    }
+
+    // Em Ida e Volta, se o voo de volta já veio do anchor `departure_token`, usamos `gfRet.bookingToken`;
+    // se o atendente trocou a Ida para outro voo, enviamos `gfOut.departureToken` + `returnFlightNumber`!
+    if (gfOut?.departureToken) {
+      return {
+        bookingToken: undefined,
+        departureToken: gfOut.departureToken,
+        returnFlightNumber: retCode || gfRet?.flightNumber,
+        carrierLabel: gfOut.operatingAirlineName,
+      };
+    }
+    if (gfRet?.bookingToken) {
+      return {
+        bookingToken: gfRet.bookingToken,
+        departureToken: undefined,
+        returnFlightNumber: retCode || gfRet.flightNumber,
+        carrierLabel: gfRet.operatingAirlineName,
+      };
+    }
+    return null;
+  }, [
+    activeSelectedOutboundOffer,
+    activeSelectedReturnOffer,
+    outboundOffers,
+    returnOffers,
+    tripType,
+    flightCode,
+    returnFlightCode,
+    airline,
+    returnAirline,
+  ]);
+
+  const handleLookupGoogleCheckedBaggage = async () => {
+    if (!googleTokensForSelectedFlight) return;
+    setGoogleBaggageLoading(true);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/flights/baggage-options", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingToken: googleTokensForSelectedFlight.bookingToken,
+          departureToken: googleTokensForSelectedFlight.departureToken,
+          returnFlightNumber: googleTokensForSelectedFlight.returnFlightNumber,
+          origin: origin.trim().toUpperCase(),
+          destination: destination.trim().toUpperCase(),
+          departureDate,
+          returnDate: tripType === "ROUND_TRIP" ? returnDate : undefined,
+          tripType,
+          adults,
+          childrenAges: parsedChildrenAges,
+          cabinClass,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setErrorMsg(
+          data.error ||
+            "Não foi possível consultar as famílias tarifárias com mala despachada."
+        );
+        return;
+      }
+      setGoogleBaggageResult(data);
+    } catch {
+      setErrorMsg("Erro de conexão ao consultar tarifas com mala despachada.");
+    } finally {
+      setGoogleBaggageLoading(false);
+    }
+  };
 
   const liveProfitPreview = useMemo(() => {
     const sing = Number(singTotalPrice || 0);
@@ -3459,6 +3712,15 @@ export default function AdminAssistedQuotesPage() {
                                         ⚠️ Escala não vinculada
                                       </span>
                                     )}
+                                    {(o.baggagePolicy?.checkedBagsIncluded ?? 0) >= 1 ? (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 border border-emerald-300 text-emerald-900 text-[9px] font-extrabold">
+                                        🧳 Inclui {o.baggagePolicy?.checkedBagsIncluded} mala(s) 23kg
+                                      </span>
+                                    ) : (
+                                      <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-[9px] font-bold">
+                                        🎒 Mão 10kg (s/ despachada)
+                                      </span>
+                                    )}
                                     {selected && (
                                       <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold uppercase">
                                         ✓ Selecionado na Etapa 3
@@ -3491,6 +3753,26 @@ export default function AdminAssistedQuotesPage() {
                                       </>
                                     )}
                                   </div>
+                                  {o.checkedBagOption && (
+                                    <div className="text-[10px] font-bold text-teal-800 mt-0.5">
+                                      🧳 Com 1 mala 23kg (
+                                      {o.checkedBagOption.fareType.replace(
+                                        /^LATAM_/,
+                                        ""
+                                      )}
+                                      ):{" "}
+                                      <span className="font-mono">
+                                        {formatBRL(
+                                          o.checkedBagOption.singFinalSalePriceTotal
+                                        )}{" "}
+                                        (+
+                                        {formatBRL(
+                                          o.checkedBagOption.extraSingPriceTotal
+                                        )}
+                                        )
+                                      </span>
+                                    </div>
+                                  )}
                                 </div>
                                 <div className="text-right">
                                   <div className="font-mono font-black text-sm text-emerald-700">
@@ -3641,6 +3923,15 @@ export default function AdminAssistedQuotesPage() {
                                           ⚠️ Escala não vinculada
                                         </span>
                                       )}
+                                      {(r.baggagePolicy?.checkedBagsIncluded ?? 0) >= 1 ? (
+                                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 border border-emerald-300 text-emerald-900 text-[9px] font-extrabold">
+                                          🧳 Inclui {r.baggagePolicy?.checkedBagsIncluded} mala(s) 23kg
+                                        </span>
+                                      ) : (
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-[9px] font-bold">
+                                          🎒 Mão 10kg (s/ despachada)
+                                        </span>
+                                      )}
                                       {selected && (
                                         <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold uppercase">
                                           ✓ Selecionado na Etapa 3
@@ -3673,6 +3964,26 @@ export default function AdminAssistedQuotesPage() {
                                         </>
                                       )}
                                     </div>
+                                    {r.checkedBagOption && (
+                                      <div className="text-[10px] font-bold text-teal-800 mt-0.5">
+                                        🧳 Com 1 mala 23kg (
+                                        {r.checkedBagOption.fareType.replace(
+                                          /^LATAM_/,
+                                          ""
+                                        )}
+                                        ):{" "}
+                                        <span className="font-mono">
+                                          {formatBRL(
+                                            r.checkedBagOption.singFinalSalePriceTotal
+                                          )}{" "}
+                                          (+
+                                          {formatBRL(
+                                            r.checkedBagOption.extraSingPriceTotal
+                                          )}
+                                          )
+                                        </span>
+                                      </div>
+                                    )}
                                   </div>
                                   <div className="text-right">
                                     <div className="font-mono font-black text-sm text-emerald-700">
@@ -3943,6 +4254,326 @@ export default function AdminAssistedQuotesPage() {
                         onChangeValue={(raw) => setSingTotalPrice(raw)}
                         placeholder="R$ 0,00"
                         className="w-full rounded-xl border-2 border-emerald-400 bg-emerald-50/40 px-3 py-2 text-xs font-mono font-black text-emerald-800"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Franquia de Bagagem da Cotação & Custo Real c/ Mala Despachada (23kg) */}
+                  <div className="rounded-xl bg-teal-50/60 border border-teal-200 p-4 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-teal-900">
+                          🧳 Franquia de Bagagem (Exibida no Cartão PNG, WhatsApp, E-mails e Portal)
+                        </div>
+                        <p className="text-[11px] text-teal-800/90">
+                          Confirme a regra de bagagem desta cotação ou aplique abaixo o custo real da mesma passagem já com mala despachada (23kg).
+                        </p>
+                      </div>
+                      {googleTokensForSelectedFlight && (
+                        <button
+                          type="button"
+                          disabled={googleBaggageLoading}
+                          onClick={handleLookupGoogleCheckedBaggage}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#172C3B] hover:bg-[#0E1B24] text-white text-[11px] font-extrabold transition shadow-2xs disabled:opacity-60"
+                        >
+                          <Search className="w-3.5 h-3.5 text-[#BD9472]" />
+                          <span>
+                            {googleBaggageLoading
+                              ? "Consultando famílias tarifárias na Cia..."
+                              : `Consultar Custo c/ Mala 23kg (${googleTokensForSelectedFlight.carrierLabel})`}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Opção exata já retornada na API EconoMilha (ex.: LATAM Standard / Full vs Light) */}
+                    {(activeSelectedOutboundOffer?.checkedBagOption ||
+                      activeSelectedReturnOffer?.checkedBagOption) && (
+                      <div className="rounded-xl bg-white border border-teal-300 p-3 space-y-2">
+                        <div className="text-[11px] font-extrabold text-teal-950">
+                          ⚡ Tarifa Oficial com Mala Despachada (23kg) retornada pela API no mesmo voo:
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {activeSelectedOutboundOffer?.checkedBagOption && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                applySelectedOffersToPricing(
+                                  activeSelectedOutboundOffer,
+                                  activeSelectedReturnOffer,
+                                  {
+                                    outChecked: !useCheckedBagOutbound,
+                                    retChecked: useCheckedBagReturn,
+                                  }
+                                )
+                              }
+                              className={`px-3 py-2 rounded-xl border text-[11px] font-extrabold transition ${
+                                useCheckedBagOutbound
+                                  ? "bg-emerald-600 text-white border-emerald-700 shadow-2xs"
+                                  : "bg-teal-50 hover:bg-teal-100 text-teal-950 border-teal-300"
+                              }`}
+                            >
+                              {useCheckedBagOutbound ? "✓ " : "+ "}
+                              Ida c/ Mala 23kg (
+                              {activeSelectedOutboundOffer.checkedBagOption.fareType}
+                              ):{" "}
+                              {formatBRL(
+                                activeSelectedOutboundOffer.checkedBagOption
+                                  .singFinalSalePriceTotal
+                              )}{" "}
+                              (+
+                              {formatBRL(
+                                activeSelectedOutboundOffer.checkedBagOption
+                                  .extraSingPriceTotal
+                              )}{" "}
+                              •{" "}
+                              {activeSelectedOutboundOffer.checkedBagOption.totalMilesRequired.toLocaleString(
+                                "pt-BR"
+                              )}{" "}
+                              mi)
+                            </button>
+                          )}
+                          {tripType === "ROUND_TRIP" &&
+                            activeSelectedReturnOffer?.checkedBagOption && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  applySelectedOffersToPricing(
+                                    activeSelectedOutboundOffer,
+                                    activeSelectedReturnOffer,
+                                    {
+                                      outChecked: useCheckedBagOutbound,
+                                      retChecked: !useCheckedBagReturn,
+                                    }
+                                  )
+                                }
+                                className={`px-3 py-2 rounded-xl border text-[11px] font-extrabold transition ${
+                                  useCheckedBagReturn
+                                    ? "bg-emerald-600 text-white border-emerald-700 shadow-2xs"
+                                    : "bg-teal-50 hover:bg-teal-100 text-teal-950 border-teal-300"
+                                }`}
+                              >
+                                {useCheckedBagReturn ? "✓ " : "+ "}
+                                Volta c/ Mala 23kg (
+                                {activeSelectedReturnOffer.checkedBagOption.fareType}
+                                ):{" "}
+                                {formatBRL(
+                                  activeSelectedReturnOffer.checkedBagOption
+                                    .singFinalSalePriceTotal
+                                )}{" "}
+                                (+
+                                {formatBRL(
+                                  activeSelectedReturnOffer.checkedBagOption
+                                    .extraSingPriceTotal
+                                )}{" "}
+                                •{" "}
+                                {activeSelectedReturnOffer.checkedBagOption.totalMilesRequired.toLocaleString(
+                                  "pt-BR"
+                                )}{" "}
+                                mi)
+                              </button>
+                            )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Resultado da consulta sob demanda de famílias tarifárias no Google Flights */}
+                    {googleBaggageResult && (
+                      <div className="rounded-xl bg-white border border-sky-300 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-extrabold text-sky-950">
+                            Famílias Tarifárias & Regras de Bagagem na Cia Aérea:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setGoogleBaggageResult(null)}
+                            className="text-[11px] text-gray-500 hover:text-gray-800"
+                          >
+                            Fechar
+                          </button>
+                        </div>
+
+                        {googleBaggageResult.lowestCheckedBagOption ? (
+                          <div className="rounded-lg bg-emerald-50 border border-emerald-300 p-2.5 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-extrabold text-emerald-950">
+                                🧳 Menor tarifa c/ mala despachada:{" "}
+                                {googleBaggageResult.lowestCheckedBagOption.bookWith} —{" "}
+                                {googleBaggageResult.lowestCheckedBagOption.optionTitle}
+                              </div>
+                              <div className="text-[11px] font-mono text-emerald-800">
+                                Total na Cia c/ Mala:{" "}
+                                <strong>
+                                  {formatBRL(
+                                    googleBaggageResult.lowestCheckedBagOption
+                                      .priceTotalBrl
+                                  )}
+                                </strong>
+                                {googleBaggageResult.extraPriceForCheckedBagBrl !==
+                                  null && (
+                                  <span>
+                                    {" "}
+                                    (+
+                                    {formatBRL(
+                                      googleBaggageResult.extraPriceForCheckedBagBrl
+                                    )}{" "}
+                                    vs. tarifa básica de{" "}
+                                    {formatBRL(
+                                      googleBaggageResult.basePriceTotalBrl
+                                    )}
+                                    )
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const checkedOpt =
+                                  googleBaggageResult.lowestCheckedBagOption!;
+                                const currentMiles = Number(
+                                  totalMilesRequired || 0
+                                );
+                                const currentCost = Number(milesCostTotal || 0);
+                                setAirlineDirectReferencePrice(
+                                  String(checkedOpt.priceTotalBrl)
+                                );
+                                if (currentMiles <= 0) {
+                                  // Voo comercial em dinheiro: atualiza custo e venda Sing p/ a tarifa c/ mala
+                                  setMilesCostTotal(
+                                    String(checkedOpt.priceTotalBrl)
+                                  );
+                                  setSingTotalPrice(
+                                    String(checkedOpt.priceTotalBrl)
+                                  );
+                                } else if (
+                                  checkedOpt.priceTotalBrl > currentCost &&
+                                  currentCost > 0
+                                ) {
+                                  // Voo em milhas: atualiza referência Cia c/ mala; se quiser somar a diferença de mala
+                                  const extraBag =
+                                    googleBaggageResult.extraPriceForCheckedBagBrl ||
+                                    0;
+                                  if (extraBag > 0) {
+                                    const nextSing =
+                                      Math.round(
+                                        (Number(singTotalPrice || 0) + extraBag) *
+                                          100
+                                      ) / 100;
+                                    setSingTotalPrice(String(nextSing));
+                                  }
+                                }
+                                setBaggageSummary(
+                                  checkedOpt.checkedBagsEstimate >= 2
+                                    ? "1 item pessoal + 1 mala de mão (10kg) + 2 malas despachadas (23kg) por passageiro"
+                                    : "1 item pessoal + 1 mala de mão (10kg) + 1 mala despachada (23kg) por passageiro"
+                                );
+                                setFeedbackMsg(
+                                  `Tarifa com mala despachada (${checkedOpt.bookWith} — ${checkedOpt.optionTitle}: ${formatBRL(checkedOpt.priceTotalBrl)}) aplicada na proposta!`
+                                );
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold transition"
+                            >
+                              Aplicar Tarifa c/ Mala 23kg na Proposta
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                            A companhia não retornou família tarifária fechada com mala despachada neste canal (bagagem vendida avulsa no check-in/reserva). Confira as observações tarifárias abaixo:
+                          </div>
+                        )}
+
+                        {googleBaggageResult.baggagePriceNotes.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {googleBaggageResult.baggagePriceNotes.map(
+                              (note, nIdx) => (
+                                <span
+                                  key={nIdx}
+                                  className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700"
+                                >
+                                  {note}
+                                </span>
+                              )
+                            )}
+                          </div>
+                        )}
+
+                        {googleBaggageResult.options.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 pt-1">
+                            {googleBaggageResult.options.slice(0, 6).map((opt, idx) => (
+                              <div
+                                key={idx}
+                                className={`rounded-lg border p-2 text-[11px] ${
+                                  opt.includesCheckedBag
+                                    ? "border-emerald-300 bg-emerald-50/50"
+                                    : "border-gray-200 bg-gray-50"
+                                }`}
+                              >
+                                <div className="font-extrabold text-[#172C3B] flex items-center justify-between gap-1">
+                                  <span className="truncate">
+                                    {opt.bookWith} • {opt.optionTitle}
+                                  </span>
+                                  <span className="font-mono text-emerald-700 shrink-0">
+                                    {formatBRL(opt.priceTotalBrl)}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-gray-600 mt-0.5">
+                                  {opt.includesCheckedBag
+                                    ? `🧳 Inclui ${opt.checkedBagsEstimate} mala(s) despachada(s)`
+                                    : "🎒 Sem mala despachada inclusa"}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold text-teal-900 uppercase">
+                          Atalhos rápidos:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBaggageSummary(
+                              "1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa"
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-full bg-white border border-amber-300 hover:bg-amber-50 text-[10px] font-bold text-amber-950"
+                        >
+                          🎒 Só Mão 10kg (s/ despachada)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBaggageSummary(
+                              "1 item pessoal + 1 mala de mão (10kg) + 1 mala despachada (23kg) por passageiro"
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-full bg-white border border-emerald-300 hover:bg-emerald-50 text-[10px] font-bold text-emerald-900"
+                        >
+                          🧳 Com 1 Mala Despachada (23kg)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBaggageSummary(
+                              "1 item pessoal + 1 mala de mão (10kg) + 2 malas despachadas (23kg) por passageiro"
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-full bg-white border border-emerald-300 hover:bg-emerald-50 text-[10px] font-bold text-emerald-900"
+                        >
+                          🧳🧳 Com 2 Malas Despachadas (23kg)
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={baggageSummary}
+                        onChange={(e) => setBaggageSummary(e.target.value)}
+                        placeholder="Ex.: 1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa"
+                        className="w-full rounded-xl border border-teal-300 bg-white px-3 py-2 text-xs font-semibold text-[#172C3B]"
                       />
                     </div>
                   </div>
@@ -4429,6 +5060,13 @@ export default function AdminAssistedQuotesPage() {
                                 )}{" "}
                                 milhas • Custo {formatBRL(q.milesCostTotal)}
                               </div>
+                              <div className="text-[10px] font-semibold text-teal-900 mt-0.5">
+                                🧳{" "}
+                                {normalizeBaggageDisclosureText(
+                                  q.baggageSummary,
+                                  q.cabinClass
+                                )}
+                              </div>
                             </div>
 
                             <div>
@@ -4471,6 +5109,7 @@ export default function AdminAssistedQuotesPage() {
                                     returnArrivalTime: q.returnArrivalTime,
                                     passengersSummary: q.passengersSummary,
                                     cabinClass: q.cabinClass,
+                                    baggageSummary: q.baggageSummary,
                                     singTotalPrice: q.singTotalPrice,
                                     airlineDirectReferencePrice:
                                       q.airlineDirectReferencePrice,

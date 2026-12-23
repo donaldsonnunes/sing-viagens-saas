@@ -105,6 +105,7 @@ export interface AssistedQuoteItem {
   departureDate: string;
   returnDate?: string | null;
   cabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS";
+  baggageSummary?: string;
   adults: number;
   childrenAges: number[];
   passengersSummary: string;
@@ -131,6 +132,35 @@ export interface AssistedQuoteItem {
   internalNotes: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export function resolveDefaultBaggageSummaryForCabin(
+  cabinClass?: string | null
+): string {
+  if (cabinClass === "BUSINESS") {
+    return "1 item pessoal + 1 mala de mão (10kg) + 2 malas despachadas (23kg) por passageiro";
+  }
+  if (cabinClass === "PREMIUM_ECONOMY") {
+    return "1 item pessoal + 1 mala de mão (10kg) + 1 mala despachada (23kg) por passageiro";
+  }
+  return "1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa";
+}
+
+export function normalizeBaggageDisclosureText(
+  rawSummary?: string | null,
+  cabinClass?: string | null
+): string {
+  const clean = String(rawSummary || "").trim();
+  if (!clean) return resolveDefaultBaggageSummaryForCabin(cabinClass);
+  const lower = clean.toLowerCase();
+  if (
+    !lower.includes("despachad") &&
+    (lower === "mala de mão 10kg + item pessoal" ||
+      lower === "1 bagagem de mão 10kg + item pessoal")
+  ) {
+    return resolveDefaultBaggageSummaryForCabin(cabinClass);
+  }
+  return clean;
 }
 
 export function computeAssistedQuotePayableAmount(
@@ -235,6 +265,7 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
   airlineDirectReferencePrice?: number;
   savingsAmount?: number;
   cabinClass?: string;
+  baggageSummary?: string;
   checkoutDirectUrl?: string;
 }): {
   targetPhone: string;
@@ -316,6 +347,10 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
       : [`• *Modalidade:* Somente Ida`]),
     `• *Passageiros:* ${quote.passengersSummary}`,
     `• *Classe:* ${cabinLabel}`,
+    `• *Franquia de Bagagem:* ${normalizeBaggageDisclosureText(
+      quote.baggageSummary,
+      quote.cabinClass
+    )}`,
     ...(isSelfTransferQuote
       ? [
           `• *Conexão Inteligente por Conta:* Bilhetes independentes planejados com margem segura (mín. 3h na conexão; necessário retirar e redespachar bagagem despachada, se houver).`,

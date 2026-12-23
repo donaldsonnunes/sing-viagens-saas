@@ -34,6 +34,7 @@ export interface QuoteProposalCardInput {
   returnArrivalTime?: string;
   passengersSummary: string;
   cabinClass?: string;
+  baggageSummary?: string;
   singTotalPrice: number;
   airlineDirectReferencePrice?: number;
   savingsAmount?: number;
@@ -118,7 +119,7 @@ async function renderQuoteProposalToBlob(
 ): Promise<{ dataUrl: string; blob: Blob }> {
   const hasReturn = data.tripType === "ROUND_TRIP" && Boolean(data.returnDate);
   const width = 1080;
-  const height = hasReturn ? 1420 : 1150;
+  const height = hasReturn ? 1515 : 1245;
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -344,6 +345,51 @@ async function renderQuoteProposalToBlob(
       data.returnArrivalTime
     );
   }
+
+  // Faixa de Franquia de Bagagem (destaque obrigatório em todos os comunicados)
+  y += 20;
+  const rawBaggage = String(data.baggageSummary || "").trim();
+  const baggageText =
+    rawBaggage ||
+    (data.cabinClass === "BUSINESS"
+      ? "1 item pessoal + 1 mala de mão (10kg) + 2 malas despachadas (23kg)"
+      : data.cabinClass === "PREMIUM_ECONOMY"
+      ? "1 item pessoal + 1 mala de mão (10kg) + 1 mala despachada (23kg)"
+      : "1 item pessoal + 1 mala de mão (até 10kg) • Sem mala despachada (23kg)");
+  const bagLower = baggageText.toLowerCase();
+  const hasCheckedBag =
+    /\b[1-9]\s*(mala|bagagem|malas|bagagens)\s*despachad/i.test(baggageText) &&
+    !bagLower.includes("sem mala despachada") &&
+    !bagLower.includes("sem bagagem despachada") &&
+    !bagLower.includes("não inclusa");
+
+  const bagBoxH = 76;
+  drawRoundedRect(ctx, cardX + 44, y, cardW - 88, bagBoxH, 20);
+  ctx.fillStyle = hasCheckedBag ? "#ECFDF5" : "#FFFBEB";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = hasCheckedBag ? "#34D399" : "#FCD34D";
+  ctx.stroke();
+
+  ctx.fillStyle = hasCheckedBag ? "#065F46" : "#92400E";
+  ctx.font = "800 15px 'Segoe UI', Arial, sans-serif";
+  ctx.fillText(
+    hasCheckedBag
+      ? "🧳 FRANQUIA DE BAGAGEM INCLUSA NESTA COTAÇÃO"
+      : "🎒 FRANQUIA DE BAGAGEM CONSIDERADA NESTA COTAÇÃO",
+    cardX + 70,
+    y + 27
+  );
+
+  ctx.fillStyle = "#0E1B24";
+  ctx.font = "700 19px 'Segoe UI', Arial, sans-serif";
+  const maxBagChars = 76;
+  const displayBaggage =
+    baggageText.length > maxBagChars
+      ? `${baggageText.slice(0, maxBagChars - 1)}…`
+      : baggageText;
+  ctx.fillText(displayBaggage, cardX + 70, y + 56);
+  y += bagBoxH;
 
   // Bloco Destaque de Preço & Economia Sing Viagens
   y += 28;

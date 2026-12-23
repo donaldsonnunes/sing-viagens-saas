@@ -10,6 +10,7 @@ import {
 } from "@/lib/db";
 import type {
   AirlineCompetitorComparison,
+  FlightCheckedBagOption,
   FlightOfferResult,
   FlightSearchParams,
   FlightStopConnection,
@@ -325,6 +326,60 @@ export function mapEconomilhaProgramToAirline(program: string): {
     return { code: "AIRFRANCE", name: "Air France / KLM (Flying Blue)", flightPrefix: "AF" };
   }
   return { code: "AIRFRANCE", name: program ? String(program) : "Cia Internacional", flightPrefix: "INT" };
+}
+
+/**
+ * Resolve a companhia aérea OPERADORA física do voo a partir do prefixo IATA do `flightNumber`
+ * (ex.: `TP1023` emitido via Smiles é operado fisicamente pela `TAP Air Portugal`, `AA950` via Smiles/LATAM
+ * é operado pela `American Airlines`, `UX1487` pela `Air Europa`, etc.), preservando `loyaltyProgram`
+ * intacto para controle interno de emissão no CRM.
+ */
+export function resolveOperatingCarrierFromFlightCode(
+  flightNumberRaw: string,
+  fallbackCarrier: { code: AirlineKey; name: string }
+): { code: AirlineKey; name: string } {
+  const cleaned = String(flightNumberRaw || "").trim().toUpperCase();
+  const match = cleaned.match(/^([A-Z0-9]{2})\d/);
+  if (!match) return fallbackCarrier;
+  const prefix = match[1];
+
+  const byIataPrefix: Record<string, { code: AirlineKey; name: string }> = {
+    LA: { code: "LATAM", name: "LATAM Airlines" },
+    JJ: { code: "LATAM", name: "LATAM Airlines" },
+    "4M": { code: "LATAM", name: "LATAM Airlines" },
+    LP: { code: "LATAM", name: "LATAM Airlines" },
+    XL: { code: "LATAM", name: "LATAM Airlines" },
+    G3: { code: "GOL", name: "GOL Linhas Aéreas" },
+    AD: { code: "AZUL", name: "Azul Linhas Aéreas" },
+    TP: { code: "TAP", name: "TAP Air Portugal" },
+    IB: { code: "IBERIA", name: "Iberia" },
+    I2: { code: "IBERIA", name: "Iberia Express" },
+    BA: { code: "IBERIA", name: "British Airways" },
+    UX: { code: "IBERIA", name: "Air Europa" },
+    VS: { code: "IBERIA", name: "Virgin Atlantic" },
+    AA: { code: "AMERICAN", name: "American Airlines" },
+    UA: { code: "AMERICAN", name: "United Airlines" },
+    DL: { code: "AMERICAN", name: "Delta Air Lines" },
+    CM: { code: "AMERICAN", name: "Copa Airlines" },
+    AC: { code: "AMERICAN", name: "Air Canada" },
+    AM: { code: "AMERICAN", name: "Aeroméxico" },
+    AV: { code: "AMERICAN", name: "Avianca" },
+    AR: { code: "AMERICAN", name: "Aerolíneas Argentinas" },
+    B6: { code: "AMERICAN", name: "JetBlue" },
+    AS: { code: "AMERICAN", name: "Alaska Airlines" },
+    AF: { code: "AIRFRANCE", name: "Air France" },
+    KL: { code: "AIRFRANCE", name: "KLM" },
+    LH: { code: "AIRFRANCE", name: "Lufthansa" },
+    LX: { code: "AIRFRANCE", name: "SWISS" },
+    AZ: { code: "AIRFRANCE", name: "ITA Airways" },
+    QR: { code: "AIRFRANCE", name: "Qatar Airways" },
+    TK: { code: "AIRFRANCE", name: "Turkish Airlines" },
+    EK: { code: "AIRFRANCE", name: "Emirates" },
+    ET: { code: "AIRFRANCE", name: "Ethiopian Airlines" },
+    AT: { code: "AIRFRANCE", name: "Royal Air Maroc" },
+  };
+
+  return byIataPrefix[prefix] || fallbackCarrier;
 }
 
 /**
@@ -657,6 +712,136 @@ function getLowestFareFromFlight(
 }
 
 /**
+ * Detecta quantas malas despachadas (23kg) estão inclusas em uma tarifa `fare` da EconoMilha,
+ * considerando tanto metadados explícitos (`fare.baggage`, `fare.checkedBags`) quanto as famílias
+ * tarifárias oficiais retornadas em `fare.fareType` (ex.: `LATAM_LIGHT` = 0 vs `LATAM_STANDARD` /
+ * `LATAM_PLUS` / `LATAM_FULL` = 1, `LATAM_PREMIUM_BUSINESS` / `BUSINESS` = 2).
+ */
+export function detectEconomilhaCheckedBagsCount(
+  fare: any,
+  item: any,
+  cabinClass: FlightSearchParams["cabinClass"]
+): number {
+  const bag = fare?.baggage;
+  if (bag && typeof bag.quantity === "number") {
+    return bag.free !== false ? Math.max(0, Math.floor(bag.quantity)) : 0;
+  }
+  if (typeof fare?.checkedBags === "number") {
+    return Math.max(0, Math.floor(fare.checkedBags));
+  }
+  if (typeof bag?.checked === "number") {
+    return Math.max(0, Math.floor(bag.checked));
+  }
+
+  const ft = String(
+    fare?.fareType || fare?.productClass || item?.fareType || ""
+  )
+    .trim()
+    .toUpperCase();
+
+  if (
+    cabinClass === "BUSINESS" ||
+    ft.includes("BUSINESS") ||
+    ft.includes("EXECUTIVA") ||
+    ft.includes("FIRST")
+  ) {
+    return 2;
+  }
+
+  if (
+    ft.includes("LIGHT") ||
+    ft.includes("BASIC") ||
+    ft.includes("PROMO") ||
+    ft.includes("DISCOUNT")
+  ) {
+    return 0;
+  }
+
+  if (
+    ft.includes("STANDARD") ||
+    ft.includes("PLUS") ||
+    ft.includes("FULL") ||
+    ft.includes("TOP") ||
+    ft.includes("MAX") ||
+    ft.includes("CLASSIC") ||
+    ft.includes("COMFORT") ||
+    ft.includes("FLEX") ||
+    ft.includes("PREMIUM_ECONOMY") ||
+    cabinClass === "PREMIUM_ECONOMY"
+  ) {
+    return 1;
+  }
+
+  if (typeof item?.checkedBags === "number" && item.checkedBags > 0) {
+    return Math.floor(item.checkedBags);
+  }
+  return 0;
+}
+
+/**
+ * Busca dentro de `item.fares[]` a tarifa MAIS ECONÔMICA que já inclua pelo menos
+ * 1 mala despachada de 23kg na mesma classe de cabine (ex.: `LATAM_STANDARD` ou `LATAM_FULL`
+ * quando a busca é `ECONOMY`, ignorando `LATAM_PREMIUM_BUSINESS` para não misturar cabines).
+ */
+function getLowestCheckedBagFareFromFlight(
+  item: any,
+  mileCostPerThousand: number,
+  cabinClass: FlightSearchParams["cabinClass"]
+): {
+  fare: any;
+  checkedBags: number;
+  miles: number;
+  money: number;
+  fees: number;
+  taxes: number;
+  fareType: string;
+  trueCostBrl: number;
+} | null {
+  const faresList: any[] = Array.isArray(item?.fares) ? item.fares : [];
+  if (faresList.length === 0) return null;
+
+  let best: {
+    fare: any;
+    checkedBags: number;
+    miles: number;
+    money: number;
+    fees: number;
+    taxes: number;
+    fareType: string;
+    trueCostBrl: number;
+  } | null = null;
+
+  for (const f of faresList) {
+    const ftUpper = String(f?.fareType || f?.productClass || "").toUpperCase();
+    // Não usa tarifa de Executiva como upgrade de mala em busca Econômica/Premium Economy
+    if (
+      cabinClass !== "BUSINESS" &&
+      (ftUpper.includes("BUSINESS") ||
+        ftUpper.includes("EXECUTIVA") ||
+        ftUpper.includes("FIRST"))
+    ) {
+      continue;
+    }
+
+    const checkedCount = detectEconomilhaCheckedBagsCount(f, item, cabinClass);
+    if (checkedCount < 1) continue;
+
+    const computed = computeFareTrueCostBrl(f, mileCostPerThousand);
+    if (computed.miles <= 0 && computed.money <= 0) continue;
+
+    if (!best || computed.trueCostBrl < best.trueCostBrl) {
+      best = {
+        fare: f,
+        checkedBags: checkedCount,
+        ...computed,
+      };
+    }
+  }
+
+  return best;
+}
+
+/**
  * Recalcula uma oferta (ex.: milhas reais da EconoMilha) cruzando com o preço
  * comercial REAL da Companhia Aérea (ex.: vindo do tarifado APIVIAGENS) e
  * aplicando estritamente a margem parametrizada no /admin (`profitShareOnSavingsPercent`, ex.: 50%).
@@ -733,8 +918,34 @@ export function repriceOfferWithRealAirlineCash(
     }
   }
 
+  let updatedCheckedBagOption = offer.checkedBagOption;
+  if (offer.checkedBagOption) {
+    const costDelta = Math.max(
+      0,
+      offer.checkedBagOption.totalMilesCostWithTaxes - totalMilesCostWithTaxes
+    );
+    const extraMarkupFactor = 1 + (pricingConfig.fallbackMarkupPercent || 15) / 100;
+    const extraSaleDelta = Math.max(
+      costDelta,
+      Math.round(costDelta * extraMarkupFactor)
+    );
+    const nextCheckedSingTotal = singFinalSalePriceTotal + extraSaleDelta;
+    const nextCheckedAirlineCash = Math.max(
+      realCash + extraSaleDelta,
+      offer.checkedBagOption.airlineDirectCashPriceTotal
+    );
+    updatedCheckedBagOption = {
+      ...offer.checkedBagOption,
+      airlineDirectCashPriceTotal: nextCheckedAirlineCash,
+      singFinalSalePriceTotal: nextCheckedSingTotal,
+      singPricePerPersonAvg: Math.round(nextCheckedSingTotal / paidSeatsCount),
+      extraSingPriceTotal: Math.max(0, nextCheckedSingTotal - singFinalSalePriceTotal),
+    };
+  }
+
   return {
     ...offer,
+    ...(updatedCheckedBagOption ? { checkedBagOption: updatedCheckedBagOption } : {}),
     pricingBreakdown: {
       ...offer.pricingBreakdown,
       airlineDirectCashPriceTotal: realCash,
@@ -1005,6 +1216,10 @@ export function normalizeEconomilhaResponseToOffers(
           ? `${firstLeg.airlineCode}${firstLeg.flightNumber}`
           : `${airlineInfo.flightPrefix}${4100 + idx * 37}`)
     );
+    const operatingCarrier = resolveOperatingCarrierFromFlightCode(
+      flightNumber,
+      airlineInfo
+    );
 
     const departureTime = item.departureDate
       ? extractTimeHHMM(item.departureDate)
@@ -1040,22 +1255,99 @@ export function normalizeEconomilhaResponseToOffers(
               : "03h 15m")
         );
 
-    const baggageFromFare = bestFare?.baggage;
-    const checkedBags =
-      baggageFromFare && typeof baggageFromFare.quantity === "number"
-        ? baggageFromFare.free
-          ? baggageFromFare.quantity
-          : 0
-        : searchParams.cabinClass === "BUSINESS"
-        ? 2
-        : searchParams.cabinClass === "PREMIUM_ECONOMY" || Boolean(item.checkedBags)
-        ? Number(item.checkedBags || 1)
-        : 0;
+    const checkedBags = detectEconomilhaCheckedBagsCount(
+      bestFare,
+      item,
+      searchParams.cabinClass
+    );
+
+    let checkedBagOption: FlightCheckedBagOption | undefined;
+    if (checkedBags === 0) {
+      const outCheckedFare = getLowestCheckedBagFareFromFlight(
+        item,
+        mileCostPerThousandApplied,
+        searchParams.cabinClass
+      );
+      if (outCheckedFare) {
+        const combinedCheckedMilesPerPax =
+          cheapestReturn && cheapestReturn.miles > 0
+            ? outCheckedFare.miles + cheapestReturn.miles
+            : isSingleLegNeedingRoundTripDouble
+            ? outCheckedFare.miles * 2
+            : outCheckedFare.miles;
+        const checkedTotalMiles = Math.max(
+          totalMilesRequired,
+          Math.round(
+            item.isTotalMiles
+              ? combinedCheckedMilesPerPax
+              : combinedCheckedMilesPerPax * equivalentAdultMultiplier
+          )
+        );
+        const combinedCheckedMoneyPerPax = cheapestReturn
+          ? outCheckedFare.money +
+            outCheckedFare.fees +
+            cheapestReturn.money +
+            cheapestReturn.fees
+          : isSingleLegNeedingRoundTripDouble
+          ? (outCheckedFare.money + outCheckedFare.fees) * 2
+          : outCheckedFare.money + outCheckedFare.fees;
+        const checkedMoneyTotal = Math.round(
+          combinedCheckedMoneyPerPax * equivalentAdultMultiplier
+        );
+        const combinedCheckedTaxPerPax =
+          cheapestReturn && cheapestReturn.taxes > 0
+            ? outCheckedFare.taxes + cheapestReturn.taxes
+            : isSingleLegNeedingRoundTripDouble
+            ? outCheckedFare.taxes * 2
+            : outCheckedFare.taxes;
+        const checkedTaxesTotal =
+          combinedCheckedTaxPerPax > 0
+            ? Math.round(
+                item.isTotalTaxes
+                  ? combinedCheckedTaxPerPax
+                  : combinedCheckedTaxPerPax * paidSeatsCount
+              )
+            : boardingTaxesTotal;
+        const checkedMilesMonetaryCost = Math.round(
+          (checkedTotalMiles / 1000) * mileCostPerThousandApplied +
+            checkedMoneyTotal
+        );
+        const checkedTotalCostWithTaxes =
+          checkedMilesMonetaryCost + checkedTaxesTotal;
+        const costDelta = Math.max(
+          0,
+          checkedTotalCostWithTaxes - totalMilesCostWithTaxes
+        );
+        const extraSaleDelta = Math.max(
+          costDelta,
+          Math.round(
+            costDelta * (1 + (pricingConfig.fallbackMarkupPercent || 15) / 100)
+          )
+        );
+        const checkedSingTotal = singFinalSalePriceTotal + extraSaleDelta;
+        checkedBagOption = {
+          fareType: outCheckedFare.fareType,
+          checkedBagsIncluded: outCheckedFare.checkedBags,
+          baggageLabel: `${outCheckedFare.checkedBags} Bagagem Despachada 23kg + Mão 10kg + Item Pessoal`,
+          totalMilesRequired: checkedTotalMiles,
+          milesMonetaryCost: checkedMilesMonetaryCost,
+          boardingTaxesTotal: checkedTaxesTotal,
+          totalMilesCostWithTaxes: checkedTotalCostWithTaxes,
+          airlineDirectCashPriceTotal: airlineDirectCashPriceTotal + extraSaleDelta,
+          singFinalSalePriceTotal: checkedSingTotal,
+          singPricePerPersonAvg: Math.round(
+            checkedSingTotal / Math.max(1, paidSeatsCount)
+          ),
+          extraSingPriceTotal: extraSaleDelta,
+          source: "ECONOMILHA_EXACT_FARE",
+        };
+      }
+    }
 
     const competitorComparison: AirlineCompetitorComparison[] = [
       {
-        airlineCode: airlineInfo.code,
-        airlineName: `${airlineInfo.name} (Tarifa Comercial Cia)`,
+        airlineCode: operatingCarrier.code,
+        airlineName: `${operatingCarrier.name} (Tarifa Comercial Cia)`,
         flightNumber,
         directWebsitePriceTotal: airlineDirectCashPriceTotal,
         differenceVsSing: airlineDirectCashPriceTotal - singFinalSalePriceTotal,
@@ -1063,10 +1355,10 @@ export function normalizeEconomilhaResponseToOffers(
         baggageNote: "Comparativo direto Cia Aérea",
       },
       {
-        airlineCode: airlineInfo.code === "LATAM" ? "GOL" : "LATAM",
+        airlineCode: operatingCarrier.code === "LATAM" ? "GOL" : "LATAM",
         airlineName:
-          airlineInfo.code === "LATAM" ? "GOL Linhas Aéreas" : "LATAM Airlines",
-        flightNumber: airlineInfo.code === "LATAM" ? "G31902" : "LA3844",
+          operatingCarrier.code === "LATAM" ? "GOL Linhas Aéreas" : "LATAM Airlines",
+        flightNumber: operatingCarrier.code === "LATAM" ? "G31902" : "LA3844",
         directWebsitePriceTotal: Math.round(airlineDirectCashPriceTotal * 1.05),
         differenceVsSing:
           Math.round(airlineDirectCashPriceTotal * 1.05) - singFinalSalePriceTotal,
@@ -1084,13 +1376,13 @@ export function normalizeEconomilhaResponseToOffers(
     const stopsDescription = formatStopsDescription(stops, connections);
 
     return {
-      id: `eco-offer-${airlineInfo.code}-${idx + 1}-${programRaw.toLowerCase()}`,
+      id: `eco-offer-${operatingCarrier.code}-${idx + 1}-${programRaw.toLowerCase()}`,
       offerId,
       offerExpiresAt: expiresAtIso,
       sourceGateway: "ECONOMILHA",
       loyaltyProgram: programRaw.toLowerCase(),
-      operatingAirlineCode: airlineInfo.code,
-      operatingAirlineName: airlineInfo.name,
+      operatingAirlineCode: operatingCarrier.code,
+      operatingAirlineName: operatingCarrier.name,
       flightNumber,
       returnFlightNumber:
         searchParams.tripType === "ROUND_TRIP"
@@ -1117,6 +1409,7 @@ export function normalizeEconomilhaResponseToOffers(
         allowsSpecialBaggage: true,
         specialBaggagePricePerWay: isInternational ? 450 : 210,
       },
+      ...(checkedBagOption ? { checkedBagOption } : {}),
       eventRecommendationBadge:
         sourceMode === "ECONOMILHA_LIVE"
           ? "Tarifa Otimizada Sing"
@@ -1339,6 +1632,10 @@ export function normalizeEconomilhaResponseToSplitOffers(
                 (legDirection === "RETURN" ? 4500 : 4100) + idx * 37
               }`)
       );
+      const operatingCarrier = resolveOperatingCarrierFromFlightCode(
+        flightNumber,
+        airlineInfo
+      );
 
       const departureTime = item.departureDate
         ? extractTimeHHMM(item.departureDate)
@@ -1375,22 +1672,79 @@ export function normalizeEconomilhaResponseToSplitOffers(
                 : "03h 15m")
           );
 
-      const baggageFromFare = bestFare?.baggage;
-      const checkedBags =
-        baggageFromFare && typeof baggageFromFare.quantity === "number"
-          ? baggageFromFare.free
-            ? baggageFromFare.quantity
-            : 0
-          : searchParams.cabinClass === "BUSINESS"
-          ? 2
-          : searchParams.cabinClass === "PREMIUM_ECONOMY" || Boolean(item.checkedBags)
-          ? Number(item.checkedBags || 1)
-          : 0;
+      const checkedBags = detectEconomilhaCheckedBagsCount(
+        bestFare,
+        item,
+        searchParams.cabinClass
+      );
+
+      let checkedBagOption: FlightCheckedBagOption | undefined;
+      if (checkedBags === 0) {
+        const checkedFareInfo = getLowestCheckedBagFareFromFlight(
+          item,
+          mileCostPerThousandApplied,
+          searchParams.cabinClass
+        );
+        if (checkedFareInfo) {
+          const checkedTotalMiles = Math.max(
+            totalMilesRequired,
+            Math.round(
+              item.isTotalMiles
+                ? checkedFareInfo.miles
+                : checkedFareInfo.miles * equivalentAdultMultiplier
+            )
+          );
+          const checkedMoneyAndFeesTotal = Math.round(
+            (checkedFareInfo.money + checkedFareInfo.fees) *
+              equivalentAdultMultiplier
+          );
+          const checkedTaxesTotal =
+            checkedFareInfo.taxes > 0
+              ? Math.round(
+                  item.isTotalTaxes
+                    ? checkedFareInfo.taxes
+                    : checkedFareInfo.taxes * paidSeatsCount
+                )
+              : boardingTaxesTotal;
+          const checkedMilesMonetaryCost = Math.round(
+            (checkedTotalMiles / 1000) * mileCostPerThousandApplied +
+              checkedMoneyAndFeesTotal
+          );
+          const checkedTotalCostWithTaxes =
+            checkedMilesMonetaryCost + checkedTaxesTotal;
+          const costDelta = Math.max(
+            0,
+            checkedTotalCostWithTaxes - totalMilesCostWithTaxes
+          );
+          const extraSaleDelta = Math.max(
+            costDelta,
+            Math.round(
+              costDelta * (1 + (pricingConfig.fallbackMarkupPercent || 15) / 100)
+            )
+          );
+          const checkedSingTotal = singFinalSalePriceTotal + extraSaleDelta;
+          checkedBagOption = {
+            fareType: checkedFareInfo.fareType,
+            checkedBagsIncluded: checkedFareInfo.checkedBags,
+            baggageLabel: `${checkedFareInfo.checkedBags} Bagagem Despachada 23kg + Mão 10kg + Item Pessoal`,
+            totalMilesRequired: checkedTotalMiles,
+            milesMonetaryCost: checkedMilesMonetaryCost,
+            boardingTaxesTotal: checkedTaxesTotal,
+            totalMilesCostWithTaxes: checkedTotalCostWithTaxes,
+            airlineDirectCashPriceTotal:
+              airlineDirectCashPriceTotal + extraSaleDelta,
+            singFinalSalePriceTotal: checkedSingTotal,
+            singPricePerPersonAvg: Math.round(checkedSingTotal / paidSeatsCount),
+            extraSingPriceTotal: extraSaleDelta,
+            source: "ECONOMILHA_EXACT_FARE",
+          };
+        }
+      }
 
       const competitorComparison: AirlineCompetitorComparison[] = [
         {
-          airlineCode: airlineInfo.code,
-          airlineName: `${airlineInfo.name} (Tarifa Comercial Cia)`,
+          airlineCode: operatingCarrier.code,
+          airlineName: `${operatingCarrier.name} (Tarifa Comercial Cia)`,
           flightNumber,
           directWebsitePriceTotal: airlineDirectCashPriceTotal,
           differenceVsSing: airlineDirectCashPriceTotal - singFinalSalePriceTotal,
@@ -1398,9 +1752,9 @@ export function normalizeEconomilhaResponseToSplitOffers(
           baggageNote: "Comparativo direto neste trecho",
         },
         {
-          airlineCode: airlineInfo.code === "LATAM" ? "GOL" : "LATAM",
+          airlineCode: operatingCarrier.code === "LATAM" ? "GOL" : "LATAM",
           airlineName:
-            airlineInfo.code === "LATAM" ? "GOL Linhas Aéreas" : "LATAM Airlines",
+            operatingCarrier.code === "LATAM" ? "GOL Linhas Aéreas" : "LATAM Airlines",
           flightNumber: "",
           directWebsitePriceTotal: Math.round(airlineDirectCashPriceTotal * 1.05),
           differenceVsSing:
@@ -1420,7 +1774,7 @@ export function normalizeEconomilhaResponseToSplitOffers(
       const stopsDescription = formatStopsDescription(stops, connections);
 
       return {
-        id: `eco-${dirTag}-${programRaw.toLowerCase()}-${airlineInfo.code}-${flightNumber}-${departureTime.replace(/\D/g, "")}-${idx + 1}`,
+        id: `eco-${dirTag}-${programRaw.toLowerCase()}-${operatingCarrier.code}-${flightNumber}-${departureTime.replace(/\D/g, "")}-${idx + 1}`,
         offerId,
         offerExpiresAt: expiresAtIso,
         sourceGateway: "ECONOMILHA",
@@ -1428,8 +1782,8 @@ export function normalizeEconomilhaResponseToSplitOffers(
         legDirection,
         priceScope: "PER_LEG",
         availableSeats,
-        operatingAirlineCode: airlineInfo.code,
-        operatingAirlineName: airlineInfo.name,
+        operatingAirlineCode: operatingCarrier.code,
+        operatingAirlineName: operatingCarrier.name,
         flightNumber,
         originAirport: legOrigin,
         destinationAirport: legDestination,
@@ -1452,6 +1806,7 @@ export function normalizeEconomilhaResponseToSplitOffers(
           allowsSpecialBaggage: true,
           specialBaggagePricePerWay: isInternational ? 450 : 210,
         },
+        ...(checkedBagOption ? { checkedBagOption } : {}),
         eventRecommendationBadge:
           sourceMode === "ECONOMILHA_LIVE"
             ? "Tarifa Otimizada Sing"
