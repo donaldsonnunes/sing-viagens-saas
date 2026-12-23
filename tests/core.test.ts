@@ -3125,3 +3125,113 @@ test("Comunicados Sing Viagens: todos os WhatsApps e E-mails informam explicitam
   assert.match(crmMail.html, /Franquia de Bagagem:/);
   assert.match(crmMail.text, /Franquia de Bagagem:/);
 });
+
+import { buildUnifiedCustomerDirectory } from "@/lib/assistedQuotes";
+
+test("Diretório Unificado de Clientes (/admin/cotacoes): inclui clientes de cotações pendentes sem conta no site, deduplica e mescla passageiros", () => {
+  const pendingQuoteClient = {
+    id: "COT-3612B6",
+    originatedByAdminEmail: "don@singviagens.com.br",
+    originatedByAdminName: "Don Nunes",
+    createdByAdminEmail: "don@singviagens.com.br",
+    status: "COTADA" as const,
+    customerUserId: null,
+    customerName: "Delcimar Araujo Nunes",
+    customerEmail: "",
+    customerPhone: "(31) 98895-5409",
+    customerCpf: "123.456.789-01",
+    contactChannel: "WHATSAPP",
+    clientRequestNotes: "Pediu cotação para Madri e agora pediu outra para Lisboa",
+    origin: "CNF",
+    destination: "MAD",
+    originCity: "Belo Horizonte",
+    destinationCity: "Madri",
+    tripType: "ROUND_TRIP" as const,
+    departureDate: "2027-04-11",
+    returnDate: "2027-04-18",
+    cabinClass: "ECONOMY" as const,
+    adults: 2,
+    childrenAges: [],
+    passengersSummary: "2 Adultos",
+    passengersDetails: [
+      {
+        typeLabel: "Adulto 1",
+        fullName: "Delcimar Araujo Nunes",
+        cpf: "123.456.789-01",
+        phone: "31988955409",
+      },
+      {
+        typeLabel: "Adulto 2",
+        fullName: "Maria Araujo Nunes",
+        cpf: "987.654.321-00",
+      },
+    ],
+    airline: "TAP Air Portugal",
+    flightCode: "TP104",
+    outboundDepartureTime: "17:20",
+    outboundArrivalTime: "12:40 (+1)",
+    returnAirline: "TAP Air Portugal",
+    returnFlightCode: "TP1023",
+    returnDepartureTime: "06:35",
+    returnArrivalTime: "15:50",
+    totalMilesRequired: 136000,
+    milesCostTotal: 3800,
+    singTotalPrice: 4518,
+    airlineDirectReferencePrice: 5220,
+    savingsAmount: 702,
+    internalNotes: "",
+    createdAt: "2026-12-23T12:00:00.000Z",
+    updatedAt: "2026-12-23T12:05:00.000Z",
+  };
+
+  const directory = buildUnifiedCustomerDirectory({
+    users: [
+      {
+        id: "usr-1",
+        name: "Ana Cliente Site",
+        email: "ana@cliente.com",
+        phone: "11977776666",
+        cpf: "",
+        role: "CUSTOMER",
+        createdAt: "2026-12-01T10:00:00.000Z",
+      },
+    ],
+    quotes: [pendingQuoteClient],
+    orders: [],
+    frequentPassengers: [],
+    adminEmails: ["don@singviagens.com.br"],
+  });
+
+  // Delcimar (cotação pendente) aparece IMEDIATAMENTE e no topo da lista antes mesmo de ter conta ou pedido no CRM!
+  assert.equal(directory.length, 2);
+  assert.equal(directory[0].name, "Delcimar Araujo Nunes");
+  assert.equal(directory[0].sourceType, "PENDING_QUOTE");
+  assert.equal(directory[0].openQuotesCount, 1);
+  assert.equal(directory[0].userId, null);
+  assert.equal(directory[0].lastQuoteId, "COT-3612B6");
+  assert.equal(directory[0].frequentPassengers.length, 2);
+  assert.equal(directory[0].frequentPassengers[1].fullName, "Maria Araujo Nunes");
+
+  // Se o mesmo cliente criar conta depois ou tiver outra cotação com o mesmo WhatsApp, não duplica
+  const directoryDedup = buildUnifiedCustomerDirectory({
+    users: [
+      {
+        id: "usr-delcimar",
+        name: "Delcimar A. Nunes",
+        email: "delcimar@email.com",
+        phone: "5531988955409",
+        cpf: "",
+        role: "CUSTOMER",
+      },
+    ],
+    quotes: [pendingQuoteClient],
+    orders: [],
+    frequentPassengers: [],
+    adminEmails: ["don@singviagens.com.br"],
+  });
+  assert.equal(directoryDedup.length, 1);
+  assert.equal(directoryDedup[0].userId, "usr-delcimar");
+  assert.equal(directoryDedup[0].cpf, "123.456.789-01");
+  assert.equal(directoryDedup[0].email, "delcimar@email.com");
+  assert.equal(directoryDedup[0].openQuotesCount, 1);
+});

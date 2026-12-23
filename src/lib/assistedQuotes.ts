@@ -542,3 +542,452 @@ export function buildDirectCheckoutUrl(
   const cleanBase = baseUrl.replace(/\/+$/, "");
   return `${cleanBase}/checkout?quote=${encodeURIComponent(quoteId)}`;
 }
+
+export interface UnifiedCustomerFrequentPassenger {
+  id: string;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  birthDate: string;
+  cpf: string;
+  email: string;
+  phone: string;
+  passport: string;
+  passportExpiry: string;
+}
+
+export interface UnifiedCustomerDirectoryEntry {
+  id: string;
+  userId: string | null;
+  name: string;
+  email: string;
+  phone: string;
+  cpf: string;
+  sourceType: "PENDING_QUOTE" | "PAST_QUOTE" | "CRM_ORDER" | "SITE_ACCOUNT";
+  sourceLabel: string;
+  quotesCount: number;
+  openQuotesCount: number;
+  ordersCount: number;
+  lastQuoteId?: string;
+  lastRoute?: string;
+  lastActivityAt: string;
+  frequentPassengers: UnifiedCustomerFrequentPassenger[];
+}
+
+function normalizeCpfKey(raw?: string | null): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.length === 11 ? digits : "";
+}
+
+function normalizePhoneMatchKey(raw?: string | null): string {
+  let digits = String(raw || "").replace(/\D/g, "");
+  if (!digits || digits.endsWith("999990000")) return "";
+  if (digits.startsWith("55") && digits.length >= 12) {
+    digits = digits.slice(2);
+  }
+  return digits.length >= 10 ? digits : "";
+}
+
+function normalizeEmailMatchKey(
+  raw?: string | null,
+  adminEmailsSet?: Set<string>
+): string {
+  const clean = String(raw || "").trim().toLowerCase();
+  if (!clean || !clean.includes("@")) return "";
+  if (clean.endsWith("@singviagens.local") || clean.endsWith("@example.com")) {
+    return "";
+  }
+  if (adminEmailsSet && adminEmailsSet.has(clean)) {
+    return "";
+  }
+  return clean;
+}
+
+function normalizeNameMatchKey(raw?: string | null): string {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase();
+}
+
+/**
+ * Constrói o diretório unificado de clientes já cadastrados ou atendidos pela Sing Viagens,
+ * mesclando:
+ * 1) Cotações Assistidas (`quotes` — incluindo cotações PENDENTES / em negociação recém-criadas!),
+ * 2) Demandas / Pedidos do CRM (`orders`),
+ * 3) Contas do Portal (`users`) + carteira de passageiros frequentes.
+ *
+ * Deduplica automaticamente por CPF, E-mail, WhatsApp ou Nome e ordena priorizando
+ * clientes com cotações pendentes/recentes no topo.
+ */
+export function buildUnifiedCustomerDirectory(params: {
+  users: Array<{
+    id: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+    cpf?: string;
+    role?: string;
+    createdAt?: string;
+  }>;
+  quotes: AssistedQuoteItem[];
+  orders?: Array<{
+    id: string;
+    userId?: string;
+    userEmail?: string;
+    customerName?: string;
+    customerPhone?: string;
+    payerCpf?: string;
+    origin?: string;
+    destination?: string;
+    passengersDetails?: Array<Record<string, any>>;
+    createdAt?: string;
+    updatedAt?: string;
+  }>;
+  frequentPassengers?: Array<{
+    id: string;
+    userEmail?: string;
+    firstName?: string;
+    lastName?: string;
+    birthDate?: string;
+    cpf?: string;
+    email?: string;
+    phone?: string;
+    passport?: string;
+    passportExpiry?: string;
+  }>;
+  adminEmails?: string[];
+}): UnifiedCustomerDirectoryEntry[] {
+  const adminEmailsSet = new Set(
+    (params.adminEmails || []).map((e) => String(e || "").trim().toLowerCase()).filter(Boolean)
+  );
+  const allFps = Array.isArray(params.frequentPassengers)
+    ? params.frequentPassengers
+    : [];
+
+  const entries: UnifiedCustomerDirectoryEntry[] = [];
+  const byUserId = new Map<string, UnifiedCustomerDirectoryEntry>();
+  const byCpf = new Map<string, UnifiedCustomerDirectoryEntry>();
+  const byEmail = new Map<string, UnifiedCustomerDirectoryEntry>();
+  const byPhone = new Map<string, UnifiedCustomerDirectoryEntry>();
+  const byNameOnly = new Map<string, UnifiedCustomerDirectoryEntry>();
+
+  const indexEntry = (
+    entry: UnifiedCustomerDirectoryEntry,
+    allowAdminEmail = false
+  ) => {
+    if (entry.userId) byUserId.set(entry.userId, entry);
+    const cpfK = normalizeCpfKey(entry.cpf);
+    if (cpfK && !byCpf.has(cpfK)) byCpf.set(cpfK, entry);
+    const emailK = normalizeEmailMatchKey(
+      entry.email,
+      allowAdminEmail ? undefined : adminEmailsSet
+    );
+    if (emailK && !byEmail.has(emailK)) byEmail.set(emailK, entry);
+    const phoneK = normalizePhoneMatchKey(entry.phone);
+    if (phoneK && !byPhone.has(phoneK)) byPhone.set(phoneK, entry);
+    const nameK = normalizeNameMatchKey(entry.name);
+    if (nameK && !byNameOnly.has(nameK)) byNameOnly.set(nameK, entry);
+  };
+
+  const mergePassengersIntoEntry = (
+    entry: UnifiedCustomerDirectoryEntry,
+    paxList?: Array<Record<string, any>>
+  ) => {
+    if (!Array.isArray(paxList) || paxList.length === 0) return;
+    for (const p of paxList) {
+      if (!p) continue;
+      const fullName = String(
+        p.fullName || `${p.firstName || ""} ${p.lastName || ""}`.trim()
+      ).trim();
+      if (!fullName) continue;
+      const nameParts = fullName.split(/\s+/);
+      const firstName = String(p.firstName || nameParts[0] || fullName).trim();
+      const lastName = String(
+        p.lastName || nameParts.slice(1).join(" ") || ""
+      ).trim();
+      const cpfClean = String(p.cpf || p.documentCpfOrPassport || "").trim();
+      const cpfDigits = normalizeCpfKey(cpfClean);
+      const normName = normalizeNameMatchKey(fullName);
+
+      const alreadyExists = entry.frequentPassengers.some((existing) => {
+        const exCpf = normalizeCpfKey(existing.cpf);
+        if (cpfDigits && exCpf) return cpfDigits === exCpf;
+        return normalizeNameMatchKey(existing.fullName) === normName;
+      });
+      if (alreadyExists) continue;
+
+      entry.frequentPassengers.push({
+        id: String(
+          p.id ||
+            p.frequentPassengerId ||
+            `pax-${entry.frequentPassengers.length + 1}-${normName.slice(0, 12)}`
+        ),
+        firstName,
+        lastName,
+        fullName,
+        birthDate: String(p.birthDate || "").trim(),
+        cpf: cpfClean,
+        email: String(p.email || "").trim(),
+        phone: String(p.phone || "").trim(),
+        passport: String(p.passport || "").trim(),
+        passportExpiry: String(p.passportExpiry || "").trim(),
+      });
+    }
+  };
+
+  const findMatchingEntry = (candidate: {
+    userId?: string | null;
+    cpf?: string;
+    email?: string;
+    phone?: string;
+    name?: string;
+  }): UnifiedCustomerDirectoryEntry | null => {
+    if (candidate.userId && byUserId.has(candidate.userId)) {
+      return byUserId.get(candidate.userId)!;
+    }
+    const cpfK = normalizeCpfKey(candidate.cpf);
+    if (cpfK && byCpf.has(cpfK)) return byCpf.get(cpfK)!;
+
+    const emailK = normalizeEmailMatchKey(candidate.email, adminEmailsSet);
+    if (emailK && byEmail.has(emailK)) return byEmail.get(emailK)!;
+
+    const phoneK = normalizePhoneMatchKey(candidate.phone);
+    if (phoneK && byPhone.has(phoneK)) return byPhone.get(phoneK)!;
+
+    // Se o registro ainda não tinha CPF/E-mail/Telefone (ou o anterior só tinha nome), casa por nome completo exato desde que não haja conflito de CPF/Telefone
+    const nameK = normalizeNameMatchKey(candidate.name);
+    if (nameK && byNameOnly.has(nameK)) {
+      const nameMatch = byNameOnly.get(nameK)!;
+      const existingCpf = normalizeCpfKey(nameMatch.cpf);
+      const existingPhone = normalizePhoneMatchKey(nameMatch.phone);
+      const cpfConflict = Boolean(cpfK && existingCpf && cpfK !== existingCpf);
+      const phoneConflict = Boolean(
+        phoneK && existingPhone && phoneK !== existingPhone
+      );
+      if (!cpfConflict && !phoneConflict) {
+        return nameMatch;
+      }
+    }
+
+    return null;
+  };
+
+  // 1) Contas cadastradas no site (`db.users`)
+  for (const u of params.users || []) {
+    const cleanName = String(u.name || "").trim();
+    const cleanEmail = String(u.email || "").trim().toLowerCase();
+    if (!cleanName && !cleanEmail) continue;
+
+    const userFps = cleanEmail
+      ? allFps.filter((fp) => String(fp.userEmail || "").toLowerCase() === cleanEmail)
+      : [];
+    const cleanPhone = String(u.phone || "").trim();
+    const safePhone = cleanPhone.replace(/\D/g, "").endsWith("999990000")
+      ? ""
+      : cleanPhone;
+
+    const entry: UnifiedCustomerDirectoryEntry = {
+      id: u.id,
+      userId: u.id,
+      name: cleanName || cleanEmail,
+      email: cleanEmail.endsWith("@singviagens.local") ? "" : cleanEmail,
+      phone: safePhone,
+      cpf: String(u.cpf || "").trim(),
+      sourceType: "SITE_ACCOUNT",
+      sourceLabel: "Conta Site",
+      quotesCount: 0,
+      openQuotesCount: 0,
+      ordersCount: 0,
+      lastActivityAt: u.createdAt || "1970-01-01T00:00:00.000Z",
+      frequentPassengers: [],
+    };
+    mergePassengersIntoEntry(entry, userFps);
+    entries.push(entry);
+    indexEntry(entry, u.role === "ADMIN");
+  }
+
+  // 2) Cotações Assistidas (`quotes` — ordenadas da mais recente para a mais antiga, incluindo PENDENTES!)
+  const sortedQuotes = [...(params.quotes || [])].sort((a, b) =>
+    String(b.updatedAt || b.createdAt || "").localeCompare(
+      String(a.updatedAt || a.createdAt || "")
+    )
+  );
+
+  for (const q of sortedQuotes) {
+    const cleanName = String(q.customerName || "").trim();
+    const cleanPhone = String(q.customerPhone || "").trim();
+    const safePhone = cleanPhone.replace(/\D/g, "").endsWith("999990000")
+      ? ""
+      : cleanPhone;
+    const cleanEmail = normalizeEmailMatchKey(q.customerEmail, adminEmailsSet);
+    const cleanCpf = String(q.customerCpf || "").trim();
+
+    if (!cleanName && !safePhone && !cleanEmail && !cleanCpf) continue;
+
+    const isOpenQuote =
+      q.status === "RASCUNHO" ||
+      q.status === "COTADA" ||
+      q.status === "ENVIADA_CLIENTE" ||
+      q.status === "APROVADA";
+    const quoteTs = q.updatedAt || q.createdAt || new Date().toISOString();
+    const routeLabel =
+      q.origin && q.destination ? `${q.origin}→${q.destination}` : "";
+
+    let entry = findMatchingEntry({
+      userId: q.customerUserId,
+      cpf: cleanCpf,
+      email: cleanEmail,
+      phone: safePhone,
+      name: cleanName,
+    });
+
+    if (!entry) {
+      const stableKey =
+        normalizeCpfKey(cleanCpf) ||
+        normalizePhoneMatchKey(safePhone) ||
+        cleanEmail ||
+        normalizeNameMatchKey(cleanName) ||
+        q.id;
+      entry = {
+        id: `quote-cust:${stableKey}`,
+        userId: q.customerUserId || null,
+        name: cleanName || cleanEmail || safePhone || "Cliente Cotação",
+        email: cleanEmail,
+        phone: safePhone,
+        cpf: cleanCpf,
+        sourceType: isOpenQuote ? "PENDING_QUOTE" : "PAST_QUOTE",
+        sourceLabel: isOpenQuote ? "Cotação Pendente" : "Cotação Anterior",
+        quotesCount: 0,
+        openQuotesCount: 0,
+        ordersCount: 0,
+        lastActivityAt: quoteTs,
+        frequentPassengers: [],
+      };
+      entries.push(entry);
+    } else {
+      if (!entry.name && cleanName) entry.name = cleanName;
+      if (!entry.phone && safePhone) entry.phone = safePhone;
+      if (!entry.email && cleanEmail) entry.email = cleanEmail;
+      if (!entry.cpf && cleanCpf) entry.cpf = cleanCpf;
+      if (quoteTs > entry.lastActivityAt) {
+        entry.lastActivityAt = quoteTs;
+      }
+    }
+
+    entry.quotesCount += 1;
+    if (isOpenQuote) {
+      entry.openQuotesCount += 1;
+      entry.sourceType = "PENDING_QUOTE";
+      entry.sourceLabel =
+        entry.openQuotesCount > 1
+          ? `${entry.openQuotesCount} Cotações Pendentes`
+          : "Cotação Pendente";
+    } else if (entry.sourceType === "SITE_ACCOUNT" && entry.openQuotesCount === 0) {
+      entry.sourceLabel = "Conta Site • Já Cotou";
+    }
+
+    if (!entry.lastQuoteId) {
+      entry.lastQuoteId = q.id;
+      entry.lastRoute = routeLabel;
+    }
+
+    mergePassengersIntoEntry(entry, q.passengersDetails);
+    indexEntry(entry);
+  }
+
+  // 3) Demandas / Pedidos do CRM (`orders`)
+  const sortedOrders = [...(params.orders || [])].sort((a, b) =>
+    String(b.updatedAt || b.createdAt || "").localeCompare(
+      String(a.updatedAt || a.createdAt || "")
+    )
+  );
+
+  for (const o of sortedOrders) {
+    const cleanName = String(o.customerName || "").trim();
+    const cleanPhone = String(o.customerPhone || "").trim();
+    const safePhone = cleanPhone.replace(/\D/g, "").endsWith("999990000")
+      ? ""
+      : cleanPhone;
+    const cleanEmail = normalizeEmailMatchKey(o.userEmail, adminEmailsSet);
+    const cleanCpf = String(o.payerCpf || "").trim();
+
+    if (!cleanName && !safePhone && !cleanEmail && !cleanCpf) continue;
+
+    const realUserId =
+      o.userId && !String(o.userId).startsWith("assisted-") && byUserId.has(o.userId)
+        ? o.userId
+        : null;
+    const orderTs = o.updatedAt || o.createdAt || "1970-01-01T00:00:00.000Z";
+
+    let entry = findMatchingEntry({
+      userId: realUserId,
+      cpf: cleanCpf,
+      email: cleanEmail,
+      phone: safePhone,
+      name: cleanName,
+    });
+
+    if (!entry) {
+      const stableKey =
+        normalizeCpfKey(cleanCpf) ||
+        normalizePhoneMatchKey(safePhone) ||
+        cleanEmail ||
+        normalizeNameMatchKey(cleanName) ||
+        o.id;
+      entry = {
+        id: `crm-cust:${stableKey}`,
+        userId: realUserId,
+        name: cleanName || cleanEmail || safePhone || "Cliente CRM",
+        email: cleanEmail,
+        phone: safePhone,
+        cpf: cleanCpf,
+        sourceType: "CRM_ORDER",
+        sourceLabel: "Cliente CRM",
+        quotesCount: 0,
+        openQuotesCount: 0,
+        ordersCount: 0,
+        lastActivityAt: orderTs,
+        frequentPassengers: [],
+      };
+      entries.push(entry);
+    } else {
+      if (!entry.name && cleanName) entry.name = cleanName;
+      if (!entry.phone && safePhone) entry.phone = safePhone;
+      if (!entry.email && cleanEmail) entry.email = cleanEmail;
+      if (!entry.cpf && cleanCpf) entry.cpf = cleanCpf;
+      if (orderTs > entry.lastActivityAt) {
+        entry.lastActivityAt = orderTs;
+      }
+    }
+
+    entry.ordersCount += 1;
+    if (!entry.lastRoute && o.origin && o.destination) {
+      entry.lastRoute = `${o.origin}→${o.destination}`;
+    }
+    mergePassengersIntoEntry(entry, o.passengersDetails);
+    indexEntry(entry);
+  }
+
+  // Ordena: 1º Clientes com cotação pendente, 2º Clientes com cotações/pedidos recentes, 3º Alfabético
+  return entries
+    .sort((a, b) => {
+      const aOpen = a.openQuotesCount > 0 ? 1 : 0;
+      const bOpen = b.openQuotesCount > 0 ? 1 : 0;
+      if (aOpen !== bOpen) return bOpen - aOpen;
+
+      const aActive = a.quotesCount + a.ordersCount > 0 ? 1 : 0;
+      const bActive = b.quotesCount + b.ordersCount > 0 ? 1 : 0;
+      if (aActive !== bActive) return bActive - aActive;
+
+      if (aActive && bActive && a.lastActivityAt !== b.lastActivityAt) {
+        return b.lastActivityAt.localeCompare(a.lastActivityAt);
+      }
+
+      return a.name.localeCompare(b.name, "pt-BR");
+    })
+    .slice(0, 400);
+}

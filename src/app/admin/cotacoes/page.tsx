@@ -75,10 +75,18 @@ interface AdminOption {
 
 interface CustomerOption {
   id: string;
+  userId?: string | null;
   name: string;
   email: string;
   phone: string;
   cpf: string;
+  sourceType?: "PENDING_QUOTE" | "PAST_QUOTE" | "CRM_ORDER" | "SITE_ACCOUNT";
+  sourceLabel?: string;
+  quotesCount?: number;
+  openQuotesCount?: number;
+  ordersCount?: number;
+  lastQuoteId?: string;
+  lastRoute?: string;
   frequentPassengers: Array<{
     id: string;
     firstName: string;
@@ -154,6 +162,7 @@ export default function AdminAssistedQuotesPage() {
   const [originatedByAdminEmail, setOriginatedByAdminEmail] = useState("");
   const [contactChannel, setContactChannel] = useState("WHATSAPP");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [customerLookupQuery, setCustomerLookupQuery] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
@@ -454,6 +463,26 @@ export default function AdminAssistedQuotesPage() {
     [customers, selectedCustomerId]
   );
 
+  const filteredCustomerOptions = useMemo(() => {
+    const q = customerLookupQuery.trim().toLowerCase();
+    if (!q) return customers;
+    const qDigits = q.replace(/\D/g, "");
+    return customers.filter((c) => {
+      if (c.id === selectedCustomerId) return true;
+      if (c.name.toLowerCase().includes(q)) return true;
+      if (c.email && c.email.toLowerCase().includes(q)) return true;
+      if (c.lastQuoteId && c.lastQuoteId.toLowerCase().includes(q)) return true;
+      if (qDigits.length >= 3) {
+        const phoneDigits = String(c.phone || "").replace(/\D/g, "");
+        const cpfDigits = String(c.cpf || "").replace(/\D/g, "");
+        if (phoneDigits.includes(qDigits) || cpfDigits.includes(qDigits)) {
+          return true;
+        }
+      }
+      return false;
+    });
+  }, [customers, customerLookupQuery, selectedCustomerId]);
+
   const selectedAdminObj = useMemo(
     () =>
       adminUsers.find(
@@ -480,6 +509,7 @@ export default function AdminAssistedQuotesPage() {
     if (currentAdmin?.email) setOriginatedByAdminEmail(currentAdmin.email);
     setContactChannel("WHATSAPP");
     setSelectedCustomerId("");
+    setCustomerLookupQuery("");
     setCustomerName("");
     setCustomerPhone("");
     setCustomerEmail("");
@@ -650,18 +680,64 @@ export default function AdminAssistedQuotesPage() {
 
   const handleSelectExistingCustomer = (custId: string) => {
     setSelectedCustomerId(custId);
+    if (!custId) return;
     const found = customers.find((c) => c.id === custId);
     if (!found) return;
     setCustomerName(found.name || "");
     setCustomerEmail(found.email || "");
     const cleanFoundPhone = String(found.phone || "").trim();
-    const isFakePlaceholder = cleanFoundPhone.replace(/\D/g, "").endsWith("999990000");
-    if (cleanFoundPhone && !isFakePlaceholder) {
-      setCustomerPhone(cleanFoundPhone);
+    const isFakePlaceholder = cleanFoundPhone
+      .replace(/\D/g, "")
+      .endsWith("999990000");
+    setCustomerPhone(
+      cleanFoundPhone && !isFakePlaceholder ? cleanFoundPhone : ""
+    );
+    setCustomerCpf(found.cpf || "");
+  };
+
+  const handleStartAnotherQuoteForClient = (q: AssistedQuoteItem) => {
+    resetForm();
+    // Localiza cliente correspondente no diretório unificado para carregar também a carteira de passageiros
+    const cleanQPhone = String(q.customerPhone || "").replace(/\D/g, "");
+    const cleanQCpf = String(q.customerCpf || "").replace(/\D/g, "");
+    const cleanQEmail = String(q.customerEmail || "").trim().toLowerCase();
+    const cleanQName = String(q.customerName || "").trim().toLowerCase();
+
+    const matchedCustomer =
+      customers.find(
+        (c) =>
+          (q.customerUserId &&
+            (c.id === q.customerUserId || c.userId === q.customerUserId)) ||
+          (cleanQCpf.length === 11 &&
+            String(c.cpf || "").replace(/\D/g, "") === cleanQCpf) ||
+          (cleanQEmail &&
+            c.email &&
+            c.email.trim().toLowerCase() === cleanQEmail) ||
+          (cleanQPhone.length >= 10 &&
+            String(c.phone || "").replace(/\D/g, "").endsWith(cleanQPhone.slice(-10))) ||
+          (cleanQName && c.name.trim().toLowerCase() === cleanQName)
+      ) || null;
+
+    if (matchedCustomer) {
+      setSelectedCustomerId(matchedCustomer.id);
     }
-    if (found.cpf) {
-      setCustomerCpf(found.cpf);
+    if (q.originatedByAdminEmail) {
+      setOriginatedByAdminEmail(q.originatedByAdminEmail);
     }
+    setContactChannel(q.contactChannel || "WHATSAPP");
+    setCustomerName(q.customerName || matchedCustomer?.name || "");
+    setCustomerPhone(q.customerPhone || matchedCustomer?.phone || "");
+    setCustomerEmail(q.customerEmail || matchedCustomer?.email || "");
+    setCustomerCpf(q.customerCpf || matchedCustomer?.cpf || "");
+    setAdults(q.adults || 1);
+    setChildrenAgesInput((q.childrenAges || []).join(", "));
+    if (Array.isArray(q.passengersDetails) && q.passengersDetails.length > 0) {
+      setPassengers(q.passengersDetails);
+    }
+    setActiveTab("NEW");
+    setFeedbackMsg(
+      `Nova cotação iniciada para ${q.customerName} (cliente da cotação ${q.id})! Escolha o novo destino/datas abaixo.`
+    );
   };
 
   const deriveBaggageSummaryFromSelection = (
@@ -1652,7 +1728,12 @@ export default function AdminAssistedQuotesPage() {
         originatedByAdminEmail: originAdminEmail,
         originatedByAdminName: originAdminName,
         status: nextStep === "SAVE_AND_WHATSAPP" ? "ENVIADA_CLIENTE" : "COTADA",
-        customerUserId: selectedCustomerId || null,
+        customerUserId:
+          selectedCustomerObj?.userId !== undefined
+            ? selectedCustomerObj.userId
+            : selectedCustomerId && !selectedCustomerId.includes(":")
+            ? selectedCustomerId
+            : null,
         customerName,
         customerEmail,
         customerPhone,
@@ -2460,21 +2541,61 @@ export default function AdminAssistedQuotesPage() {
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Vincular Cliente já Cadastrado (Opcional)
-                      </label>
-                      <select
-                        value={selectedCustomerId}
-                        onChange={(e) => handleSelectExistingCustomer(e.target.value)}
-                        className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2.5 text-xs text-[#172C3B]"
-                      >
-                        <option value="">— Cliente novo / preencher manualmente —</option>
-                        {customers.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} {c.phone ? `• ${c.phone}` : ""} ({c.email})
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-[11px] font-bold text-gray-700">
+                          Vincular Cliente já Cadastrado / Cotado ({customers.length})
+                        </label>
+                        {customerLookupQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setCustomerLookupQuery("")}
+                            className="text-[10px] font-bold text-[#BD9472] hover:underline"
+                          >
+                            Limpar filtro
+                          </button>
+                        )}
+                      </div>
+                      <div className="space-y-1.5">
+                        <input
+                          type="text"
+                          value={customerLookupQuery}
+                          onChange={(e) => setCustomerLookupQuery(e.target.value)}
+                          placeholder="Filtrar cliente por nome, WhatsApp, CPF ou COT-..."
+                          className="w-full rounded-xl border border-gray-200 bg-[#FAF8F5] px-3 py-1.5 text-[11px] text-[#172C3B]"
+                        />
+                        <select
+                          value={selectedCustomerId}
+                          onChange={(e) =>
+                            handleSelectExistingCustomer(e.target.value)
+                          }
+                          className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-[#172C3B] font-semibold"
+                        >
+                          <option value="">
+                            — Cliente novo / preencher manualmente ({filteredCustomerOptions.length} disponível/is) —
                           </option>
-                        ))}
-                      </select>
+                          {filteredCustomerOptions.map((c) => {
+                            const tag =
+                              (c.openQuotesCount || 0) > 0
+                                ? `⏳ ${c.sourceLabel || "Cotação Pendente"}${
+                                    c.lastQuoteId
+                                      ? ` (${c.lastQuoteId}${
+                                          c.lastRoute ? ` ${c.lastRoute}` : ""
+                                        })`
+                                      : ""
+                                  }`
+                                : c.sourceLabel || "Cadastrado";
+                            const contact = [c.phone, c.email]
+                              .filter(Boolean)
+                              .join(" • ");
+                            return (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                                {contact ? ` • ${contact}` : ""} — [{tag}]
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
                     </div>
                   </div>
 
@@ -5176,6 +5297,17 @@ export default function AdminAssistedQuotesPage() {
                                 <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
                                 <span>Logística Terrestre</span>
                               </Link>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleStartAnotherQuoteForClient(q)
+                                }
+                                title="Iniciar uma nova cotação com outro destino ou data já aproveitando todos os dados deste cliente"
+                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 hover:bg-amber-100 text-xs font-extrabold text-amber-950 transition"
+                              >
+                                <Plus className="w-3.5 h-3.5 text-amber-700" />
+                                <span>+ Nova Cotação p/ Cliente</span>
+                              </button>
                               {!q.convertedOrderId && (
                                 <button
                                   type="button"

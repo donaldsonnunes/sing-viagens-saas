@@ -15,6 +15,7 @@ import {
   buildAssistedQuoteClientWhatsApp,
   buildDirectCheckoutUrl,
   buildPassengersSummaryFromCounts,
+  buildUnifiedCustomerDirectory,
   computeAssistedQuotePayableAmount,
   computeAssistedQuoteStats,
   normalizeAssistedQuoteStatus,
@@ -100,30 +101,12 @@ export async function GET(request: Request) {
     });
   }
 
-  const customers = db.users.slice(0, 250).map((u) => {
-    const emailLower = (u.email || "").toLowerCase();
-    const userFps = allFrequentPassengers.filter(
-      (fp) => (fp.userEmail || "").toLowerCase() === emailLower
-    );
-    return {
-      id: u.id,
-      name: u.name || "",
-      email: u.email || "",
-      phone: u.phone || "",
-      cpf: u.cpf || "",
-      frequentPassengers: userFps.map((fp) => ({
-        id: fp.id,
-        firstName: fp.firstName,
-        lastName: fp.lastName,
-        fullName: `${fp.firstName} ${fp.lastName}`.trim(),
-        birthDate: fp.birthDate || "",
-        cpf: fp.cpf || "",
-        email: fp.email || "",
-        phone: fp.phone || "",
-        passport: fp.passport || "",
-        passportExpiry: fp.passportExpiry || "",
-      })),
-    };
+  const customers = buildUnifiedCustomerDirectory({
+    users: db.users,
+    quotes,
+    orders: db.orders,
+    frequentPassengers: allFrequentPassengers,
+    adminEmails: adminUsers.map((a) => a.email),
   });
 
   const stats = computeAssistedQuoteStats(quotes);
