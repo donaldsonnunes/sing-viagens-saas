@@ -20,6 +20,10 @@ import {
 } from "@/lib/assistedQuotes";
 import type { FlightOfferResult } from "@/lib/flightEngine";
 import type { SerpBaggageOptionsLookupResult } from "@/lib/googleFlightsSerpService";
+import type {
+  MileRateAuditEvaluation,
+  MileRateAuditSummaryResponse,
+} from "@/lib/mileRateAudit";
 import type { FixedAwardOpportunity } from "@/lib/fixedAwardTable";
 import type { CostOptimizedProgramPlan } from "@/lib/flightGateway";
 import type {
@@ -41,6 +45,7 @@ import {
   FormattedIntegerInput,
 } from "@/components/FormattedValueInputs";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Calendar,
@@ -49,9 +54,11 @@ import {
   ClipboardCopy,
   ExternalLink,
   FileText,
+  GripVertical,
   Image as ImageIcon,
   KanbanSquare,
   Link2,
+  ListFilter,
   MessageCircle,
   Pencil,
   Plane,
@@ -152,10 +159,25 @@ export default function AdminAssistedQuotesPage() {
   const [authError, setAuthError] = useState("");
   const [activeTab, setActiveTab] = useState<"NEW" | "LIST">("NEW");
 
-  // Filtros da Lista
+  // Filtros da Lista & Modo Kanban de Cotações
   const [filterAdminEmail, setFilterAdminEmail] = useState("ALL");
   const [filterStatus, setFilterStatus] = useState("ALL");
   const [searchText, setSearchText] = useState("");
+  const [quotesViewMode, setQuotesViewMode] = useState<"KANBAN" | "LIST">(
+    "KANBAN"
+  );
+  const [draggedQuoteId, setDraggedQuoteId] = useState<string | null>(null);
+  const [dragOverQuoteStatus, setDragOverQuoteStatus] =
+    useState<AssistedQuoteStatus | null>(null);
+
+  // Auditoria de Atualização de Milheiros nas Cotações Registradas
+  const [mileAudit, setMileAudit] =
+    useState<MileRateAuditSummaryResponse | null>(null);
+  const [evaluatingMileAudit, setEvaluatingMileAudit] = useState(false);
+  const [showMileAuditPanel, setShowMileAuditPanel] = useState(false);
+  const [updatingQuoteAuditId, setUpdatingQuoteAuditId] = useState<
+    string | null
+  >(null);
 
   // Estado do Formulário de Cotação Assistida
   const [editingQuoteId, setEditingQuoteId] = useState<string | null>(null);
@@ -292,7 +314,12 @@ export default function AdminAssistedQuotesPage() {
     setLoading(true);
     setAuthError("");
     try {
-      const res = await fetch("/api/admin/assisted-quotes", { cache: "no-store" });
+      const [res, auditRes] = await Promise.all([
+        fetch("/api/admin/assisted-quotes", { cache: "no-store" }),
+        fetch("/api/admin/mile-rate-audit", { cache: "no-store" }).catch(
+          () => null
+        ),
+      ]);
       if (res.status === 401 || res.status === 403) {
         setAuthError(
           "Acesso restrito a usuários administradores. Faça login em /conta com sua conta Admin."
@@ -307,6 +334,12 @@ export default function AdminAssistedQuotesPage() {
       if (data.currentAdmin) {
         setCurrentAdmin(data.currentAdmin);
         setOriginatedByAdminEmail((prev) => prev || data.currentAdmin.email);
+      }
+      if (auditRes && auditRes.ok) {
+        const auditData = await auditRes.json().catch(() => null);
+        if (auditData?.audit) {
+          setMileAudit(auditData.audit);
+        }
       }
     } catch {
       setAuthError("Erro de conexão ao carregar o módulo de cotações.");
@@ -1905,6 +1938,91 @@ export default function AdminAssistedQuotesPage() {
     await loadData();
   };
 
+  const handleEvaluateQuoteMileRates = async () => {
+    setEvaluatingMileAudit(true);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/admin/mile-rate-audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "EVALUATE" }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.audit) {
+        setErrorMsg(
+          data.error || "Não foi possível avaliar os valores de milheiros."
+        );
+        return;
+      }
+      setMileAudit(data.audit);
+      setShowMileAuditPanel(true);
+      const qCount = Number(data.audit.outdatedQuotesCount || 0);
+      setFeedbackMsg(
+        qCount > 0
+          ? `⚠️ Atenção: ${qCount} cotação(ões) aberta(s) está(ão) com proposta inferior ao valor atual do milheiro!`
+          : "✓ Todas as cotações abertas estão compatíveis com os valores atuais de milheiros."
+      );
+    } catch {
+      setErrorMsg("Erro de rede ao avaliar tabela de milheiros.");
+    } finally {
+      setEvaluatingMileAudit(false);
+    }
+  };
+
+  const handleUpdateQuoteMileRateAndResend = async (
+    ev: MileRateAuditEvaluation,
+    openWhatsAppNow: boolean
+  ) => {
+    setUpdatingQuoteAuditId(ev.id);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/admin/mile-rate-audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "UPDATE_AND_RETURN_FOR_RESEND",
+          entityType: "ASSISTED_QUOTE",
+          id: ev.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setErrorMsg(
+          data.error || "Não foi possível atualizar a cotação com o novo milheiro."
+        );
+        return;
+      }
+      if (data.audit) {
+        setMileAudit(data.audit);
+      }
+      if (data.resendWhatsApp) {
+        setWhatsappPreview({
+          quoteId: ev.id,
+          targetPhone: data.resendWhatsApp.targetPhone,
+          formattedMessage: data.resendWhatsApp.formattedMessage,
+          whatsappDeepLink: data.resendWhatsApp.whatsappDeepLink,
+        });
+        if (openWhatsAppNow && data.resendWhatsApp.whatsappDeepLink) {
+          window.open(
+            data.resendWhatsApp.whatsappDeepLink,
+            "_blank",
+            "noopener,noreferrer"
+          );
+        }
+      }
+      await loadData();
+      setFeedbackMsg(
+        `Cotação ${ev.id} atualizada para ${formatBRL(
+          data.newPayableBrl
+        )} e retornada para "Cotada (Pronta p/ Envio)" para reenvio ao cliente!`
+      );
+    } catch {
+      setErrorMsg("Erro de rede ao atualizar cotação.");
+    } finally {
+      setUpdatingQuoteAuditId(null);
+    }
+  };
+
   const handleDeleteQuote = async (quoteId: string) => {
     if (!window.confirm(`Excluir a cotação ${quoteId}?`)) return;
     const res = await fetch("/api/admin/assisted-quotes", {
@@ -2202,6 +2320,17 @@ export default function AdminAssistedQuotesPage() {
     const cost = Number(milesCostTotal || 0);
     return sing > 0 && cost > 0 ? Math.round((sing - cost) * 100) / 100 : 0;
   }, [singTotalPrice, milesCostTotal]);
+
+  const outdatedQuoteMap = useMemo(() => {
+    const map = new Map<string, MileRateAuditEvaluation>();
+    if (!mileAudit) return map;
+    for (const ev of mileAudit.quotesEvaluations) {
+      if (ev.isOutdated) {
+        map.set(ev.id, ev);
+      }
+    }
+    return map;
+  }, [mileAudit]);
 
   return (
     <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] pb-20">
@@ -4986,6 +5115,34 @@ export default function AdminAssistedQuotesPage() {
                     />
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      disabled={evaluatingMileAudit}
+                      onClick={handleEvaluateQuoteMileRates}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border transition shadow-2xs disabled:opacity-60 ${
+                        outdatedQuoteMap.size > 0
+                          ? "bg-red-600 hover:bg-red-700 text-white border-red-700"
+                          : "bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300"
+                      }`}
+                      title="Verifica se o aumento dos valores de milheiros deixou alguma cotação aberta com valor proposto inferior ao cálculo atual"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${
+                          evaluatingMileAudit ? "animate-spin" : ""
+                        }`}
+                      />
+                      <span>
+                        {evaluatingMileAudit
+                          ? "Avaliando Milheiros..."
+                          : "Avaliar Atualização de Milheiros"}
+                      </span>
+                      {outdatedQuoteMap.size > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-white text-red-700 font-mono text-[10px] font-black">
+                          {outdatedQuoteMap.size}
+                        </span>
+                      )}
+                    </button>
+
                     <select
                       value={filterAdminEmail}
                       onChange={(e) => setFilterAdminEmail(e.target.value)}
@@ -5010,8 +5167,182 @@ export default function AdminAssistedQuotesPage() {
                         </option>
                       ))}
                     </select>
+
+                    <div className="inline-flex rounded-xl bg-gray-100 p-1 text-xs font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setQuotesViewMode("KANBAN")}
+                        className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1 transition ${
+                          quotesViewMode === "KANBAN"
+                            ? "bg-[#172C3B] text-white"
+                            : "text-gray-600 hover:text-[#172C3B]"
+                        }`}
+                      >
+                        <KanbanSquare className="w-3.5 h-3.5" />
+                        <span>Kanban</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQuotesViewMode("LIST")}
+                        className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1 transition ${
+                          quotesViewMode === "LIST"
+                            ? "bg-[#172C3B] text-white"
+                            : "text-gray-600 hover:text-[#172C3B]"
+                        }`}
+                      >
+                        <ListFilter className="w-3.5 h-3.5" />
+                        <span>Lista</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
+
+                {/* Painel de Auditoria de Milheiro nas Cotações */}
+                {mileAudit &&
+                  (showMileAuditPanel || outdatedQuoteMap.size > 0) && (
+                    <div
+                      className={`rounded-2xl border-2 p-4 space-y-3 ${
+                        outdatedQuoteMap.size > 0
+                          ? "bg-red-50/80 border-red-300"
+                          : "bg-emerald-50/80 border-emerald-300"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs">
+                          {outdatedQuoteMap.size > 0 ? (
+                            <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
+                          ) : (
+                            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                          )}
+                          <div>
+                            <div className="font-extrabold text-[#172C3B]">
+                              {outdatedQuoteMap.size > 0
+                                ? `${outdatedQuoteMap.size} cotação(ões) aberta(s) com proposta inferior ao valor atual do milheiro`
+                                : "Todas as cotações abertas estão compatíveis com a tabela atual de milheiros"}
+                            </div>
+                            <div className="text-[11px] text-gray-600 font-mono">
+                              LATAM: R${" "}
+                              {Number(
+                                mileAudit.mileCostTable.LATAM || 0
+                              ).toFixed(2)}{" "}
+                              • Smiles: R${" "}
+                              {Number(mileAudit.mileCostTable.GOL || 0).toFixed(
+                                2
+                              )}{" "}
+                              • Azul: R${" "}
+                              {Number(
+                                mileAudit.mileCostTable.AZUL || 0
+                              ).toFixed(2)}{" "}
+                              • Azul Mundo: R${" "}
+                              {Number(
+                                mileAudit.mileCostTable.AZUL_PELO_MUNDO ||
+                                  mileAudit.mileCostTable.OUTRAS ||
+                                  80
+                              ).toFixed(2)}{" "}
+                              • TAP: R${" "}
+                              {Number(mileAudit.mileCostTable.TAP || 0).toFixed(
+                                2
+                              )}{" "}
+                              • AA: R${" "}
+                              {Number(
+                                mileAudit.mileCostTable.AMERICAN || 0
+                              ).toFixed(2)}{" "}
+                              • Iberia: R${" "}
+                              {Number(
+                                mileAudit.mileCostTable.IBERIA || 0
+                              ).toFixed(2)}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowMileAuditPanel(false)}
+                          className="p-1.5 rounded-lg text-gray-500 hover:bg-white/60"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {outdatedQuoteMap.size > 0 && (
+                        <div className="space-y-2">
+                          {Array.from(outdatedQuoteMap.values()).map((ev) => {
+                            const busy = updatingQuoteAuditId === ev.id;
+                            return (
+                              <div
+                                key={ev.id}
+                                className="rounded-xl bg-white border border-red-300 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs"
+                              >
+                                <div>
+                                  <div className="font-extrabold text-[#172C3B] flex flex-wrap items-center gap-1.5">
+                                    <span className="font-mono">{ev.id}</span>
+                                    <span>• {ev.customerName}</span>
+                                    <span>
+                                      ({ev.origin} → {ev.destination})
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded bg-red-100 text-red-900 text-[10px] font-bold">
+                                      {ev.programLabel} a R${" "}
+                                      {ev.appliedCurrentMileRate.toFixed(2)}/mil
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] font-mono text-gray-700 mt-0.5">
+                                    Custo: {formatBRL(ev.recordedMilesCostBrl)}{" "}
+                                    →{" "}
+                                    <strong>
+                                      {formatBRL(ev.recalculatedMilesCostBrl)}
+                                    </strong>{" "}
+                                    | Proposta:{" "}
+                                    <span className="line-through text-red-600">
+                                      {formatBRL(ev.currentPayableBrl)}
+                                    </span>{" "}
+                                    →{" "}
+                                    <strong className="text-emerald-700">
+                                      {formatBRL(ev.recalculatedPayableBrl)}
+                                    </strong>{" "}
+                                    <span className="text-red-700 font-bold">
+                                      (+{formatBRL(ev.proposalShortfallBrl)})
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      handleUpdateQuoteMileRateAndResend(
+                                        ev,
+                                        false
+                                      )
+                                    }
+                                    className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-[#0E1B24] text-[11px] font-extrabold transition disabled:opacity-60"
+                                  >
+                                    {busy
+                                      ? "Atualizando..."
+                                      : `Atualizar p/ ${formatBRL(
+                                          ev.recalculatedPayableBrl
+                                        )} & Voltar p/ Reenvio`}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      handleUpdateQuoteMileRateAndResend(
+                                        ev,
+                                        true
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold transition disabled:opacity-60"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                    <span>Atualizar &amp; Reenviar Zap</span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                 {loading ? (
                   <div className="rounded-2xl bg-white border border-gray-200 p-10 text-center text-sm text-gray-500">
@@ -5031,6 +5362,286 @@ export default function AdminAssistedQuotesPage() {
                       <Plus className="w-3.5 h-3.5 text-[#BD9472]" />
                       <span>Criar Primeira Cotação via Atendente</span>
                     </button>
+                  </div>
+                ) : quotesViewMode === "KANBAN" ? (
+                  /* VISÃO KANBAN DE COTAÇÕES ASSISTIDAS */
+                  <div className="space-y-2">
+                    <div className="text-[11px] text-gray-500 flex items-center gap-1.5 px-1">
+                      <GripVertical className="w-3.5 h-3.5 text-[#BD9472]" />
+                      <span>
+                        Arraste qualquer cotação entre as colunas para atualizar o status, ou use <strong>Avaliar Atualização de Milheiros</strong> para detectar propostas defasadas e retornar para <strong>Cotada (Pronta p/ Envio)</strong>.
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 items-start">
+                      {(
+                        [
+                          "RASCUNHO",
+                          "COTADA",
+                          "ENVIADA_CLIENTE",
+                          "APROVADA",
+                          "CONVERTIDA_DEMANDA",
+                          "RECUSADA",
+                        ] as AssistedQuoteStatus[]
+                      ).map((colSt) => {
+                        const colMeta = ASSISTED_QUOTE_STATUS_META[colSt];
+                        const colQuotes = filteredQuotes.filter((q) =>
+                          colSt === "RECUSADA"
+                            ? q.status === "RECUSADA" || q.status === "EXPIRADA"
+                            : q.status === colSt
+                        );
+                        const isDropHere =
+                          dragOverQuoteStatus === colSt &&
+                          colSt !== "CONVERTIDA_DEMANDA";
+                        return (
+                          <div
+                            key={colSt}
+                            onDragOver={(e) => {
+                              if (colSt === "CONVERTIDA_DEMANDA") return;
+                              e.preventDefault();
+                              if (dragOverQuoteStatus !== colSt) {
+                                setDragOverQuoteStatus(colSt);
+                              }
+                            }}
+                            onDragLeave={(e) => {
+                              if (
+                                !e.currentTarget.contains(
+                                  e.relatedTarget as Node
+                                )
+                              ) {
+                                setDragOverQuoteStatus((cur) =>
+                                  cur === colSt ? null : cur
+                                );
+                              }
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              const qId = draggedQuoteId;
+                              setDraggedQuoteId(null);
+                              setDragOverQuoteStatus(null);
+                              if (!qId || colSt === "CONVERTIDA_DEMANDA") return;
+                              const target = quotes.find((x) => x.id === qId);
+                              if (
+                                !target ||
+                                target.convertedOrderId ||
+                                target.status === colSt
+                              )
+                                return;
+                              void handleQuickStatusChange(qId, colSt);
+                            }}
+                            className={`rounded-2xl bg-white border overflow-hidden shadow-xs transition ${
+                              isDropHere
+                                ? "border-[#BD9472] ring-2 ring-[#BD9472]/40 bg-[#FAF8F5]"
+                                : "border-gray-200"
+                            }`}
+                          >
+                            <div className="px-3.5 py-3 border-b border-gray-200 bg-[#FAF8F5] flex items-center justify-between gap-2">
+                              <div className="text-xs font-extrabold text-[#172C3B] truncate">
+                                {colSt === "RECUSADA"
+                                  ? "Recusada / Expirada"
+                                  : colMeta.shortLabel}
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full bg-white border border-gray-200 font-mono text-xs font-black text-[#172C3B]">
+                                {colQuotes.length}
+                              </span>
+                            </div>
+
+                            <div className="p-2.5 space-y-2.5 min-h-[180px] max-h-[72vh] overflow-y-auto">
+                              {colQuotes.length === 0 ? (
+                                <div className="p-4 rounded-xl border border-dashed border-gray-200 text-center text-[11px] text-gray-400">
+                                  Sem cotações
+                                </div>
+                              ) : (
+                                colQuotes.map((q) => {
+                                  const drift = outdatedQuoteMap.get(q.id);
+                                  const busyAudit =
+                                    updatingQuoteAuditId === q.id;
+                                  const payableVal = Math.max(
+                                    0,
+                                    Number(q.singTotalPrice || 0) -
+                                      Number(q.creditDeductionBrl || 0)
+                                  );
+                                  return (
+                                    <div
+                                      key={q.id}
+                                      draggable={!q.convertedOrderId}
+                                      onDragStart={() =>
+                                        setDraggedQuoteId(q.id)
+                                      }
+                                      onDragEnd={() => {
+                                        setDraggedQuoteId(null);
+                                        setDragOverQuoteStatus(null);
+                                      }}
+                                      className={`rounded-xl border p-3 space-y-2 text-xs transition hover:shadow-sm ${
+                                        drift
+                                          ? drift.severity ===
+                                            "CRITICAL_BELOW_COST"
+                                            ? "border-red-500 border-l-4 bg-red-50/40"
+                                            : "border-amber-400 border-l-4 bg-amber-50/40"
+                                          : "border-gray-200 bg-white hover:border-[#BD9472]"
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span className="font-mono text-[11px] font-black text-[#172C3B]">
+                                          {q.id}
+                                        </span>
+                                        <span className="font-mono text-xs font-black text-emerald-700">
+                                          {formatBRL(payableVal)}
+                                        </span>
+                                      </div>
+
+                                      <div className="font-extrabold text-[#172C3B] truncate">
+                                        {q.customerName}
+                                      </div>
+
+                                      <div className="text-[11px] font-bold text-orange-600">
+                                        {q.origin} → {q.destination} •{" "}
+                                        {q.airline || "Cia"}
+                                      </div>
+
+                                      <div className="text-[10px] text-gray-600 font-mono">
+                                        Ida: {q.departureDate}
+                                        {q.tripType === "ROUND_TRIP" &&
+                                        q.returnDate
+                                          ? ` • Volta: ${q.returnDate}`
+                                          : ""}{" "}
+                                        •{" "}
+                                        {Number(
+                                          q.totalMilesRequired || 0
+                                        ).toLocaleString("pt-BR")}{" "}
+                                        mi
+                                      </div>
+
+                                      {drift && (
+                                        <div className="rounded-lg bg-red-100/80 border border-red-300 p-2 space-y-1.5 text-red-950">
+                                          <div className="text-[10px] font-extrabold leading-tight flex items-center gap-1">
+                                            <AlertTriangle className="w-3 h-3 text-red-600 shrink-0" />
+                                            <span>
+                                              Milheiro subiu: Atual{" "}
+                                              {formatBRL(
+                                                drift.recalculatedPayableBrl
+                                              )}{" "}
+                                              (+
+                                              {formatBRL(
+                                                drift.proposalShortfallBrl
+                                              )}
+                                              )
+                                            </span>
+                                          </div>
+                                          <button
+                                            type="button"
+                                            disabled={busyAudit}
+                                            onClick={() =>
+                                              handleUpdateQuoteMileRateAndResend(
+                                                drift,
+                                                true
+                                              )
+                                            }
+                                            className="w-full py-1 px-2 rounded-md bg-[#0E1B24] hover:bg-[#172C3B] text-[#BD9472] text-[10px] font-extrabold transition disabled:opacity-60"
+                                          >
+                                            {busyAudit
+                                              ? "Atualizando..."
+                                              : "Atualizar & Voltar p/ Reenvio"}
+                                          </button>
+                                        </div>
+                                      )}
+
+                                      <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-gray-100">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleSendExistingWhatsApp(q)
+                                          }
+                                          className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold"
+                                        >
+                                          Zap
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setProposalCardData({
+                                              id: q.id,
+                                              customerName: q.customerName,
+                                              customerPhone: q.customerPhone,
+                                              consultantName:
+                                                q.originatedByAdminName ||
+                                                q.originatedByAdminEmail,
+                                              origin: q.origin,
+                                              destination: q.destination,
+                                              originCity: q.originCity,
+                                              destinationCity:
+                                                q.destinationCity,
+                                              tripType: q.tripType,
+                                              departureDate: q.departureDate,
+                                              returnDate: q.returnDate,
+                                              airline: q.airline,
+                                              flightCode: q.flightCode,
+                                              outboundDepartureTime:
+                                                q.outboundDepartureTime,
+                                              outboundArrivalTime:
+                                                q.outboundArrivalTime,
+                                              returnAirline: q.returnAirline,
+                                              returnFlightCode:
+                                                q.returnFlightCode,
+                                              returnDepartureTime:
+                                                q.returnDepartureTime,
+                                              returnArrivalTime:
+                                                q.returnArrivalTime,
+                                              passengersSummary:
+                                                q.passengersSummary,
+                                              cabinClass: q.cabinClass,
+                                              baggageSummary: q.baggageSummary,
+                                              singTotalPrice: q.singTotalPrice,
+                                              airlineDirectReferencePrice:
+                                                q.airlineDirectReferencePrice,
+                                              savingsAmount: q.savingsAmount,
+                                            })
+                                          }
+                                          className="px-2 py-1 rounded-lg bg-[#172C3B] text-[#BD9472] text-[10px] font-extrabold"
+                                        >
+                                          PNG
+                                        </button>
+                                        {!q.convertedOrderId && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                loadQuoteIntoForm(q)
+                                              }
+                                              className="px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-[#172C3B] text-[10px] font-bold"
+                                            >
+                                              Editar
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                openConvertModal(q)
+                                              }
+                                              className="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-[10px] font-extrabold"
+                                            >
+                                              → CRM
+                                            </button>
+                                          </>
+                                        )}
+                                        {q.convertedOrderId && (
+                                          <Link
+                                            href={`/admin/crm?demandId=${encodeURIComponent(
+                                              q.convertedOrderId
+                                            )}`}
+                                            className="px-2 py-1 rounded-lg bg-emerald-100 text-emerald-900 text-[10px] font-extrabold"
+                                          >
+                                            {q.convertedOrderId}
+                                          </Link>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -5199,6 +5810,55 @@ export default function AdminAssistedQuotesPage() {
                               </div>
                             </div>
                           </div>
+
+                          {/* Alerta na Visão Lista caso o Milheiro tenha subido */}
+                          {(() => {
+                            const drift = outdatedQuoteMap.get(q.id);
+                            if (!drift) return null;
+                            const busy = updatingQuoteAuditId === q.id;
+                            return (
+                              <div className="rounded-xl bg-red-50 border border-red-300 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div className="flex items-center gap-2 text-red-950">
+                                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                                  <span>
+                                    <strong>
+                                      Proposta defasada pelo aumento do milheiro (
+                                      {drift.programLabel}: R${" "}
+                                      {drift.appliedCurrentMileRate.toFixed(2)}
+                                      /mil):
+                                    </strong>{" "}
+                                    valor proposto{" "}
+                                    <span className="line-through">
+                                      {formatBRL(drift.currentPayableBrl)}
+                                    </span>{" "}
+                                    → valor recalculado{" "}
+                                    <strong>
+                                      {formatBRL(drift.recalculatedPayableBrl)}
+                                    </strong>{" "}
+                                    (+{formatBRL(drift.proposalShortfallBrl)})
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    handleUpdateQuoteMileRateAndResend(
+                                      drift,
+                                      true
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold transition disabled:opacity-60"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>
+                                    {busy
+                                      ? "Atualizando..."
+                                      : "Atualizar Valor & Voltar p/ Reenvio (Zap)"}
+                                  </span>
+                                </button>
+                              </div>
+                            );
+                          })()}
 
                           {/* Barra de Ações */}
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

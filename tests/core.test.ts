@@ -3235,3 +3235,173 @@ test("Diretório Unificado de Clientes (/admin/cotacoes): inclui clientes de cot
   assert.equal(directoryDedup[0].email, "delcimar@email.com");
   assert.equal(directoryDedup[0].openQuotesCount, 1);
 });
+
+import {
+  buildUpdatedProposalResendWhatsApp,
+  evaluateAllOpenRecordsForMileRateDrift,
+  evaluateAssistedQuoteMileRateDrift,
+  evaluateCrmDemandMileRateDrift,
+} from "@/lib/mileRateAudit";
+
+test("Auditoria de Milheiros no Kanban: detecta proposta defasada quando milheiro sobe, ignora pagas e monta WhatsApp de reenvio", () => {
+  // Cotação original feita com 100.000 milhas LATAM quando milheiro era R$ 24,00 (custo milhas R$ 2.400 + R$ 108 taxas = R$ 2.508)
+  // Cia referência = R$ 3.508 -> Proposta Sing (50% spread) = R$ 3.008
+  const baseQuote = {
+    id: "COT-MIL100",
+    originatedByAdminEmail: "don@singviagens.com.br",
+    originatedByAdminName: "Don Nunes",
+    createdByAdminEmail: "don@singviagens.com.br",
+    status: "ENVIADA_CLIENTE" as const,
+    customerUserId: null,
+    customerName: "Carlos Evento",
+    customerEmail: "carlos@evento.com",
+    customerPhone: "(48) 99123-4567",
+    customerCpf: "",
+    contactChannel: "WHATSAPP",
+    clientRequestNotes: "",
+    origin: "GRU",
+    destination: "REC",
+    originCity: "São Paulo",
+    destinationCity: "Recife",
+    tripType: "ROUND_TRIP" as const,
+    departureDate: "2027-05-10",
+    returnDate: "2027-05-15",
+    cabinClass: "ECONOMY" as const,
+    adults: 1,
+    childrenAges: [],
+    passengersSummary: "1 Adulto",
+    passengersDetails: [],
+    airline: "LATAM Airlines",
+    flightCode: "LA3410",
+    outboundDepartureTime: "09:00",
+    outboundArrivalTime: "12:05",
+    returnAirline: "LATAM Airlines",
+    returnFlightCode: "LA3415",
+    returnDepartureTime: "16:00",
+    returnArrivalTime: "19:10",
+    totalMilesRequired: 100000,
+    milesCostTotal: 2508,
+    singTotalPrice: 3008,
+    airlineDirectReferencePrice: 3508,
+    savingsAmount: 500,
+    internalNotes: "",
+    createdAt: "2026-12-23T10:00:00.000Z",
+    updatedAt: "2026-12-23T10:00:00.000Z",
+  };
+
+  // 1) Se o milheiro atual ainda for R$ 24,00 (ou menor, ex.: R$ 23,50), NÃO sinaliza como desatualizada
+  const pricingSame = {
+    ...DEFAULT_DB.pricingConfig,
+    mileCostPerThousand: {
+      ...DEFAULT_DB.pricingConfig.mileCostPerThousand,
+      LATAM: 24.0,
+    },
+  };
+  const evalOk = evaluateAssistedQuoteMileRateDrift(baseQuote, pricingSame);
+  assert.ok(evalOk);
+  assert.equal(evalOk!.isOutdated, false);
+  assert.equal(evalOk!.severity, "OK");
+
+  // 2) Se o milheiro LATAM subir de R$ 24,00 para R$ 28,00 -> custo sobe p/ R$ 2.908 (+R$ 400) e proposta recalculada sobe p/ R$ 3.208 (+R$ 200)
+  const pricingHigher = {
+    ...DEFAULT_DB.pricingConfig,
+    mileCostPerThousand: {
+      ...DEFAULT_DB.pricingConfig.mileCostPerThousand,
+      LATAM: 28.0,
+    },
+  };
+  const evalDrift = evaluateAssistedQuoteMileRateDrift(baseQuote, pricingHigher);
+  assert.ok(evalDrift);
+  assert.equal(evalDrift!.isOutdated, true);
+  assert.equal(evalDrift!.severity, "OUTDATED_PROPOSAL");
+  assert.equal(evalDrift!.recalculatedMilesCostBrl, 2908);
+  assert.equal(evalDrift!.recalculatedSingGrossBrl, 3208);
+  assert.equal(evalDrift!.proposalShortfallBrl, 200);
+  assert.equal(evalDrift!.returnToStatusOnUpdate, "COTADA");
+
+  // 3) Se o milheiro disparar p/ R$ 31,00 -> custo milhas+taxas (R$ 3.208) já supera a própria proposta enviada (R$ 3.008) -> CRITICAL_BELOW_COST!
+  const pricingCritical = {
+    ...DEFAULT_DB.pricingConfig,
+    mileCostPerThousand: {
+      ...DEFAULT_DB.pricingConfig.mileCostPerThousand,
+      LATAM: 31.0,
+    },
+  };
+  const evalCrit = evaluateAssistedQuoteMileRateDrift(baseQuote, pricingCritical);
+  assert.ok(evalCrit);
+  assert.equal(evalCrit!.isOutdated, true);
+  assert.equal(evalCrit!.severity, "CRITICAL_BELOW_COST");
+
+  // 4) Demandas do Kanban CRM: sinaliza aberta (EM_ANDAMENTO / PENDENTE), mas ignora PAGAMENTO_REALIZADO ou fornecedor já pago
+  const openDemand = {
+    id: "DEM-OPEN-1",
+    pnr: "AGUARDANDO",
+    userId: "u1",
+    userEmail: "carlos@evento.com",
+    customerName: "Carlos Evento",
+    customerPhone: "(48) 99123-4567",
+    flightCode: "LA3410",
+    airline: "LATAM Airlines",
+    origin: "GRU",
+    destination: "REC",
+    departureDate: "2027-05-10",
+    returnDate: "2027-05-15",
+    passengersSummary: "1 Adulto",
+    passengersCount: 1,
+    totalMilesRequired: 100000,
+    milesCostTotal: 2508,
+    milesPurchaseAmountBrl: 2508,
+    singTotalPrice: 3008,
+    finalAmountBrl: 3008,
+    airlineDirectReferencePrice: 3508,
+    savingsAmount: 500,
+    paymentMethod: "PIX" as const,
+    status: "EM_EMISSAO" as const,
+    demandStatus: "SOLICITACAO_EM_ANDAMENTO" as const,
+    createdAt: "2026-12-23T10:00:00.000Z",
+  };
+  const paidDemand = {
+    ...openDemand,
+    id: "DEM-PAID-2",
+    demandStatus: "PAGAMENTO_REALIZADO" as const,
+    status: "CONFIRMADO" as const,
+  };
+
+  const summary = evaluateAllOpenRecordsForMileRateDrift({
+    orders: [openDemand, paidDemand],
+    quotes: [baseQuote],
+    pricingConfig: pricingHigher,
+  });
+  assert.equal(summary.outdatedDemandsCount, 1);
+  assert.equal(summary.outdatedQuotesCount, 1);
+  assert.equal(summary.totalOutdatedCount, 2);
+  assert.equal(
+    evaluateCrmDemandMileRateDrift(paidDemand, pricingHigher),
+    null
+  );
+
+  // 5) Mensagem WhatsApp de reenvio não vaza milheiro nem custo interno
+  const resendWa = buildUpdatedProposalResendWhatsApp({
+    id: "COT-MIL100",
+    customerName: "Carlos Evento",
+    customerPhone: "(48) 99123-4567",
+    origin: "GRU",
+    destination: "REC",
+    originCity: "São Paulo",
+    destinationCity: "Recife",
+    departureDate: "2027-05-10",
+    returnDate: "2027-05-15",
+    airline: "LATAM Airlines",
+    flightCode: "LA3410",
+    passengersSummary: "1 Adulto",
+    previousPayableBrl: 3008,
+    updatedGrossBrl: 3208,
+    updatedPayableBrl: 3208,
+    airlineDirectReferenceBrl: 3508,
+  });
+  assert.match(resendWa.formattedMessage, /ATUALIZAÇÃO DE TARIFA/);
+  assert.match(resendWa.formattedMessage, /3\.208,00/);
+  assert.match(resendWa.formattedMessage, /Franquia de Bagagem:/);
+  assert.doesNotMatch(resendWa.formattedMessage, /28,00/);
+  assert.doesNotMatch(resendWa.formattedMessage, /2\.908/);
+});

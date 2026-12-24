@@ -61,6 +61,10 @@ import {
 } from "@/lib/cardInstallments";
 import { generateBacenPixPayload } from "@/lib/pixEmv";
 import { parseAirlineConfirmationText } from "@/lib/ticketConfirmationParser";
+import type {
+  MileRateAuditEvaluation,
+  MileRateAuditSummaryResponse,
+} from "@/lib/mileRateAudit";
 
 interface CrmAuditEntry {
   at: string;
@@ -271,6 +275,20 @@ export default function AdminCrmPage() {
     pnrOnlyDeepLink?: string;
   } | null>(null);
 
+  // Auditoria de Atualização de Milheiros (sinaliza propostas inferiores ao valor atual e retorna p/ reenvio)
+  const [mileAudit, setMileAudit] =
+    useState<MileRateAuditSummaryResponse | null>(null);
+  const [evaluatingMileAudit, setEvaluatingMileAudit] = useState(false);
+  const [showMileAuditPanel, setShowMileAuditPanel] = useState(false);
+  const [updatingAuditKey, setUpdatingAuditKey] = useState<string | null>(null);
+  const [boardResendWhatsapp, setBoardResendWhatsapp] = useState<{
+    id: string;
+    entityType: "CRM_DEMAND" | "ASSISTED_QUOTE";
+    targetPhone: string;
+    formattedMessage: string;
+    whatsappDeepLink: string;
+  } | null>(null);
+
   const selectedDemand = useMemo(
     () => demands.find((d) => d.id === selectedId) || null,
     [demands, selectedId]
@@ -280,9 +298,12 @@ export default function AdminCrmPage() {
     setLoading(true);
     setAuthError("");
     try {
-      const [res, remRes] = await Promise.all([
+      const [res, remRes, auditRes] = await Promise.all([
         fetch("/api/admin/demands", { cache: "no-store" }),
         fetch("/api/admin/checkin-reminders?hours=72", { cache: "no-store" }).catch(
+          () => null
+        ),
+        fetch("/api/admin/mile-rate-audit", { cache: "no-store" }).catch(
           () => null
         ),
       ]);
@@ -308,10 +329,117 @@ export default function AdminCrmPage() {
           setCheckinReminders(remData.reminders);
         }
       }
+      if (auditRes && auditRes.ok) {
+        const auditData = await auditRes.json().catch(() => null);
+        if (auditData?.audit) {
+          setMileAudit(auditData.audit);
+        }
+      }
     } catch {
       setAuthError("Erro de conexão ao carregar demandas do CRM.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleEvaluateMileRates = async () => {
+    setEvaluatingMileAudit(true);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/admin/mile-rate-audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "EVALUATE" }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.audit) {
+        setBoardToast(
+          data.error || "Não foi possível avaliar os valores de milheiros."
+        );
+        return;
+      }
+      setMileAudit(data.audit);
+      setShowMileAuditPanel(true);
+      const count = Number(data.audit.totalOutdatedCount || 0);
+      setBoardToast(
+        count > 0
+          ? `⚠️ Atenção: ${count} proposta(s)/demanda(s) identificada(s) com valor inferior ao milheiro atual!`
+          : "✓ Todas as demandas e cotações abertas estão atualizadas com a tabela vigente de milheiros."
+      );
+    } catch {
+      setBoardToast("Erro de rede ao avaliar tabela de milheiros.");
+    } finally {
+      setEvaluatingMileAudit(false);
+    }
+  };
+
+  const handleUpdateOutdatedAndReturnForResend = async (
+    ev: MileRateAuditEvaluation,
+    openWhatsAppNow: boolean
+  ) => {
+    const key = `${ev.entityType}:${ev.id}`;
+    setUpdatingAuditKey(key);
+    try {
+      const res = await fetch("/api/admin/mile-rate-audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "UPDATE_AND_RETURN_FOR_RESEND",
+          entityType: ev.entityType,
+          id: ev.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setBoardToast(
+          data.error || "Não foi possível atualizar a cotação/demanda."
+        );
+        return;
+      }
+      if (data.audit) {
+        setMileAudit(data.audit);
+      }
+      if (data.resendWhatsApp) {
+        setBoardResendWhatsapp({
+          id: ev.id,
+          entityType: ev.entityType,
+          targetPhone: data.resendWhatsApp.targetPhone,
+          formattedMessage: data.resendWhatsApp.formattedMessage,
+          whatsappDeepLink: data.resendWhatsApp.whatsappDeepLink,
+        });
+        if (selectedId === ev.id) {
+          setFormStatus("SOLICITACAO_PENDENTE");
+          setFormMilesPurchaseAmount(String(ev.recalculatedMilesCostBrl));
+          setFormFinalAmount(String(data.newPayableBrl));
+          setLastWhatsappDispatch({
+            whatsappSent: false,
+            targetPhone: data.resendWhatsApp.targetPhone,
+            formattedMessage: data.resendWhatsApp.formattedMessage,
+            whatsappDeepLink: data.resendWhatsApp.whatsappDeepLink,
+          });
+        }
+        if (openWhatsAppNow && data.resendWhatsApp.whatsappDeepLink) {
+          window.open(
+            data.resendWhatsApp.whatsappDeepLink,
+            "_blank",
+            "noopener,noreferrer"
+          );
+        }
+      }
+      await loadDemands();
+      setBoardToast(
+        ev.entityType === "CRM_DEMAND"
+          ? `✓ Demanda ${ev.id} atualizada para ${formatBRL(
+              data.newPayableBrl
+            )} e retornada para Solicitação Pendente p/ reenvio ao cliente!`
+          : `✓ Cotação ${ev.id} atualizada para ${formatBRL(
+              data.newPayableBrl
+            )} e retornada para Cotada (Pronta p/ Reenvio)!`
+      );
+    } catch {
+      setBoardToast("Erro de rede ao atualizar e retornar para reenvio.");
+    } finally {
+      setUpdatingAuditKey(null);
     }
   };
 
@@ -954,6 +1082,22 @@ export default function AdminCrmPage() {
     return { critical, warning };
   }, [demands, nowMs]);
 
+  const outdatedDemandMap = useMemo(() => {
+    const map = new Map<string, MileRateAuditEvaluation>();
+    if (!mileAudit) return map;
+    for (const ev of mileAudit.demandsEvaluations) {
+      if (ev.isOutdated) {
+        map.set(ev.id, ev);
+      }
+    }
+    return map;
+  }, [mileAudit]);
+
+  const outdatedQuotesList = useMemo(
+    () => (mileAudit?.quotesEvaluations || []).filter((e) => e.isOutdated),
+    [mileAudit]
+  );
+
   const selectedSupplierObj = useMemo(
     () => suppliers.find((s) => s.id === formSellerId) || null,
     [suppliers, formSellerId]
@@ -1301,6 +1445,33 @@ export default function AdminCrmPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={evaluatingMileAudit}
+                  onClick={handleEvaluateMileRates}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border transition shadow-2xs disabled:opacity-60 ${
+                    (mileAudit?.totalOutdatedCount || 0) > 0
+                      ? "bg-red-600 hover:bg-red-700 text-white border-red-700"
+                      : "bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300"
+                  }`}
+                  title="Recalcula todas as demandas abertas do Kanban e cotações pendentes com a tabela atual de milheiros e sinaliza propostas defasadas"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      evaluatingMileAudit ? "animate-spin" : ""
+                    }`}
+                  />
+                  <span>
+                    {evaluatingMileAudit
+                      ? "Avaliando Milheiros..."
+                      : "Avaliar Atualização de Milheiros"}
+                  </span>
+                  {(mileAudit?.totalOutdatedCount || 0) > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-white text-red-700 font-mono text-[10px] font-black">
+                      {mileAudit?.totalOutdatedCount}
+                    </span>
+                  )}
+                </button>
                 {statusFilter !== "ALL" && (
                   <button
                     type="button"
@@ -1363,6 +1534,234 @@ export default function AdminCrmPage() {
                 </button>
               </div>
             )}
+
+            {/* Prévia rápida de WhatsApp de Reenvio após Reajuste de Milheiro */}
+            {boardResendWhatsapp && (
+              <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-400 p-4 space-y-2.5 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold text-emerald-950">
+                    📲 Proposta Atualizada Pronta para Reenvio ao Cliente —{" "}
+                    <span className="font-mono">{boardResendWhatsapp.id}</span>
+                    {boardResendWhatsapp.targetPhone
+                      ? ` (${boardResendWhatsapp.targetPhone})`
+                      : ""}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText(
+                          "board-resend-wa",
+                          boardResendWhatsapp.formattedMessage
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-xs font-bold"
+                    >
+                      {copiedKey === "board-resend-wa" ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <ClipboardCopy className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {copiedKey === "board-resend-wa"
+                          ? "Copiada!"
+                          : "Copiar Mensagem"}
+                      </span>
+                    </button>
+                    <a
+                      href={boardResendWhatsapp.whatsappDeepLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Reenviar no WhatsApp Agora</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setBoardResendWhatsapp(null)}
+                      className="p-1 rounded-lg text-emerald-800 hover:bg-emerald-100"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <pre className="whitespace-pre-wrap text-[11px] font-sans bg-white rounded-xl border border-emerald-200 p-3 text-gray-800 max-h-48 overflow-y-auto">
+                  {boardResendWhatsapp.formattedMessage}
+                </pre>
+              </div>
+            )}
+
+            {/* Painel de Auditoria de Atualização de Milheiros (Kanban CRM + Cotações Pendentes) */}
+            {mileAudit &&
+              (showMileAuditPanel || mileAudit.totalOutdatedCount > 0) && (
+                <div
+                  className={`rounded-2xl border-2 p-4 space-y-3 shadow-xs ${
+                    mileAudit.totalOutdatedCount > 0
+                      ? "bg-red-50/80 border-red-300"
+                      : "bg-emerald-50/80 border-emerald-300"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      {mileAudit.totalOutdatedCount > 0 ? (
+                        <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
+                      ) : (
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                      )}
+                      <div>
+                        <div className="font-extrabold text-[#172C3B]">
+                          {mileAudit.totalOutdatedCount > 0
+                            ? `Auditoria de Milheiros: ${mileAudit.totalOutdatedCount} cotação(ões)/demanda(s) com proposta inferior ao milheiro atual`
+                            : `Auditoria de Milheiros: todas as ${mileAudit.totalOpenEvaluated} propostas abertas estão atualizadas`}
+                        </div>
+                        <div className="text-[11px] text-gray-600 font-mono">
+                          Tabela vigente → LATAM: R${" "}
+                          {Number(mileAudit.mileCostTable.LATAM || 0).toFixed(2)} •
+                          Smiles: R${" "}
+                          {Number(mileAudit.mileCostTable.GOL || 0).toFixed(2)} •
+                          Azul: R${" "}
+                          {Number(mileAudit.mileCostTable.AZUL || 0).toFixed(2)} •
+                          Azul Mundo: R${" "}
+                          {Number(
+                            mileAudit.mileCostTable.AZUL_PELO_MUNDO ||
+                              mileAudit.mileCostTable.OUTRAS ||
+                              80
+                          ).toFixed(2)}{" "}
+                          • TAP: R${" "}
+                          {Number(mileAudit.mileCostTable.TAP || 0).toFixed(2)} •
+                          AA: R${" "}
+                          {Number(mileAudit.mileCostTable.AMERICAN || 0).toFixed(2)}{" "}
+                          • Iberia: R${" "}
+                          {Number(mileAudit.mileCostTable.IBERIA || 0).toFixed(2)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={evaluatingMileAudit}
+                        onClick={handleEvaluateMileRates}
+                        className="px-3 py-1.5 rounded-xl bg-white border border-gray-300 hover:border-[#172C3B] text-[11px] font-bold text-[#172C3B]"
+                      >
+                        Reavaliar Agora
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowMileAuditPanel(false)}
+                        className="p-1.5 rounded-lg text-gray-500 hover:bg-white/60"
+                        title="Minimizar painel"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {mileAudit.totalOutdatedCount > 0 && (
+                    <div className="space-y-2">
+                      {[
+                        ...Array.from(outdatedDemandMap.values()),
+                        ...outdatedQuotesList,
+                      ].map((ev) => {
+                        const rowKey = `${ev.entityType}:${ev.id}`;
+                        const busy = updatingAuditKey === rowKey;
+                        return (
+                          <div
+                            key={rowKey}
+                            className={`rounded-xl bg-white border p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs ${
+                              ev.severity === "CRITICAL_BELOW_COST"
+                                ? "border-red-400 ring-1 ring-red-200"
+                                : "border-amber-300"
+                            }`}
+                          >
+                            <div className="space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                                    ev.entityType === "CRM_DEMAND"
+                                      ? "bg-[#172C3B] text-[#BD9472]"
+                                      : "bg-sky-100 text-sky-900"
+                                  }`}
+                                >
+                                  {ev.entityType === "CRM_DEMAND"
+                                    ? "Demanda Kanban"
+                                    : "Cotação Pendente"}
+                                </span>
+                                <span className="font-mono font-black text-[#172C3B]">
+                                  {ev.id}
+                                </span>
+                                {ev.severity === "CRITICAL_BELOW_COST" ? (
+                                  <span className="px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-extrabold">
+                                    🚨 Proposta abaixo do custo atual!
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-extrabold">
+                                    ⚠️ Proposta defasada
+                                  </span>
+                                )}
+                                <span className="font-bold text-[#172C3B]">
+                                  {ev.customerName} • {ev.origin} → {ev.destination}
+                                </span>
+                                <span className="text-[11px] text-gray-500">
+                                  ({ev.programLabel} •{" "}
+                                  {ev.totalMilesRequired.toLocaleString("pt-BR")} mi a
+                                  R$ {ev.appliedCurrentMileRate.toFixed(2)}/mil)
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-gray-700 font-mono">
+                                Custo milhas+taxas:{" "}
+                                {formatBRL(ev.recordedMilesCostBrl)} →{" "}
+                                <strong>
+                                  {formatBRL(ev.recalculatedMilesCostBrl)}
+                                </strong>{" "}
+                                | Proposta cliente:{" "}
+                                <span className="line-through text-red-600">
+                                  {formatBRL(ev.currentPayableBrl)}
+                                </span>{" "}
+                                →{" "}
+                                <strong className="text-emerald-700">
+                                  {formatBRL(ev.recalculatedPayableBrl)}
+                                </strong>{" "}
+                                <span className="text-red-700 font-bold">
+                                  (+{formatBRL(ev.proposalShortfallBrl)})
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleUpdateOutdatedAndReturnForResend(ev, false)
+                                }
+                                className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-[#0E1B24] text-[11px] font-extrabold transition disabled:opacity-60"
+                              >
+                                {busy
+                                  ? "Atualizando..."
+                                  : `Atualizar p/ ${formatBRL(
+                                      ev.recalculatedPayableBrl
+                                    )} & Voltar p/ Reenvio`}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleUpdateOutdatedAndReturnForResend(ev, true)
+                                }
+                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold transition disabled:opacity-60"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>Atualizar &amp; Reenviar Zap</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
             {viewMode === "LEADS" ? (
               <CrmLeadIntelligenceTab />
@@ -1592,6 +1991,55 @@ export default function AdminCrmPage() {
                                       {formatBRL(d.finalAmountBrl ?? d.singTotalPrice)}
                                     </span>
                                   </div>
+
+                                  {(() => {
+                                    const drift = outdatedDemandMap.get(d.id);
+                                    if (!drift) return null;
+                                    const busy =
+                                      updatingAuditKey === `CRM_DEMAND:${d.id}`;
+                                    return (
+                                      <div
+                                        onClick={(e) => e.stopPropagation()}
+                                        className={`mt-1.5 rounded-lg border p-2 space-y-1.5 ${
+                                          drift.severity ===
+                                          "CRITICAL_BELOW_COST"
+                                            ? "bg-red-100/90 border-red-400 text-red-950"
+                                            : "bg-amber-50 border-amber-300 text-amber-950"
+                                        }`}
+                                      >
+                                        <div className="text-[10px] font-extrabold leading-tight flex items-center gap-1">
+                                          <AlertTriangle className="w-3 h-3 shrink-0 text-red-600" />
+                                          <span>
+                                            Milheiro subiu: Atual{" "}
+                                            {formatBRL(
+                                              drift.recalculatedPayableBrl
+                                            )}{" "}
+                                            (+
+                                            {formatBRL(
+                                              drift.proposalShortfallBrl
+                                            )}
+                                            )
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            void handleUpdateOutdatedAndReturnForResend(
+                                              drift,
+                                              true
+                                            );
+                                          }}
+                                          className="w-full py-1 px-2 rounded-md bg-[#0E1B24] hover:bg-[#172C3B] text-[#BD9472] text-[10px] font-extrabold transition disabled:opacity-60"
+                                        >
+                                          {busy
+                                            ? "Atualizando..."
+                                            : "Atualizar & Voltar p/ Reenvio"}
+                                        </button>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               );
                             })
@@ -1808,6 +2256,68 @@ export default function AdminCrmPage() {
                   {errorMsg}
                 </div>
               )}
+
+              {/* Alerta de Milheiro Desatualizado dentro do Drawer da Demanda */}
+              {(() => {
+                const drift = outdatedDemandMap.get(selectedDemand.id);
+                if (!drift) return null;
+                const busy =
+                  updatingAuditKey === `CRM_DEMAND:${selectedDemand.id}`;
+                return (
+                  <div className="rounded-2xl bg-red-50 border-2 border-red-300 p-4 space-y-2.5 text-xs">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                      <div>
+                        <div className="font-extrabold text-red-950">
+                          ⚠️ Valor Proposto Defasado pela Alta do Milheiro (
+                          {drift.programLabel}: R${" "}
+                          {drift.appliedCurrentMileRate.toFixed(2)}/mil)
+                        </div>
+                        <p className="text-[11px] text-red-900 mt-0.5">
+                          Custo milhas+taxas subiu de{" "}
+                          <strong>
+                            {formatBRL(drift.recordedMilesCostBrl)}
+                          </strong>{" "}
+                          para{" "}
+                          <strong>
+                            {formatBRL(drift.recalculatedMilesCostBrl)}
+                          </strong>
+                          . A proposta atual (
+                          <strong>{formatBRL(drift.currentPayableBrl)}</strong>)
+                          está{" "}
+                          <strong>
+                            {formatBRL(drift.proposalShortfallBrl)} abaixo
+                          </strong>{" "}
+                          do valor recalculado (
+                          <strong>
+                            {formatBRL(drift.recalculatedPayableBrl)}
+                          </strong>
+                          ).
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          handleUpdateOutdatedAndReturnForResend(drift, true)
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition disabled:opacity-60"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>
+                          {busy
+                            ? "Atualizando..."
+                            : `Atualizar p/ ${formatBRL(
+                                drift.recalculatedPayableBrl
+                              )}, Voltar p/ Pendente & Reenviar Zap`}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* 1. Dados da Solicitação (Preenchidos Automaticamente) */}
               <div className="rounded-2xl bg-[#FAF8F5] border border-gray-200 p-4 space-y-3">
