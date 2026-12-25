@@ -35,16 +35,51 @@ import { notifyTeamNewTravelDemand } from "@/lib/alertNotifier";
 import { sendCrmDemandCreatedEmail } from "@/lib/crmEmailNotifier";
 import { sendClientRequestReceivedEmail } from "@/lib/clientEmailNotifier";
 import { isSameCityAirports } from "@/data/airports";
+import {
+  isMetaWhatsAppCloudConfigured,
+  sendMetaWhatsAppText,
+} from "@/lib/whatsappCloudApi";
+import { recordWhatsAppMessageInSupabase } from "@/lib/whatsappInboxDb";
 
 async function dispatchWhatsAppWebhookIfConfigured(payload: {
   type: string;
   phone: string;
+  customerName?: string;
   message: string;
   quoteId: string;
+  sentByAdminEmail?: string;
 }): Promise<boolean> {
+  if (!payload.phone) return false;
+
+  // 1) Prioridade: API Oficial Meta Cloud API (grava histórico na Caixa de Entrada Unificada)
+  if (isMetaWhatsAppCloudConfigured()) {
+    const metaRes = await sendMetaWhatsAppText({
+      toPhone: payload.phone,
+      body: payload.message,
+    });
+    await recordWhatsAppMessageInSupabase({
+      metaMessageId: metaRes.messageId || null,
+      phoneDigits: payload.phone,
+      contactName: payload.customerName || "",
+      direction: "OUTBOUND",
+      sourceChannel: "ADMIN_PANEL",
+      messageType: "TEXT",
+      bodyText: payload.message,
+      deliveryStatus: metaRes.ok ? "SENT" : "FAILED",
+      errorDetail: metaRes.error || "",
+      linkedQuoteId: payload.quoteId,
+      sentByAdminEmail: payload.sentByAdminEmail || "",
+      isReadByTeam: true,
+    });
+    if (metaRes.ok) {
+      return true;
+    }
+  }
+
+  // 2) Fallback: Webhook customizado externo
   const webhookUrl = process.env.WHATSAPP_WEBHOOK_URL?.trim();
   const webhookToken = process.env.WHATSAPP_WEBHOOK_TOKEN?.trim();
-  if (!webhookUrl || !payload.phone) return false;
+  if (!webhookUrl) return false;
   try {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -123,7 +158,10 @@ export async function GET(request: Request) {
       name: session.name || session.email,
       adminProfile: session.adminProfile || "SUPER_ADMIN",
     },
-    whatsappWebhookConfigured: Boolean(process.env.WHATSAPP_WEBHOOK_URL?.trim()),
+    whatsappWebhookConfigured: Boolean(
+      isMetaWhatsAppCloudConfigured() || process.env.WHATSAPP_WEBHOOK_URL?.trim()
+    ),
+    metaCloudConfigured: isMetaWhatsAppCloudConfigured(),
   });
 }
 
@@ -522,8 +560,10 @@ export async function POST(request: Request) {
       const webhookSent = await dispatchWhatsAppWebhookIfConfigured({
         type: "ASSISTED_QUOTE_PROPOSAL",
         phone: proposal.targetPhone,
+        customerName: existing.customerName,
         message: proposal.formattedMessage,
         quoteId: existing.id,
+        sentByAdminEmail: session.email,
       });
 
       const nextStatus =

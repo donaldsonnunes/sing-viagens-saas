@@ -52,6 +52,7 @@ import {
 } from "@/components/TicketShareImageModal";
 import { CrmLeadIntelligenceTab } from "@/components/CrmLeadIntelligenceTab";
 import { CrmPostSaleDrawerSection } from "@/components/CrmPostSaleDrawerSection";
+import { WhatsAppOfficialInboxPanel } from "@/components/WhatsAppOfficialInboxPanel";
 import type { PostSaleEventItem } from "@/lib/postSaleAdjustments";
 import type { CheckinReminderCandidate } from "@/lib/checkinReminders";
 import {
@@ -203,7 +204,9 @@ export default function AdminCrmPage() {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState("");
-  const [viewMode, setViewMode] = useState<"KANBAN" | "LIST" | "LEADS">("KANBAN");
+  const [viewMode, setViewMode] = useState<
+    "KANBAN" | "LIST" | "LEADS" | "WHATSAPP"
+  >("KANBAN");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [defaults, setDefaults] = useState({
@@ -450,6 +453,8 @@ export default function AdminCrmPage() {
         .toLowerCase();
       if (tab === "leads") {
         setViewMode("LEADS");
+      } else if (tab === "whatsapp" || tab === "zap") {
+        setViewMode("WHATSAPP");
       } else if (tab === "list" || tab === "lista") {
         setViewMode("LIST");
       }
@@ -1518,6 +1523,18 @@ export default function AdminCrmPage() {
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>Leads &amp; Intenções</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("WHATSAPP")}
+                    className={`px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 transition ${
+                      viewMode === "WHATSAPP"
+                        ? "bg-[#0E1B24] text-[#25D366]"
+                        : "text-gray-600 hover:text-emerald-700"
+                    }`}
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>WhatsApp Oficial</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -1763,7 +1780,9 @@ export default function AdminCrmPage() {
                 </div>
               )}
 
-            {viewMode === "LEADS" ? (
+            {viewMode === "WHATSAPP" ? (
+              <WhatsAppOfficialInboxPanel />
+            ) : viewMode === "LEADS" ? (
               <CrmLeadIntelligenceTab />
             ) : loading ? (
               <div className="rounded-2xl bg-white border border-gray-200 p-12 text-center text-sm text-gray-500">

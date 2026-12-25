@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "crypto";
 import {
   buildMetaTemplatePayload,
+  detectQuoteApprovalIntent,
   normalizeBrazilianPhoneForMeta,
+  normalizeBrPhoneCanonicalKey,
+  parseMetaWebhookPayload,
+  verifyMetaWebhookSignature,
 } from "@/lib/whatsappCloudApi";
 import {
   calculateLeadScore,
@@ -3543,4 +3548,113 @@ test("Cotação de Hotéis Ao Vivo (Google Hotels) & Pacote Voo + Hotel: normali
   assert.match(waHotelOnly.formattedMessage, /COTAÇÃO DE HOSPEDAGEM/);
   assert.match(waHotelOnly.formattedMessage, /Radisson Paulista/);
   assert.doesNotMatch(waHotelOnly.formattedMessage, /RESUMO DO ITINERÁRIO AÉREO/);
+});
+
+test("WhatsApp Oficial Meta + Coexistência (v5.5): parseia mensagens recebidas, espelhos do celular (smb_message_echoes), status, 9º dígito BR e HMAC", () => {
+  // Casamento canônico de números brasileiros com e sem nono dígito
+  assert.equal(
+    normalizeBrPhoneCanonicalKey("(48) 99180-7905"),
+    normalizeBrPhoneCanonicalKey("554891807905")
+  );
+
+  // Detecção de intenção de aprovação da cotação pelo cliente
+  assert.equal(
+    detectQuoteApprovalIntent("Olá! QUERO EMITIR essa passagem, segue CPF"),
+    true
+  );
+  assert.equal(detectQuoteApprovalIntent("Pode reservar o hotel!"), true);
+  assert.equal(
+    detectQuoteApprovalIntent("Vou verificar com minha esposa e te aviso"),
+    false
+  );
+
+  // Validação HMAC X-Hub-Signature-256 em tempo constante
+  const rawBody = JSON.stringify({ object: "whatsapp_business_account" });
+  const secret = "meta_secret_sing_2026";
+  const validSig =
+    "sha256=" +
+    crypto.createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
+  assert.equal(verifyMetaWebhookSignature(rawBody, validSig, secret), true);
+  assert.equal(
+    verifyMetaWebhookSignature(
+      rawBody,
+      "sha256=0000000000000000000000000000000000000000000000000000000000000000",
+      secret
+    ),
+    false
+  );
+
+  // Webhook combinado: mensagem recebida + espelho de mensagem enviada pelo celular (Coexistência) + leitura (read)
+  const webhookPayload = {
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        id: "WABA-1",
+        changes: [
+          {
+            field: "messages",
+            value: {
+              contacts: [
+                {
+                  wa_id: "5531999887766",
+                  profile: { name: "Delcimar Nunes" },
+                },
+              ],
+              messages: [
+                {
+                  from: "5531999887766",
+                  id: "wamid.INBOUND123",
+                  timestamp: "1766650000",
+                  type: "text",
+                  text: { body: "QUERO EMITIR! Seguem os dados." },
+                },
+              ],
+              statuses: [
+                {
+                  id: "wamid.OUTBOUND999",
+                  status: "read",
+                  timestamp: "1766650060",
+                  recipient_id: "5531999887766",
+                },
+              ],
+            },
+          },
+          {
+            field: "smb_message_echoes",
+            value: {
+              message_echoes: [
+                {
+                  from: "5548991807905",
+                  to: "5531999887766",
+                  id: "wamid.ECHO_PHONE_777",
+                  timestamp: "1766650120",
+                  type: "text",
+                  text: {
+                    body: "Perfeito, Delcimar! Já iniciei sua emissão por aqui.",
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  const parsed = parseMetaWebhookPayload(webhookPayload);
+  assert.equal(parsed.inboundMessages.length, 1);
+  assert.equal(parsed.inboundMessages[0].metaMessageId, "wamid.INBOUND123");
+  assert.equal(parsed.inboundMessages[0].contactName, "Delcimar Nunes");
+  assert.match(parsed.inboundMessages[0].bodyText, /QUERO EMITIR/);
+
+  assert.equal(parsed.coexistenceEchoes.length, 1);
+  assert.equal(
+    parsed.coexistenceEchoes[0].metaMessageId,
+    "wamid.ECHO_PHONE_777"
+  );
+  assert.equal(parsed.coexistenceEchoes[0].toPhoneDigits, "5531999887766");
+  assert.match(parsed.coexistenceEchoes[0].bodyText, /iniciei sua emissão/);
+
+  assert.equal(parsed.statusUpdates.length, 1);
+  assert.equal(parsed.statusUpdates[0].status, "READ");
 });

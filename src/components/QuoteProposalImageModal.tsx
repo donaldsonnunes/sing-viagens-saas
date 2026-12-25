@@ -7,6 +7,7 @@ import {
   Download,
   Image as ImageIcon,
   MessageCircle,
+  Send,
   Share2,
   X,
 } from "lucide-react";
@@ -631,6 +632,8 @@ export function QuoteProposalImageModal({
   const [blob, setBlob] = useState<Blob | null>(null);
   const [rendering, setRendering] = useState(true);
   const [statusMsg, setStatusMsg] = useState("");
+  const [errorStatus, setErrorStatus] = useState("");
+  const [sendingApi, setSendingApi] = useState(false);
   const [copiedImg, setCopiedImg] = useState(false);
 
   const fileName = `SingViagens-Cotacao-${proposal.id}-${proposal.origin}-${proposal.destination}.png`;
@@ -717,6 +720,48 @@ export function QuoteProposalImageModal({
     a.click();
   };
 
+  const handleSendViaOfficialMetaApi = async () => {
+    if (!dataUrl || !targetPhone) {
+      setErrorStatus("Cadastre o WhatsApp do cliente na cotação para enviar direto pela API.");
+      return;
+    }
+    setSendingApi(true);
+    setErrorStatus("");
+    setStatusMsg("");
+    try {
+      const firstName = proposal.customerName.split(" ")[0] || "Cliente";
+      const caption = `✈️ Olá, ${firstName}! Segue o cartão da sua cotação personalizada ${proposal.id} (${proposal.origin} → ${proposal.destination}) preparada pela Sing Viagens.`;
+      const res = await fetch("/api/admin/whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "SEND_IMAGE",
+          toPhone: targetPhone,
+          customerName: proposal.customerName,
+          linkedQuoteId: proposal.id,
+          imageBase64OrUrl: dataUrl,
+          fileName,
+          caption,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setErrorStatus(
+          data.error ||
+            "Não foi possível enviar o PNG pela API Oficial (use Copiar Imagem ou Abrir WhatsApp abaixo)."
+        );
+        return;
+      }
+      setStatusMsg(
+        "✓ Cartão PNG enviado direto para o WhatsApp do cliente via API Oficial da Meta e registrado no Chat do CRM!"
+      );
+    } catch {
+      setErrorStatus("Erro de rede ao enviar PNG pela API Oficial Meta.");
+    } finally {
+      setSendingApi(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-gray-200 flex flex-col">
@@ -747,8 +792,28 @@ export function QuoteProposalImageModal({
               {statusMsg}
             </div>
           )}
+          {errorStatus && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-bold">
+              {errorStatus}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {targetPhone && (
+              <button
+                type="button"
+                disabled={rendering || !dataUrl || sendingApi}
+                onClick={handleSendViaOfficialMetaApi}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0E1B24] hover:bg-[#172C3B] text-[#25D366] border border-[#25D366]/50 text-xs font-extrabold transition shadow disabled:opacity-60"
+              >
+                <Send className="w-4 h-4" />
+                <span>
+                  {sendingApi
+                    ? "Enviando PNG na API Meta..."
+                    : "Enviar PNG via API Oficial Meta"}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               disabled={rendering || !blob}

@@ -48,6 +48,11 @@ import {
   sendClientPaymentConfirmedEmail,
   sendClientTicketIssuedEmail,
 } from "@/lib/clientEmailNotifier";
+import {
+  isMetaWhatsAppCloudConfigured,
+  sendMetaWhatsAppText,
+} from "@/lib/whatsappCloudApi";
+import { recordWhatsAppMessageInSupabase } from "@/lib/whatsappInboxDb";
 
 async function dispatchWhatsAppWebhookIfConfigured(payload: {
   type: string;
@@ -56,9 +61,35 @@ async function dispatchWhatsAppWebhookIfConfigured(payload: {
   orderId: string;
   pnr: string;
 }): Promise<boolean> {
+  if (!payload.phone) return false;
+
+  // 1) Prioridade: API Oficial Meta Cloud API + gravação na Caixa de Entrada Unificada
+  if (isMetaWhatsAppCloudConfigured()) {
+    const metaRes = await sendMetaWhatsAppText({
+      toPhone: payload.phone,
+      body: payload.message,
+    });
+    await recordWhatsAppMessageInSupabase({
+      metaMessageId: metaRes.messageId || null,
+      phoneDigits: payload.phone,
+      direction: "OUTBOUND",
+      sourceChannel: "ADMIN_PANEL",
+      messageType: "TEXT",
+      bodyText: payload.message,
+      deliveryStatus: metaRes.ok ? "SENT" : "FAILED",
+      errorDetail: metaRes.error || "",
+      linkedOrderId: payload.orderId,
+      isReadByTeam: true,
+    });
+    if (metaRes.ok) {
+      return true;
+    }
+  }
+
+  // 2) Fallback: Webhook externo
   const webhookUrl = process.env.WHATSAPP_WEBHOOK_URL?.trim();
   const webhookToken = process.env.WHATSAPP_WEBHOOK_TOKEN?.trim();
-  if (!webhookUrl || !payload.phone) return false;
+  if (!webhookUrl) return false;
   try {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -118,7 +149,10 @@ export async function GET(request: Request) {
       pixKey: process.env.SING_PIX_KEY?.trim() || "",
       pixBeneficiary:
         process.env.SING_PIX_BENEFICIARY?.trim() || "Sing Viagens e Turismo Ltda",
-      whatsappWebhookConfigured: Boolean(process.env.WHATSAPP_WEBHOOK_URL?.trim()),
+      whatsappWebhookConfigured: Boolean(
+        isMetaWhatsAppCloudConfigured() || process.env.WHATSAPP_WEBHOOK_URL?.trim()
+      ),
+      metaCloudConfigured: isMetaWhatsAppCloudConfigured(),
       recebeAquiConfigured: isRecebeAquiConfigured(),
       asaasConfigured: isAsaasConfigured(),
       mercadoPagoConfigured: Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN?.trim()),

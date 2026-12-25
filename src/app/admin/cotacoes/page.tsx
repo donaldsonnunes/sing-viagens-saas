@@ -339,6 +339,7 @@ export default function AdminAssistedQuotesPage() {
     formattedMessage: string;
     whatsappDeepLink: string;
   } | null>(null);
+  const [sendingOfficialApiQuote, setSendingOfficialApiQuote] = useState(false);
   const [proposalCardData, setProposalCardData] =
     useState<QuoteProposalCardInput | null>(null);
 
@@ -2739,6 +2740,13 @@ export default function AdminAssistedQuotesPage() {
               <span>Atualizar</span>
             </button>
             <Link
+              href="/admin/crm?tab=whatsapp"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#0E1B24] text-xs font-extrabold transition"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>Chat WhatsApp Oficial</span>
+            </Link>
+            <Link
               href="/admin/crm"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0E1B24] text-xs font-extrabold transition"
             >
@@ -2951,6 +2959,52 @@ export default function AdminAssistedQuotesPage() {
                       : ""}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {whatsappPreview.targetPhone && (
+                      <button
+                        type="button"
+                        disabled={sendingOfficialApiQuote}
+                        onClick={async () => {
+                          setSendingOfficialApiQuote(true);
+                          setErrorMsg("");
+                          try {
+                            const res = await fetch("/api/admin/whatsapp", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "SEND_TEXT",
+                                toPhone: whatsappPreview.targetPhone,
+                                text: whatsappPreview.formattedMessage,
+                                linkedQuoteId: whatsappPreview.quoteId,
+                                fallbackTemplateIfOutside24h: true,
+                              }),
+                            });
+                            const data = await res.json();
+                            if (!res.ok || !data.ok) {
+                              setErrorMsg(
+                                data.error ||
+                                  "Não foi possível enviar pela API Meta (você pode clicar em Abrir WhatsApp Agora ao lado)."
+                              );
+                            } else {
+                              setFeedbackMsg(
+                                `✓ Proposta ${whatsappPreview.quoteId} enviada direto via API Oficial da Meta e sincronizada no Chat do CRM!`
+                              );
+                            }
+                          } catch {
+                            setErrorMsg("Erro de rede ao enviar pela API Meta.");
+                          } finally {
+                            setSendingOfficialApiQuote(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#0E1B24] hover:bg-[#172C3B] text-[#25D366] border border-[#25D366]/50 text-xs font-extrabold transition disabled:opacity-60"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>
+                          {sendingOfficialApiQuote
+                            ? "Enviando API..."
+                            : "Enviar via API Oficial Meta"}
+                        </span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() =>
