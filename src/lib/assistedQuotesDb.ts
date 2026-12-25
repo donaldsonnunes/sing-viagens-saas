@@ -1,5 +1,6 @@
 import { buildSupabaseServerHeaders, SUPABASE_URL } from "@/lib/db";
 import {
+  normalizeAssistedQuoteHotelInclusion,
   normalizeAssistedQuoteStatus,
   normalizeBaggageDisclosureText,
   type AssistedQuoteItem,
@@ -65,6 +66,7 @@ function mapRowToAssistedQuote(r: any): AssistedQuoteItem {
     creditDeductionReason: r.credit_deduction_reason || "",
     airlineDirectReferencePrice: Number(r.airline_direct_reference_price || 0),
     savingsAmount: Number(r.savings_amount || 0),
+    hotelInclusion: normalizeAssistedQuoteHotelInclusion(snapshot.hotelInclusion),
     selectedOptionsSnapshot:
       r.selected_options_snapshot && typeof r.selected_options_snapshot === "object"
         ? r.selected_options_snapshot
@@ -167,6 +169,9 @@ export async function insertAssistedQuoteToSupabase(
         baggageSummary: normalizeBaggageDisclosureText(
           item.baggageSummary || item.selectedOptionsSnapshot?.baggageSummary,
           item.cabinClass
+        ),
+        hotelInclusion: normalizeAssistedQuoteHotelInclusion(
+          item.hotelInclusion ?? item.selectedOptionsSnapshot?.hotelInclusion
         ),
       },
       converted_order_id: item.convertedOrderId || null,
@@ -271,8 +276,17 @@ export async function updateAssistedQuoteInSupabase(
       );
     if (patch.savingsAmount !== undefined)
       dbPatch.savings_amount = Number(patch.savingsAmount || 0);
-    if (patch.selectedOptionsSnapshot !== undefined)
-      dbPatch.selected_options_snapshot = patch.selectedOptionsSnapshot;
+    if (patch.selectedOptionsSnapshot !== undefined) {
+      dbPatch.selected_options_snapshot =
+        patch.hotelInclusion !== undefined
+          ? {
+              ...patch.selectedOptionsSnapshot,
+              hotelInclusion: normalizeAssistedQuoteHotelInclusion(
+                patch.hotelInclusion
+              ),
+            }
+          : patch.selectedOptionsSnapshot;
+    }
     if (patch.convertedOrderId !== undefined)
       dbPatch.converted_order_id = patch.convertedOrderId;
     if (patch.convertedAt !== undefined) dbPatch.converted_at = patch.convertedAt;

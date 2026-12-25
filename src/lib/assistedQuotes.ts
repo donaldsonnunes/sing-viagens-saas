@@ -84,6 +84,78 @@ export interface AssistedQuotePassenger {
   passportExpiry?: string;
 }
 
+export interface AssistedQuoteHotelInclusion {
+  included: boolean;
+  /** Quando true, trata-se de cotação exclusiva de hospedagem (sem voo) */
+  onlyHotel?: boolean;
+  hotelName: string;
+  stars?: number;
+  rating?: number;
+  locationLabel?: string;
+  checkInDate: string;
+  checkOutDate: string;
+  nightsCount: number;
+  roomsCount: number;
+  roomType: string;
+  breakfastIncluded: boolean;
+  freeCancellation: boolean;
+  /** Valor público de referência da hospedagem (Google Hotels / OTA) */
+  marketReferenceTotalBrl: number;
+  /** Custo Net B2B / Consolidadora / PassHub */
+  netCostBrl: number;
+  /** Valor proposto Sing para a hospedagem */
+  singHotelSaleBrl: number;
+  /** Parcela proposta Sing apenas do aéreo (evita dupla soma ao reeditar pacote Voo + Hotel) */
+  flightSingPriceBrl?: number;
+  /** Parcela referência Cia apenas do aéreo */
+  flightReferencePriceBrl?: number;
+  sourceProvider?: string;
+  thumbnailUrl?: string;
+  notes?: string;
+}
+
+export function normalizeAssistedQuoteHotelInclusion(
+  raw: unknown
+): AssistedQuoteHotelInclusion | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, any>;
+  if (!obj.included) return null;
+  const hotelName = String(obj.hotelName || "").trim();
+  if (!hotelName) return null;
+  const roundMoney = (v: unknown) =>
+    Math.max(0, Math.round((Number(v) || 0) * 100) / 100);
+
+  return {
+    included: true,
+    onlyHotel: Boolean(obj.onlyHotel),
+    hotelName,
+    stars: Math.min(5, Math.max(0, Math.round(Number(obj.stars || 0)))),
+    rating: roundMoney(obj.rating),
+    locationLabel: String(obj.locationLabel || "").trim(),
+    checkInDate: String(obj.checkInDate || "").trim(),
+    checkOutDate: String(obj.checkOutDate || "").trim(),
+    nightsCount: Math.max(1, Math.round(Number(obj.nightsCount || 1))),
+    roomsCount: Math.max(1, Math.round(Number(obj.roomsCount || 1))),
+    roomType: String(obj.roomType || "Standard").trim() || "Standard",
+    breakfastIncluded: Boolean(obj.breakfastIncluded),
+    freeCancellation: Boolean(obj.freeCancellation),
+    marketReferenceTotalBrl: roundMoney(obj.marketReferenceTotalBrl),
+    netCostBrl: roundMoney(obj.netCostBrl),
+    singHotelSaleBrl: roundMoney(obj.singHotelSaleBrl),
+    flightSingPriceBrl:
+      obj.flightSingPriceBrl !== undefined
+        ? roundMoney(obj.flightSingPriceBrl)
+        : undefined,
+    flightReferencePriceBrl:
+      obj.flightReferencePriceBrl !== undefined
+        ? roundMoney(obj.flightReferencePriceBrl)
+        : undefined,
+    sourceProvider: String(obj.sourceProvider || "").trim(),
+    thumbnailUrl: String(obj.thumbnailUrl || "").trim(),
+    notes: String(obj.notes || "").trim(),
+  };
+}
+
 export interface AssistedQuoteItem {
   id: string;
   originatedByAdminEmail: string;
@@ -125,6 +197,7 @@ export interface AssistedQuoteItem {
   creditDeductionReason?: string;
   airlineDirectReferencePrice: number;
   savingsAmount: number;
+  hotelInclusion?: AssistedQuoteHotelInclusion | null;
   selectedOptionsSnapshot?: Record<string, any>;
   convertedOrderId?: string | null;
   convertedAt?: string | null;
@@ -266,6 +339,7 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
   savingsAmount?: number;
   cabinClass?: string;
   baggageSummary?: string;
+  hotelInclusion?: AssistedQuoteHotelInclusion | null;
   checkoutDirectUrl?: string;
 }): {
   targetPhone: string;
@@ -283,6 +357,10 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
       : quote.cabinClass === "PREMIUM_ECONOMY"
       ? "Premium Economy"
       : "Econômica";
+
+  const hotel = normalizeAssistedQuoteHotelInclusion(quote.hotelInclusion);
+  const hasHotel = Boolean(hotel && hotel.included && hotel.hotelName);
+  const isOnlyHotel = Boolean(hasHotel && hotel?.onlyHotel);
 
   const outTime =
     quote.outboundDepartureTime && quote.outboundArrivalTime
@@ -318,65 +396,124 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
     .filter(Boolean)
     .some((txt) => String(txt).toLowerCase().includes("conexão por conta"));
 
+  const hotelStarsText =
+    hotel?.stars && hotel.stars > 0 ? ` (${"★".repeat(hotel.stars)})` : "";
+  const hotelRatingText =
+    hotel?.rating && hotel.rating > 0 ? ` • Nota ${hotel.rating.toFixed(1)}/5` : "";
+
+  const hotelLines: string[] =
+    hasHotel && hotel
+      ? [
+          ``,
+          `🏨 *HOSPEDAGEM ${isOnlyHotel ? "SELECIONADA" : "INCLUSA NO PACOTE"}*`,
+          `• *Hotel:* ${hotel.hotelName}${hotelStarsText}${hotelRatingText}`,
+          ...(hotel.locationLabel ? [`• *Localização:* ${hotel.locationLabel}`] : []),
+          `• *Check-in:* ${formatDateBr(hotel.checkInDate || quote.departureDate)} → *Check-out:* ${formatDateBr(
+            hotel.checkOutDate || quote.returnDate
+          )}`,
+          `• *Acomodação:* ${hotel.roomsCount} quarto${
+            hotel.roomsCount > 1 ? "s" : ""
+          } (${hotel.roomType}) • ${hotel.nightsCount} diária${
+            hotel.nightsCount > 1 ? "s" : ""
+          }`,
+          `• *Regime & Políticas:* ${
+            hotel.breakfastIncluded
+              ? "☕ Café da manhã incluso"
+              : "Sem café da manhã incluso"
+          }${hotel.freeCancellation ? " • ✓ Cancelamento grátis" : ""}`,
+          ...(hotel.notes ? [`• *Detalhes:* ${hotel.notes}`] : []),
+        ]
+      : [];
+
+  const headerTitle = isOnlyHotel
+    ? `🏨 *COTAÇÃO DE HOSPEDAGEM — SING VIAGENS*`
+    : hasHotel
+    ? `✈️🏨 *COTAÇÃO PACOTE VOO + HOSPEDAGEM — SING VIAGENS*`
+    : `✈️ *COTAÇÃO PERSONALIZADA — SING VIAGENS*`;
+
+  const totalLabel = isOnlyHotel
+    ? "Valor Total da Hospedagem (c/ taxas)"
+    : hasHotel
+    ? "Valor Total do Pacote Voo + Hotel (c/ taxas)"
+    : "Valor Total (com taxas inclusas)";
+
+  const refLabel = isOnlyHotel
+    ? "Tarifa pública de referência no Hotel"
+    : hasHotel
+    ? "Valor médio nos canais diretos (Cia + Hotel)"
+    : "Valor médio na Cia Aérea";
+
   const lines: string[] = [
-    `✈️ *COTAÇÃO PERSONALIZADA — SING VIAGENS*`,
+    headerTitle,
     `Olá, ${firstName}! Segue a cotação preparada para sua viagem:`,
     ``,
-    `📌 *RESUMO DO ITINERÁRIO*`,
-    `• *Protocolo:* ${quote.id}`,
-    `• *Trecho:* ${routeFrom} → ${routeTo}`,
-    `• *Ida:* ${formatDateBr(quote.departureDate)}${outTime}`,
-    ...(quote.airline || quote.flightCode
+    ...(isOnlyHotel
       ? [
-          `  └ ${quote.airline || "Cia Aérea"}${
-            quote.flightCode ? ` • Voo ${quote.flightCode}` : ""
-          }`,
+          `📌 *DADOS DA ESTADIA*`,
+          `• *Protocolo:* ${quote.id}`,
+          `• *Destino:* ${routeTo}`,
+          `• *Hóspedes:* ${quote.passengersSummary}`,
         ]
-      : []),
-    ...(quote.tripType === "ROUND_TRIP" && quote.returnDate
-      ? [
-          `• *Volta:* ${formatDateBr(quote.returnDate)}${retTime}`,
-          ...(quote.returnAirline || quote.returnFlightCode
+      : [
+          `📌 *RESUMO DO ITINERÁRIO AÉREO*`,
+          `• *Protocolo:* ${quote.id}`,
+          `• *Trecho:* ${routeFrom} → ${routeTo}`,
+          `• *Ida:* ${formatDateBr(quote.departureDate)}${outTime}`,
+          ...(quote.airline || quote.flightCode
             ? [
-                `  └ ${quote.returnAirline || quote.airline || "Cia Aérea"}${
-                  quote.returnFlightCode ? ` • Voo ${quote.returnFlightCode}` : ""
+                `  └ ${quote.airline || "Cia Aérea"}${
+                  quote.flightCode ? ` • Voo ${quote.flightCode}` : ""
                 }`,
               ]
             : []),
-        ]
-      : [`• *Modalidade:* Somente Ida`]),
-    `• *Passageiros:* ${quote.passengersSummary}`,
-    `• *Classe:* ${cabinLabel}`,
-    `• *Franquia de Bagagem:* ${normalizeBaggageDisclosureText(
-      quote.baggageSummary,
-      quote.cabinClass
-    )}`,
-    ...(isSelfTransferQuote
-      ? [
-          `• *Conexão Inteligente por Conta:* Bilhetes independentes planejados com margem segura (mín. 3h na conexão; necessário retirar e redespachar bagagem despachada, se houver).`,
-        ]
-      : []),
+          ...(quote.tripType === "ROUND_TRIP" && quote.returnDate
+            ? [
+                `• *Volta:* ${formatDateBr(quote.returnDate)}${retTime}`,
+                ...(quote.returnAirline || quote.returnFlightCode
+                  ? [
+                      `  └ ${quote.returnAirline || quote.airline || "Cia Aérea"}${
+                        quote.returnFlightCode ? ` • Voo ${quote.returnFlightCode}` : ""
+                      }`,
+                    ]
+                  : []),
+              ]
+            : [`• *Modalidade:* Somente Ida`]),
+          `• *Passageiros:* ${quote.passengersSummary}`,
+          `• *Classe:* ${cabinLabel}`,
+          `• *Franquia de Bagagem:* ${normalizeBaggageDisclosureText(
+            quote.baggageSummary,
+            quote.cabinClass
+          )}`,
+          ...(isSelfTransferQuote
+            ? [
+                `• *Conexão Inteligente por Conta:* Bilhetes independentes planejados com margem segura (mín. 3h na conexão; necessário retirar e redespachar bagagem despachada, se houver).`,
+              ]
+            : []),
+        ]),
+    ...hotelLines,
     ``,
     `💰 *CONDIÇÃO EXCLUSIVA SING VIAGENS*`,
     ...(creditDeduction > 0
       ? [
-          `• *Valor da Nova Passagem (c/ taxas):* ${formatBrl(singPrice)}`,
+          `• *${totalLabel}:* ${formatBrl(singPrice)}`,
           `• *Crédito / Reembolso abatido:* -${formatBrl(creditDeduction)}${
             creditReason ? ` (${creditReason})` : ""
           }`,
           `• *Diferença a Pagar:* *${formatBrl(netPayable)}*`,
         ]
-      : [
-          `• *Valor Total (com taxas inclusas):* *${formatBrl(singPrice)}*`,
-        ]),
+      : [`• *${totalLabel}:* *${formatBrl(singPrice)}*`]),
     ...(directRef > singPrice
       ? [
-          `• *Valor médio na Cia Aérea:* ~${formatBrl(directRef)}`,
+          `• *${refLabel}:* ~${formatBrl(directRef)}`,
           `• *Sua economia estimada:* *${formatBrl(savings)}* 🎉`,
         ]
       : []),
     ``,
-    `⏳ _Tarifas aéreas em milhas são dinâmicas e sujeitas à disponibilidade de assentos no momento da emissão._`,
+    isOnlyHotel
+      ? `⏳ _Tarifas de hospedagem sujeitas à disponibilidade de quartos no momento da confirmação da reserva._`
+      : hasHotel
+      ? `⏳ _Tarifas aéreas e de hospedagem são dinâmicas e sujeitas à disponibilidade no momento da emissão/reserva._`
+      : `⏳ _Tarifas aéreas em milhas são dinâmicas e sujeitas à disponibilidade de assentos no momento da emissão._`,
     ``,
     ...(quote.checkoutDirectUrl
       ? [
@@ -385,7 +522,9 @@ export function buildAssistedQuoteClientWhatsApp(quote: {
           ``,
         ]
       : []),
-    `Se preferir aprovar por aqui, basta responder *"QUERO EMITIR"* com os dados dos passageiros (Nome completo, CPF e Data de nascimento) que já iniciamos a emissão imediata!`,
+    isOnlyHotel
+      ? `Se preferir aprovar por aqui, basta responder *"QUERO RESERVAR"* com os dados dos hóspedes (Nome completo e CPF) que já garantimos sua reserva!`
+      : `Se preferir aprovar por aqui, basta responder *"QUERO EMITIR"* com os dados dos passageiros (Nome completo, CPF e Data de nascimento) que já iniciamos a emissão imediata!`,
     ``,
     `Atendimento: *${
       quote.originatedByAdminName ||

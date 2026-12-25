@@ -367,9 +367,22 @@ export function evaluateAssistedQuoteMileRateDrift(
     return null;
   }
 
+  const hotel = quote.hotelInclusion?.included ? quote.hotelInclusion : null;
+  if (hotel?.onlyHotel) {
+    return null;
+  }
+  const hotelSaleBrl = hotel ? round2(Number(hotel.singHotelSaleBrl || 0)) : 0;
+  const hotelRefBrl = hotel
+    ? round2(Number(hotel.marketReferenceTotalBrl || hotelSaleBrl || 0))
+    : 0;
+
   const totalMiles = Math.max(0, Math.round(Number(quote.totalMilesRequired || 0)));
   const currentProposedGross = round2(Number(quote.singTotalPrice || 0));
-  if (totalMiles <= 0 || currentProposedGross <= 0) {
+  const currentFlightOnlyGross = Math.max(
+    0,
+    round2(currentProposedGross - hotelSaleBrl)
+  );
+  if (totalMiles <= 0 || currentFlightOnlyGross <= 0) {
     return null;
   }
 
@@ -414,7 +427,8 @@ export function evaluateAssistedQuoteMileRateDrift(
       ? round2(recalculatedMilesCostBrl - recordedCost)
       : round2(recalculatedMilesCostBrl);
 
-  const airlineRef = round2(Number(quote.airlineDirectReferencePrice || 0));
+  const totalMarketRef = round2(Number(quote.airlineDirectReferencePrice || 0));
+  const airlineRef = Math.max(0, round2(totalMarketRef - hotelRefBrl));
   const repriced = computeOfficialSingGrossSalePrice({
     milesCostWithTaxesBrl: recalculatedMilesCostBrl,
     airlineDirectReferenceBrl: airlineRef,
@@ -423,14 +437,17 @@ export function evaluateAssistedQuoteMileRateDrift(
   });
 
   // Se a cia referência for menor/ausente ou o atendente usou precificação manual, garante ao menos repassar o aumento do custo de milhas
-  const minAdjustedGross =
+  const minAdjustedFlightGross =
     recordedCost > 0 && milesCostIncreaseBrl > 0
-      ? round2(currentProposedGross + milesCostIncreaseBrl)
+      ? round2(currentFlightOnlyGross + milesCostIncreaseBrl)
       : repriced.singGrossBrl;
-  const recalculatedSingGrossBrl =
+  const recalculatedFlightGrossBrl =
     airlineRef > recalculatedMilesCostBrl
       ? repriced.singGrossBrl
-      : Math.max(repriced.singGrossBrl, minAdjustedGross);
+      : Math.max(repriced.singGrossBrl, minAdjustedFlightGross);
+  const recalculatedSingGrossBrl = round2(
+    recalculatedFlightGrossBrl + hotelSaleBrl
+  );
 
   const creditDeductionBrl = round2(
     Math.max(0, Number(quote.creditDeductionBrl || 0))
@@ -449,7 +466,7 @@ export function evaluateAssistedQuoteMileRateDrift(
   const proposalShortfallBrl = round2(
     Math.max(0, recalculatedSingGrossBrl - currentProposedGross)
   );
-  const isBelowNewCost = currentProposedGross < recalculatedMilesCostBrl - 0.5;
+  const isBelowNewCost = currentFlightOnlyGross < recalculatedMilesCostBrl - 0.5;
   const isOutdated =
     costIncreased && (proposalShortfallBrl >= 1.0 || isBelowNewCost);
 
@@ -462,7 +479,7 @@ export function evaluateAssistedQuoteMileRateDrift(
   const reasonSummary = !isOutdated
     ? `Compatível com milheiro atual (${meta.programLabel}: R$ ${meta.effectiveCurrentMileRate.toFixed(2)}/mil)`
     : isBelowNewCost
-    ? `URGENTE: Custo atual das milhas (R$ ${recalculatedMilesCostBrl.toFixed(2)}) já supera o valor proposto ao cliente (R$ ${currentProposedGross.toFixed(2)})!`
+    ? `URGENTE: Custo atual das milhas (R$ ${recalculatedMilesCostBrl.toFixed(2)}) já supera o valor aéreo proposto ao cliente (R$ ${currentFlightOnlyGross.toFixed(2)})!`
     : `Milheiro ${meta.programLabel} subiu para R$ ${meta.effectiveCurrentMileRate.toFixed(2)}/mil (+R$ ${milesCostIncreaseBrl.toFixed(2)} no custo) — proposta atual está R$ ${proposalShortfallBrl.toFixed(2)} abaixo do valor recalculado.`;
 
   return {

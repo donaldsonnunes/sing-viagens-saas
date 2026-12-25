@@ -82,7 +82,13 @@ import {
   buildAssistedQuoteClientWhatsApp,
   buildPassengersSummaryFromCounts,
   computeAssistedQuoteStats,
+  normalizeAssistedQuoteHotelInclusion,
 } from "@/lib/assistedQuotes";
+import {
+  buildHotelSearchQueryForDestination,
+  computeHotelNightsCount,
+  normalizeSerpGoogleHotelsPayload,
+} from "@/lib/googleHotelsSerpService";
 import { computePixCrc16, generateBacenPixPayload } from "@/lib/pixEmv";
 import {
   buildCheckinReminderWhatsAppMessage,
@@ -3404,4 +3410,137 @@ test("Auditoria de Milheiros no Kanban: detecta proposta defasada quando milheir
   assert.match(resendWa.formattedMessage, /Franquia de Bagagem:/);
   assert.doesNotMatch(resendWa.formattedMessage, /28,00/);
   assert.doesNotMatch(resendWa.formattedMessage, /2\.908/);
+});
+
+test("Cotação de Hotéis Ao Vivo (Google Hotels) & Pacote Voo + Hotel: normaliza tarifas reais e monta proposta consolidada", () => {
+  const qMad = buildHotelSearchQueryForDestination("MAD");
+  assert.match(qMad.queryUsed, /Hotéis em Madri/i);
+
+  const qArena = buildHotelSearchQueryForDestination("GRU", "perto do Allianz Parque");
+  assert.match(qArena.queryUsed, /Hotéis perto do Allianz Parque, São Paulo/i);
+
+  assert.equal(computeHotelNightsCount("2027-04-11", "2027-04-18"), 7);
+
+  const mockSerpHotelsPayload = {
+    properties: [
+      {
+        property_token: "tok_riu_madrid",
+        name: "Hotel Riu Plaza España",
+        type: "hotel",
+        extracted_hotel_class: 4,
+        overall_rating: 4.7,
+        reviews: 9420,
+        neighborhood: "Centro / Gran Vía",
+        free_cancellation: true,
+        amenities: ["Free Wi-Fi", "Café da manhã gratuito", "Piscina"],
+        rate_per_night: {
+          lowest: "R$ 950",
+          extracted_lowest: 950,
+          extracted_before_taxes_fees: 860,
+        },
+        total_rate: {
+          lowest: "R$ 6.650",
+          extracted_lowest: 6650,
+          extracted_before_taxes_fees: 6020,
+        },
+        prices: [{ source: "Booking.com" }],
+        images: [{ thumbnail: "https://example.com/riu.jpg" }],
+      },
+      {
+        property_token: "tok_no_price",
+        name: "Hotel Sem Tarifa",
+        overall_rating: 4.1,
+      },
+    ],
+  };
+
+  const normalized = normalizeSerpGoogleHotelsPayload(mockSerpHotelsPayload, {
+    nightsCount: 7,
+    roomsCount: 2,
+  });
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0].name, "Hotel Riu Plaza España");
+  assert.equal(normalized[0].stars, 4);
+  assert.equal(normalized[0].breakfastIncluded, true);
+  assert.equal(normalized[0].freeCancellation, true);
+  assert.equal(normalized[0].nightlyRatePerRoomBrl, 950);
+  assert.equal(normalized[0].totalStaySingleRoomBrl, 6650);
+  assert.equal(normalized[0].totalStayAllRoomsBrl, 13300);
+  assert.equal(normalized[0].sourceProvider, "Booking.com");
+
+  const hotelInc = normalizeAssistedQuoteHotelInclusion({
+    included: true,
+    onlyHotel: false,
+    hotelName: "Hotel Riu Plaza España",
+    stars: 4,
+    rating: 4.7,
+    locationLabel: "Gran Vía, Madri",
+    checkInDate: "2027-04-11",
+    checkOutDate: "2027-04-18",
+    nightsCount: 7,
+    roomsCount: 1,
+    roomType: "Standard Duplo",
+    breakfastIncluded: true,
+    freeCancellation: true,
+    marketReferenceTotalBrl: 6650,
+    netCostBrl: 5400,
+    singHotelSaleBrl: 6025,
+    flightSingPriceBrl: 4518,
+    flightReferencePriceBrl: 5220,
+  });
+  assert.ok(hotelInc);
+
+  const waPkg = buildAssistedQuoteClientWhatsApp({
+    id: "COT-PKG777",
+    customerName: "Delcimar Araujo Nunes",
+    customerPhone: "(31) 99988-7766",
+    origin: "CNF",
+    destination: "MAD",
+    originCity: "Belo Horizonte",
+    destinationCity: "Madri",
+    tripType: "ROUND_TRIP",
+    departureDate: "2027-04-11",
+    returnDate: "2027-04-18",
+    airline: "TAP Air Portugal",
+    flightCode: "TP104",
+    returnAirline: "TAP Air Portugal",
+    returnFlightCode: "TP1023",
+    passengersSummary: "1 Adulto",
+    singTotalPrice: 10543,
+    airlineDirectReferencePrice: 11870,
+    hotelInclusion: hotelInc,
+  });
+
+  assert.match(waPkg.formattedMessage, /PACOTE VOO \+ HOSPEDAGEM/);
+  assert.match(waPkg.formattedMessage, /Hotel Riu Plaza España/);
+  assert.match(waPkg.formattedMessage, /Café da manhã incluso/);
+  assert.match(waPkg.formattedMessage, /10\.543,00/);
+  assert.doesNotMatch(waPkg.formattedMessage, /5\.400/);
+
+  // Cotação Somente Hotel (sem trecho aéreo)
+  const waHotelOnly = buildAssistedQuoteClientWhatsApp({
+    id: "COT-HTL999",
+    customerName: "Mariana Costa",
+    customerPhone: "(11) 98877-6655",
+    origin: "GRU",
+    destination: "GRU",
+    destinationCity: "São Paulo",
+    tripType: "ROUND_TRIP",
+    departureDate: "2027-09-10",
+    returnDate: "2027-09-13",
+    passengersSummary: "2 Adultos",
+    singTotalPrice: 1890,
+    airlineDirectReferencePrice: 2280,
+    hotelInclusion: {
+      ...hotelInc!,
+      onlyHotel: true,
+      hotelName: "Radisson Paulista",
+      nightsCount: 3,
+      singHotelSaleBrl: 1890,
+      marketReferenceTotalBrl: 2280,
+    },
+  });
+  assert.match(waHotelOnly.formattedMessage, /COTAÇÃO DE HOSPEDAGEM/);
+  assert.match(waHotelOnly.formattedMessage, /Radisson Paulista/);
+  assert.doesNotMatch(waHotelOnly.formattedMessage, /RESUMO DO ITINERÁRIO AÉREO/);
 });

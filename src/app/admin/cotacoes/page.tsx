@@ -13,11 +13,16 @@ import {
   CONTACT_CHANNEL_OPTIONS,
   normalizeBaggageDisclosureText,
   resolveDefaultBaggageSummaryForCabin,
+  type AssistedQuoteHotelInclusion,
   type AssistedQuoteItem,
   type AssistedQuotePassenger,
   type AssistedQuoteStatsSummary,
   type AssistedQuoteStatus,
 } from "@/lib/assistedQuotes";
+import type {
+  GoogleHotelsSortBy,
+  LiveHotelOffer,
+} from "@/lib/googleHotelsSerpService";
 import type { FlightOfferResult } from "@/lib/flightEngine";
 import type { SerpBaggageOptionsLookupResult } from "@/lib/googleFlightsSerpService";
 import type {
@@ -48,6 +53,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Building2,
   Calendar,
   Check,
   CheckCircle2,
@@ -67,6 +73,7 @@ import {
   Search,
   Send,
   Sparkles,
+  Star,
   Trash2,
   UserCheck,
   Users,
@@ -284,6 +291,41 @@ export default function AdminAssistedQuotesPage() {
   const [googleBaggageResult, setGoogleBaggageResult] =
     useState<SerpBaggageOptionsLookupResult | null>(null);
   const [passengers, setPassengers] = useState<AssistedQuotePassenger[]>([]);
+
+  // Modalidade da Cotação (Só Voo | Pacote Voo + Hotel | Só Hotel) & Busca Ao Vivo Google Hotels
+  const [quoteScopeMode, setQuoteScopeMode] = useState<
+    "FLIGHT_ONLY" | "FLIGHT_AND_HOTEL" | "HOTEL_ONLY"
+  >("FLIGHT_ONLY");
+  const [hotelLocationHint, setHotelLocationHint] = useState("");
+  const [hotelCheckInDate, setHotelCheckInDate] = useState(() =>
+    getDefaultDatePlusDays(30)
+  );
+  const [hotelCheckOutDate, setHotelCheckOutDate] = useState(() =>
+    getDefaultDatePlusDays(35)
+  );
+  const [hotelRoomsCount, setHotelRoomsCount] = useState(1);
+  const [hotelSortBy, setHotelSortBy] =
+    useState<GoogleHotelsSortBy>("RELEVANCE");
+  const [hotelOnlyFreeCancel, setHotelOnlyFreeCancel] = useState(false);
+  const [searchingHotels, setSearchingHotels] = useState(false);
+  const [hotelSearchFeedback, setHotelSearchFeedback] = useState("");
+  const [liveHotelOffers, setLiveHotelOffers] = useState<LiveHotelOffer[]>([]);
+  const [selectedLiveHotelId, setSelectedLiveHotelId] = useState<string | null>(
+    null
+  );
+  const [hotelName, setHotelName] = useState("");
+  const [hotelStars, setHotelStars] = useState<number>(4);
+  const [hotelRating, setHotelRating] = useState<string>("");
+  const [hotelLocationLabel, setHotelLocationLabel] = useState("");
+  const [hotelRoomType, setHotelRoomType] = useState("Standard Duplo");
+  const [hotelBreakfastIncluded, setHotelBreakfastIncluded] = useState(true);
+  const [hotelFreeCancellation, setHotelFreeCancellation] = useState(true);
+  const [hotelMarketRefBrl, setHotelMarketRefBrl] = useState("");
+  const [hotelNetCostBrl, setHotelNetCostBrl] = useState("");
+  const [hotelSingSaleBrl, setHotelSingSaleBrl] = useState("");
+  const [hotelSourceProvider, setHotelSourceProvider] = useState("");
+  const [hotelThumbnailUrl, setHotelThumbnailUrl] = useState("");
+  const [hotelNotes, setHotelNotes] = useState("");
 
   // Feedback / Ações / Modais
   const [saving, setSaving] = useState(false);
@@ -593,6 +635,29 @@ export default function AdminAssistedQuotesPage() {
     setUseCheckedBagOutbound(false);
     setUseCheckedBagReturn(false);
     setGoogleBaggageResult(null);
+    setQuoteScopeMode("FLIGHT_ONLY");
+    setHotelLocationHint("");
+    setHotelCheckInDate(getDefaultDatePlusDays(30));
+    setHotelCheckOutDate(getDefaultDatePlusDays(35));
+    setHotelRoomsCount(1);
+    setHotelSortBy("RELEVANCE");
+    setHotelOnlyFreeCancel(false);
+    setHotelSearchFeedback("");
+    setLiveHotelOffers([]);
+    setSelectedLiveHotelId(null);
+    setHotelName("");
+    setHotelStars(4);
+    setHotelRating("");
+    setHotelLocationLabel("");
+    setHotelRoomType("Standard Duplo");
+    setHotelBreakfastIncluded(true);
+    setHotelFreeCancellation(true);
+    setHotelMarketRefBrl("");
+    setHotelNetCostBrl("");
+    setHotelSingSaleBrl("");
+    setHotelSourceProvider("");
+    setHotelThumbnailUrl("");
+    setHotelNotes("");
     setPassengers([]);
     setErrorMsg("");
   };
@@ -626,10 +691,89 @@ export default function AdminAssistedQuotesPage() {
     setReturnArrivalTime(q.returnArrivalTime);
     setTotalMilesRequired(String(q.totalMilesRequired || ""));
     setMilesCostTotal(String(q.milesCostTotal || ""));
-    setSingTotalPrice(String(q.singTotalPrice || ""));
+
+    const h = q.hotelInclusion?.included ? q.hotelInclusion : null;
+    if (h) {
+      setQuoteScopeMode(h.onlyHotel ? "HOTEL_ONLY" : "FLIGHT_AND_HOTEL");
+      setHotelName(h.hotelName || "");
+      setHotelStars(h.stars ?? 4);
+      setHotelRating(h.rating ? String(h.rating) : "");
+      setHotelLocationLabel(h.locationLabel || "");
+      setHotelCheckInDate(h.checkInDate || q.departureDate);
+      setHotelCheckOutDate(
+        h.checkOutDate || q.returnDate || getDefaultDatePlusDays(33)
+      );
+      setHotelRoomsCount(Math.max(1, h.roomsCount || 1));
+      setHotelRoomType(h.roomType || "Standard Duplo");
+      setHotelBreakfastIncluded(Boolean(h.breakfastIncluded));
+      setHotelFreeCancellation(Boolean(h.freeCancellation));
+      setHotelMarketRefBrl(
+        h.marketReferenceTotalBrl ? String(h.marketReferenceTotalBrl) : ""
+      );
+      setHotelNetCostBrl(h.netCostBrl ? String(h.netCostBrl) : "");
+      setHotelSingSaleBrl(h.singHotelSaleBrl ? String(h.singHotelSaleBrl) : "");
+      setHotelSourceProvider(h.sourceProvider || "");
+      setHotelThumbnailUrl(h.thumbnailUrl || "");
+      setHotelNotes(h.notes || "");
+
+      const restoredFlightSing = h.onlyHotel
+        ? 0
+        : h.flightSingPriceBrl !== undefined
+        ? h.flightSingPriceBrl
+        : Math.max(
+            0,
+            Math.round(
+              (Number(q.singTotalPrice || 0) - Number(h.singHotelSaleBrl || 0)) *
+                100
+            ) / 100
+          );
+      const restoredFlightRef = h.onlyHotel
+        ? 0
+        : h.flightReferencePriceBrl !== undefined
+        ? h.flightReferencePriceBrl
+        : Math.max(
+            0,
+            Math.round(
+              (Number(q.airlineDirectReferencePrice || 0) -
+                Number(h.marketReferenceTotalBrl || 0)) *
+                100
+            ) / 100
+          );
+      setSingTotalPrice(restoredFlightSing ? String(restoredFlightSing) : "");
+      setAirlineDirectReferencePrice(
+        restoredFlightRef ? String(restoredFlightRef) : ""
+      );
+    } else {
+      setQuoteScopeMode("FLIGHT_ONLY");
+      setHotelName("");
+      setHotelStars(4);
+      setHotelRating("");
+      setHotelLocationLabel("");
+      setHotelCheckInDate(q.departureDate);
+      setHotelCheckOutDate(q.returnDate || getDefaultDatePlusDays(33));
+      setHotelRoomsCount(1);
+      setHotelRoomType("Standard Duplo");
+      setHotelBreakfastIncluded(true);
+      setHotelFreeCancellation(true);
+      setHotelMarketRefBrl("");
+      setHotelNetCostBrl("");
+      setHotelSingSaleBrl("");
+      setHotelSourceProvider("");
+      setHotelThumbnailUrl("");
+      setHotelNotes("");
+      setSingTotalPrice(String(q.singTotalPrice || ""));
+      setAirlineDirectReferencePrice(String(q.airlineDirectReferencePrice || ""));
+    }
+    setLiveHotelOffers(
+      Array.isArray(q.selectedOptionsSnapshot?.liveHotelOffers)
+        ? q.selectedOptionsSnapshot.liveHotelOffers
+        : []
+    );
+    setSelectedLiveHotelId(
+      q.selectedOptionsSnapshot?.selectedLiveHotelId || null
+    );
     setCreditDeductionBrl(q.creditDeductionBrl ? String(q.creditDeductionBrl) : "");
     setCreditDeductionReason(q.creditDeductionReason || "");
-    setAirlineDirectReferencePrice(String(q.airlineDirectReferencePrice || ""));
     setBaggageSummary(
       normalizeBaggageDisclosureText(q.baggageSummary, q.cabinClass)
     );
@@ -1732,12 +1876,136 @@ export default function AdminAssistedQuotesPage() {
     }
   };
 
+  const computedHotelNightsCount = useMemo(() => {
+    const inIso = hotelCheckInDate || departureDate;
+    const outIso = hotelCheckOutDate || returnDate;
+    const inMs = new Date(`${inIso}T12:00:00Z`).getTime();
+    const outMs = new Date(`${outIso}T12:00:00Z`).getTime();
+    if (Number.isNaN(inMs) || Number.isNaN(outMs) || outMs <= inMs) return 1;
+    return Math.max(1, Math.round((outMs - inMs) / 86400000));
+  }, [hotelCheckInDate, hotelCheckOutDate, departureDate, returnDate]);
+
+  const handleRunHotelSearch = async () => {
+    const cleanDest = destination.trim().toUpperCase();
+    if (!cleanDest && !hotelLocationHint.trim()) {
+      setErrorMsg(
+        "Selecione a cidade/IATA de destino ou informe o nome/região do hotel para pesquisar."
+      );
+      return;
+    }
+    const checkIn = hotelCheckInDate || departureDate;
+    if (!checkIn) {
+      setErrorMsg("Informe a data de check-in para pesquisar hotéis.");
+      return;
+    }
+    let checkOut = hotelCheckOutDate;
+    if (!checkOut || checkOut <= checkIn) {
+      const baseMs = new Date(`${checkIn}T12:00:00Z`).getTime();
+      const fallbackOut =
+        tripType === "ROUND_TRIP" && returnDate && returnDate > checkIn
+          ? returnDate
+          : new Date(baseMs + 3 * 86400000).toISOString().slice(0, 10);
+      checkOut = fallbackOut;
+      setHotelCheckOutDate(fallbackOut);
+    }
+
+    setSearchingHotels(true);
+    setHotelSearchFeedback("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/hotels/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          destination: cleanDest,
+          locationHint: hotelLocationHint.trim(),
+          checkInDate: checkIn,
+          checkOutDate: checkOut,
+          adults,
+          childrenAges: parsedChildrenAges,
+          roomsCount: Math.max(1, hotelRoomsCount),
+          sortBy: hotelSortBy,
+          onlyFreeCancellation: hotelOnlyFreeCancel,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.ok === false) {
+        setErrorMsg(
+          data.error ||
+            data.errorMessage ||
+            "Não foi possível consultar o Google Hotels agora."
+        );
+        return;
+      }
+      const list: LiveHotelOffer[] = Array.isArray(data.hotels)
+        ? data.hotels
+        : [];
+      setLiveHotelOffers(list);
+      if (list.length > 0) {
+        const lowest = Math.min(...list.map((h) => h.totalStayAllRoomsBrl));
+        setHotelSearchFeedback(
+          `🏨 Google Hotels Ao Vivo (${data.queryUsed}${
+            data.cacheHit ? " • cache 2h" : ""
+          }): ${list.length} hotel(is) real(is) encontrado(s) para ${
+            data.nightsCount
+          } diária(s) e ${data.roomsCount} quarto(s) — a partir de ${formatBRL(
+            lowest
+          )}!`
+        );
+      } else {
+        setHotelSearchFeedback(
+          `Nenhum hotel com tarifa pública disponível retornado para "${data.queryUsed}" nestas datas. Você pode ajustar a busca ou lançar a tarifa B2B manualmente abaixo.`
+        );
+      }
+    } catch {
+      setErrorMsg("Erro de rede ao consultar hotéis ao vivo.");
+    } finally {
+      setSearchingHotels(false);
+    }
+  };
+
+  const handleSelectLiveHotelOffer = (h: LiveHotelOffer) => {
+    if (quoteScopeMode === "FLIGHT_ONLY") {
+      setQuoteScopeMode("FLIGHT_AND_HOTEL");
+    }
+    setSelectedLiveHotelId(h.id);
+    setHotelName(h.name);
+    setHotelStars(h.stars || 0);
+    setHotelRating(h.overallRating > 0 ? String(h.overallRating) : "");
+    setHotelLocationLabel(
+      h.neighborhood || getAirportCityLabel(destination)
+    );
+    setHotelBreakfastIncluded(h.breakfastIncluded);
+    setHotelFreeCancellation(h.freeCancellation);
+    setHotelMarketRefBrl(String(h.totalStayAllRoomsBrl));
+    // Se ainda não informou tarifa B2B, inicia o valor proposto Sing com a tarifa pública real (editável p/ aplicar desconto/margem B2B)
+    setHotelSingSaleBrl(String(h.totalStayAllRoomsBrl));
+    if (!hotelNetCostBrl) {
+      setHotelNetCostBrl(String(h.totalStayAllRoomsBrl));
+    }
+    setHotelSourceProvider(h.sourceProvider || "Google Hotels");
+    setHotelThumbnailUrl(h.thumbnailUrl || "");
+    setFeedbackMsg(
+      `Hotel "${h.name}" selecionado (${h.nightsCount} diária(s) • ${formatBRL(
+        h.totalStayAllRoomsBrl
+      )}). Se tiver tarifa Net B2B/PassHub menor, informe o Custo Net abaixo para aumentar sua margem e a economia do cliente!`
+    );
+  };
+
   const handleSaveQuote = async (
     nextStep: "SAVE_ONLY" | "SAVE_AND_WHATSAPP" | "SAVE_AND_CONVERT"
   ) => {
-    if (isSameCityAirports(origin, destination)) {
+    const isOnlyHotel = quoteScopeMode === "HOTEL_ONLY";
+    const isHotelIncluded = quoteScopeMode !== "FLIGHT_ONLY";
+    if (!isOnlyHotel && isSameCityAirports(origin, destination)) {
       setErrorMsg(
         "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes."
+      );
+      return;
+    }
+    if (isHotelIncluded && !hotelName.trim()) {
+      setErrorMsg(
+        "Selecione um hotel na busca ao vivo ou preencha o Nome do Hotel para incluir a hospedagem na cotação."
       );
       return;
     }
@@ -1750,10 +2018,67 @@ export default function AdminAssistedQuotesPage() {
       const originAdminName =
         selectedAdminObj?.name || currentAdmin?.name || originAdminEmail;
 
-      const singNum = Number(singTotalPrice || 0);
-      const refNum = Number(airlineDirectReferencePrice || 0);
+      const flightSingNum = isOnlyHotel ? 0 : Math.max(0, Number(singTotalPrice || 0));
+      const flightRefNum = isOnlyHotel
+        ? 0
+        : Math.max(0, Number(airlineDirectReferencePrice || 0));
+      const hotelSingNum = isHotelIncluded
+        ? Math.max(0, Number(hotelSingSaleBrl || 0))
+        : 0;
+      const hotelRefNum = isHotelIncluded
+        ? Math.max(0, Number(hotelMarketRefBrl || hotelSingNum || 0))
+        : 0;
+      const hotelNetNum = isHotelIncluded
+        ? Math.max(0, Number(hotelNetCostBrl || 0))
+        : 0;
+
+      const singNum = Math.round((flightSingNum + hotelSingNum) * 100) / 100;
+      const refNum = Math.round((flightRefNum + hotelRefNum) * 100) / 100;
       const savingsNum =
         refNum > singNum ? Math.round((refNum - singNum) * 100) / 100 : 0;
+
+      const hotelInclusionPayload: AssistedQuoteHotelInclusion | null =
+        isHotelIncluded
+          ? {
+              included: true,
+              onlyHotel: isOnlyHotel,
+              hotelName: hotelName.trim(),
+              stars: hotelStars,
+              rating: Number(hotelRating || 0),
+              locationLabel:
+                hotelLocationLabel.trim() || getAirportCityLabel(destination),
+              checkInDate: hotelCheckInDate || departureDate,
+              checkOutDate:
+                hotelCheckOutDate ||
+                returnDate ||
+                getDefaultDatePlusDays(33),
+              nightsCount: computedHotelNightsCount,
+              roomsCount: Math.max(1, hotelRoomsCount),
+              roomType: hotelRoomType.trim() || "Standard",
+              breakfastIncluded: hotelBreakfastIncluded,
+              freeCancellation: hotelFreeCancellation,
+              marketReferenceTotalBrl: hotelRefNum,
+              netCostBrl: hotelNetNum,
+              singHotelSaleBrl: hotelSingNum,
+              flightSingPriceBrl: flightSingNum,
+              flightReferencePriceBrl: flightRefNum,
+              sourceProvider: hotelSourceProvider || "Google Hotels / B2B",
+              thumbnailUrl: hotelThumbnailUrl,
+              notes: hotelNotes.trim(),
+            }
+          : null;
+
+      const effectiveOriginIata = isOnlyHotel
+        ? destination.trim().toUpperCase()
+        : origin.trim().toUpperCase();
+      const effectiveDepartureIso = isOnlyHotel
+        ? hotelCheckInDate || departureDate
+        : departureDate;
+      const effectiveReturnIso = isOnlyHotel
+        ? hotelCheckOutDate || returnDate || null
+        : tripType === "ROUND_TRIP"
+        ? returnDate
+        : null;
 
       const payload = {
         action: editingQuoteId ? "UPDATE_QUOTE" : "CREATE_QUOTE",
@@ -1774,41 +2099,46 @@ export default function AdminAssistedQuotesPage() {
         contactChannel,
         clientRequestNotes,
         internalNotes,
-        origin: origin.trim().toUpperCase(),
+        origin: effectiveOriginIata,
         destination: destination.trim().toUpperCase(),
-        originCity: getAirportCityLabel(origin),
+        originCity: getAirportCityLabel(effectiveOriginIata),
         destinationCity: getAirportCityLabel(destination),
-        tripType,
-        departureDate,
-        returnDate: tripType === "ROUND_TRIP" ? returnDate : null,
+        tripType: isOnlyHotel ? "ROUND_TRIP" : tripType,
+        departureDate: effectiveDepartureIso,
+        returnDate: effectiveReturnIso,
         cabinClass,
         baggageSummary: normalizeBaggageDisclosureText(baggageSummary, cabinClass),
         adults,
         childrenAges: parsedChildrenAges,
         passengersSummary: passengersSummaryPreview,
         passengersDetails: passengers,
-        airline,
-        flightCode,
-        outboundDepartureTime,
-        outboundArrivalTime,
-        returnAirline: tripType === "ROUND_TRIP" ? returnAirline : "",
-        returnFlightCode: tripType === "ROUND_TRIP" ? returnFlightCode : "",
-        returnDepartureTime: tripType === "ROUND_TRIP" ? returnDepartureTime : "",
-        returnArrivalTime: tripType === "ROUND_TRIP" ? returnArrivalTime : "",
-        totalMilesRequired: Number(totalMilesRequired || 0),
-        milesCostTotal: Number(milesCostTotal || 0),
+        airline: isOnlyHotel ? `Hotel: ${hotelName.trim()}` : airline,
+        flightCode: isOnlyHotel ? "HOTEL" : flightCode,
+        outboundDepartureTime: isOnlyHotel ? "" : outboundDepartureTime,
+        outboundArrivalTime: isOnlyHotel ? "" : outboundArrivalTime,
+        returnAirline:
+          !isOnlyHotel && tripType === "ROUND_TRIP" ? returnAirline : "",
+        returnFlightCode:
+          !isOnlyHotel && tripType === "ROUND_TRIP" ? returnFlightCode : "",
+        returnDepartureTime:
+          !isOnlyHotel && tripType === "ROUND_TRIP" ? returnDepartureTime : "",
+        returnArrivalTime:
+          !isOnlyHotel && tripType === "ROUND_TRIP" ? returnArrivalTime : "",
+        totalMilesRequired: isOnlyHotel ? 0 : Number(totalMilesRequired || 0),
+        milesCostTotal: isOnlyHotel ? 0 : Number(milesCostTotal || 0),
         singTotalPrice: singNum,
         creditDeductionBrl: Math.max(0, Number(creditDeductionBrl || 0)),
         creditDeductionReason: creditDeductionReason.trim(),
         airlineDirectReferencePrice: refNum,
         savingsAmount: savingsNum,
+        hotelInclusion: hotelInclusionPayload,
         selectedOptionsSnapshot: {
           searchedAt: lastSearchSavedAt || new Date().toISOString(),
-          origin: origin.trim().toUpperCase(),
+          origin: effectiveOriginIata,
           destination: destination.trim().toUpperCase(),
           tripType,
-          departureDate,
-          returnDate: tripType === "ROUND_TRIP" ? returnDate : "",
+          departureDate: effectiveDepartureIso,
+          returnDate: effectiveReturnIso || "",
           cabinClass,
           adults,
           childrenAgesInput,
@@ -1820,6 +2150,9 @@ export default function AdminAssistedQuotesPage() {
           selectedOutboundOfferId,
           selectedReturnOfferId,
           baggageSummary: normalizeBaggageDisclosureText(baggageSummary, cabinClass),
+          hotelInclusion: hotelInclusionPayload,
+          liveHotelOffers: liveHotelOffers.slice(0, 15),
+          selectedLiveHotelId,
         },
       };
 
@@ -2124,11 +2457,42 @@ export default function AdminAssistedQuotesPage() {
     });
   }, [quotes, filterAdminEmail, filterStatus, searchText]);
 
+  const effectiveTotalSingBrl = useMemo(() => {
+    const flightPart =
+      quoteScopeMode === "HOTEL_ONLY"
+        ? 0
+        : Math.max(0, Number(singTotalPrice || 0));
+    const hotelPart =
+      quoteScopeMode !== "FLIGHT_ONLY"
+        ? Math.max(0, Number(hotelSingSaleBrl || 0))
+        : 0;
+    return Math.round((flightPart + hotelPart) * 100) / 100;
+  }, [quoteScopeMode, singTotalPrice, hotelSingSaleBrl]);
+
+  const effectiveTotalReferenceBrl = useMemo(() => {
+    const flightRef =
+      quoteScopeMode === "HOTEL_ONLY"
+        ? 0
+        : Math.max(0, Number(airlineDirectReferencePrice || 0));
+    const hotelRef =
+      quoteScopeMode !== "FLIGHT_ONLY"
+        ? Math.max(0, Number(hotelMarketRefBrl || hotelSingSaleBrl || 0))
+        : 0;
+    return Math.round((flightRef + hotelRef) * 100) / 100;
+  }, [
+    quoteScopeMode,
+    airlineDirectReferencePrice,
+    hotelMarketRefBrl,
+    hotelSingSaleBrl,
+  ]);
+
   const liveSavingsPreview = useMemo(() => {
-    const sing = Number(singTotalPrice || 0);
-    const ref = Number(airlineDirectReferencePrice || 0);
-    return ref > sing ? Math.round((ref - sing) * 100) / 100 : 0;
-  }, [singTotalPrice, airlineDirectReferencePrice]);
+    return effectiveTotalReferenceBrl > effectiveTotalSingBrl
+      ? Math.round(
+          (effectiveTotalReferenceBrl - effectiveTotalSingBrl) * 100
+        ) / 100
+      : 0;
+  }, [effectiveTotalSingBrl, effectiveTotalReferenceBrl]);
 
   const availableAirlinesInSearch = useMemo(() => {
     const map = new Map<string, { name: string; count: number; lowestBrl: number }>();
@@ -2316,10 +2680,19 @@ export default function AdminAssistedQuotesPage() {
   };
 
   const liveProfitPreview = useMemo(() => {
-    const sing = Number(singTotalPrice || 0);
-    const cost = Number(milesCostTotal || 0);
-    return sing > 0 && cost > 0 ? Math.round((sing - cost) * 100) / 100 : 0;
-  }, [singTotalPrice, milesCostTotal]);
+    const flightCost =
+      quoteScopeMode === "HOTEL_ONLY"
+        ? 0
+        : Math.max(0, Number(milesCostTotal || 0));
+    const hotelCost =
+      quoteScopeMode !== "FLIGHT_ONLY"
+        ? Math.max(0, Number(hotelNetCostBrl || 0))
+        : 0;
+    const totalCost = flightCost + hotelCost;
+    return effectiveTotalSingBrl > 0 && totalCost > 0
+      ? Math.round((effectiveTotalSingBrl - totalCost) * 100) / 100
+      : 0;
+  }, [quoteScopeMode, effectiveTotalSingBrl, milesCostTotal, hotelNetCostBrl]);
 
   const outdatedQuoteMap = useMemo(() => {
     const map = new Map<string, MileRateAuditEvaluation>();
@@ -2335,7 +2708,7 @@ export default function AdminAssistedQuotesPage() {
   return (
     <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] pb-20">
       <SingFlightLoadingModal
-        open={searchingFlights || searchingSelfTransfer}
+        open={searchingFlights || searchingSelfTransfer || searchingHotels}
         origin={origin}
         destination={destination}
         variant="FLIGHT_SEARCH"
@@ -2798,46 +3171,109 @@ export default function AdminAssistedQuotesPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
                     <div>
                       <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#BD9472]">
-                        Etapa 2 — Realizar Cotação de Voos
+                        Etapa 2 — Realizar Cotação ({quoteScopeMode === "HOTEL_ONLY" ? "Hospedagem" : quoteScopeMode === "FLIGHT_AND_HOTEL" ? "Pacote Voo + Hotel" : "Passagem Aérea"})
                       </div>
                       <h2 className="text-base font-extrabold text-[#172C3B]">
                         Parâmetros da Viagem & Busca Integrada nos Motores Sing
                       </h2>
                     </div>
-                    <span className="px-3 py-1 rounded-full bg-[#FAF8F5] border border-gray-200 text-[11px] font-bold text-[#172C3B]">
-                      Resumo: {passengersSummaryPreview}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-xl bg-[#FAF8F5] border border-gray-300 p-0.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setQuoteScopeMode("FLIGHT_ONLY")}
+                          className={`px-3 py-1.5 rounded-lg font-extrabold transition ${
+                            quoteScopeMode === "FLIGHT_ONLY"
+                              ? "bg-[#172C3B] text-white shadow-2xs"
+                              : "text-gray-700 hover:text-[#172C3B]"
+                          }`}
+                        >
+                          ✈️ Só Voo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuoteScopeMode("FLIGHT_AND_HOTEL");
+                            if (departureDate) setHotelCheckInDate(departureDate);
+                            if (returnDate && returnDate > departureDate) {
+                              setHotelCheckOutDate(returnDate);
+                            }
+                          }}
+                          className={`px-3 py-1.5 rounded-lg font-extrabold transition ${
+                            quoteScopeMode === "FLIGHT_AND_HOTEL"
+                              ? "bg-[#172C3B] text-[#BD9472] shadow-2xs"
+                              : "text-gray-700 hover:text-[#172C3B]"
+                          }`}
+                        >
+                          ✈️ + 🏨 Voo + Hotel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuoteScopeMode("HOTEL_ONLY");
+                            if (departureDate) setHotelCheckInDate(departureDate);
+                            if (returnDate && returnDate > departureDate) {
+                              setHotelCheckOutDate(returnDate);
+                            }
+                          }}
+                          className={`px-3 py-1.5 rounded-lg font-extrabold transition ${
+                            quoteScopeMode === "HOTEL_ONLY"
+                              ? "bg-[#172C3B] text-[#BD9472] shadow-2xs"
+                              : "text-gray-700 hover:text-[#172C3B]"
+                          }`}
+                        >
+                          🏨 Só Hotel
+                        </button>
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-[#FAF8F5] border border-gray-200 text-[11px] font-bold text-[#172C3B]">
+                        Resumo: {passengersSummaryPreview}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                    <AirportCombobox
-                      label="Origem (Cidade, Aeroporto ou IATA) *"
-                      placeholder="Ex.: São Paulo, Congonhas, SAO ou GRU..."
-                      value={origin}
-                      onChange={(iata) => {
-                        setOrigin(iata);
-                        if (destination && isSameCityAirports(iata, destination)) {
-                          setDestination("");
+                    {quoteScopeMode !== "HOTEL_ONLY" && (
+                      <AirportCombobox
+                        label="Origem (Cidade, Aeroporto ou IATA) *"
+                        placeholder="Ex.: São Paulo, Congonhas, SAO ou GRU..."
+                        value={origin}
+                        onChange={(iata) => {
+                          setOrigin(iata);
+                          if (destination && isSameCityAirports(iata, destination)) {
+                            setDestination("");
+                          }
+                          setErrorMsg("");
+                        }}
+                        excludeSameCityAs={destination}
+                        variant="admin"
+                      />
+                    )}
+                    <div className={quoteScopeMode === "HOTEL_ONLY" ? "md:col-span-2" : ""}>
+                      <AirportCombobox
+                        label={
+                          quoteScopeMode === "HOTEL_ONLY"
+                            ? "Cidade / Destino da Hospedagem (Cidade, Destino ou IATA) *"
+                            : "Destino (Cidade, Destino ou IATA) *"
                         }
-                        setErrorMsg("");
-                      }}
-                      excludeSameCityAs={destination}
-                      variant="admin"
-                    />
-                    <AirportCombobox
-                      label="Destino (Cidade, Destino ou IATA) *"
-                      placeholder="Ex.: Recife, Gramado, Disney, LIS ou REC..."
-                      value={destination}
-                      onChange={(iata) => {
-                        setDestination(iata);
-                        if (origin && isSameCityAirports(origin, iata)) {
-                          setOrigin("");
+                        placeholder="Ex.: Madri, Lisboa, Recife, Gramado, Orlando, MAD ou REC..."
+                        value={destination}
+                        onChange={(iata) => {
+                          setDestination(iata);
+                          if (
+                            quoteScopeMode !== "HOTEL_ONLY" &&
+                            origin &&
+                            isSameCityAirports(origin, iata)
+                          ) {
+                            setOrigin("");
+                          }
+                          setErrorMsg("");
+                        }}
+                        excludeSameCityAs={
+                          quoteScopeMode === "HOTEL_ONLY" ? undefined : origin
                         }
-                        setErrorMsg("");
-                      }}
-                      excludeSameCityAs={origin}
-                      variant="admin"
-                    />
+                        variant="admin"
+                      />
+                    </div>
                   </div>
 
                   {/* Seletor de Modalidade de Data: Data Exata vs. Data Flexível por Mês */}
@@ -4312,6 +4748,474 @@ export default function AdminAssistedQuotesPage() {
                   )}
                 </div>
 
+                {/* Bloco 2B: Busca Ao Vivo de Hotéis (Google Hotels) & Pacote Voo + Hotel */}
+                <div className="rounded-2xl bg-white border-2 border-[#BD9472]/35 p-6 shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-3">
+                    <div>
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#BD9472] flex items-center gap-1.5">
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>
+                          Cotação de Hotéis Ao Vivo (Google Hotels + Tarifas B2B)
+                        </span>
+                      </div>
+                      <h2 className="text-base font-extrabold text-[#172C3B]">
+                        {quoteScopeMode === "FLIGHT_ONLY"
+                          ? "Deseja incluir Hospedagem nesta proposta (Pacote Voo + Hotel)?"
+                          : quoteScopeMode === "HOTEL_ONLY"
+                          ? `Pesquisar Hotéis Reais em ${getAirportCityLabel(destination)}`
+                          : `Hospedagem do Pacote Voo + Hotel em ${getAirportCityLabel(destination)}`}
+                      </h2>
+                    </div>
+                    {quoteScopeMode === "FLIGHT_ONLY" ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuoteScopeMode("FLIGHT_AND_HOTEL");
+                          if (departureDate) setHotelCheckInDate(departureDate);
+                          if (returnDate && returnDate > departureDate) {
+                            setHotelCheckOutDate(returnDate);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#172C3B] hover:bg-[#0E1B24] text-[#BD9472] text-xs font-extrabold transition shadow-2xs"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>+ Incluir Hotel nesta Cotação</span>
+                      </button>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {quoteScopeMode === "FLIGHT_AND_HOTEL" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (departureDate) setHotelCheckInDate(departureDate);
+                              if (returnDate && returnDate > departureDate) {
+                                setHotelCheckOutDate(returnDate);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-[#FAF8F5] border border-gray-300 hover:border-[#BD9472] text-[11px] font-bold text-[#172C3B]"
+                          >
+                            📅 Sincronizar com datas do voo
+                          </button>
+                        )}
+                        {quoteScopeMode === "FLIGHT_AND_HOTEL" && (
+                          <button
+                            type="button"
+                            onClick={() => setQuoteScopeMode("FLIGHT_ONLY")}
+                            className="px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 hover:bg-red-100 text-[11px] font-bold text-red-700"
+                          >
+                            Remover Hotel da Proposta
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {quoteScopeMode !== "FLIGHT_ONLY" && (
+                    <div className="space-y-4 text-xs">
+                      {/* Barra de Pesquisa Ao Vivo no Google Hotels */}
+                      <div className="rounded-xl bg-[#FAF8F5] border border-[#BD9472]/35 p-4 space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                              Região, Bairro, Arena/Show ou Nome do Hotel (opcional)
+                            </label>
+                            <input
+                              type="text"
+                              value={hotelLocationHint}
+                              onChange={(e) => setHotelLocationHint(e.target.value)}
+                              placeholder={`Ex.: Centro, Perto do Estádio, Ibis em ${getAirportCityLabel(destination)}...`}
+                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                              Check-in *
+                            </label>
+                            <input
+                              type="date"
+                              value={hotelCheckInDate}
+                              onChange={(e) => setHotelCheckInDate(e.target.value)}
+                              className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                              Check-out * ({computedHotelNightsCount} noite
+                              {computedHotelNightsCount > 1 ? "s" : ""})
+                            </label>
+                            <input
+                              type="date"
+                              value={hotelCheckOutDate}
+                              onChange={(e) => setHotelCheckOutDate(e.target.value)}
+                              className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                              Quartos
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              value={hotelRoomsCount}
+                              onChange={(e) =>
+                                setHotelRoomsCount(
+                                  Math.max(1, Number(e.target.value) || 1)
+                                )
+                              }
+                              className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-mono font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                              Ordenar por
+                            </label>
+                            <select
+                              value={hotelSortBy}
+                              onChange={(e) =>
+                                setHotelSortBy(
+                                  e.target.value as GoogleHotelsSortBy
+                                )
+                              }
+                              className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-semibold"
+                            >
+                              <option value="RELEVANCE">Melhor Custo-Benefício</option>
+                              <option value="LOWEST_PRICE">Menor Preço</option>
+                              <option value="HIGHEST_RATING">Maior Nota</option>
+                              <option value="MOST_REVIEWED">Mais Avaliados</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#172C3B] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={hotelOnlyFreeCancel}
+                              onChange={(e) =>
+                                setHotelOnlyFreeCancel(e.target.checked)
+                              }
+                            />
+                            <span>Filtrar apenas hotéis com cancelamento gratuito</span>
+                          </label>
+
+                          <button
+                            type="button"
+                            disabled={searchingHotels}
+                            onClick={handleRunHotelSearch}
+                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0E1B24] hover:bg-[#172C3B] text-[#BD9472] border border-[#BD9472]/50 font-extrabold text-xs transition shadow-sm disabled:opacity-60"
+                          >
+                            <Search className="w-4 h-4" />
+                            <span>
+                              {searchingHotels
+                                ? "Consultando Google Hotels Ao Vivo..."
+                                : `Buscar Hotéis Reais em ${getAirportCityLabel(
+                                    destination
+                                  )}`}
+                            </span>
+                          </button>
+                        </div>
+
+                        {hotelSearchFeedback && (
+                          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-bold text-emerald-950">
+                            {hotelSearchFeedback}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Grid de Hotéis Reais Retornados pelo Google Hotels */}
+                      {liveHotelOffers.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B]">
+                            Hotéis Reais Encontrados ({liveHotelOffers.length}) — clique para aplicar na proposta:
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[430px] overflow-y-auto pr-1">
+                            {liveHotelOffers.slice(0, 15).map((h) => {
+                              const isSelected = selectedLiveHotelId === h.id;
+                              return (
+                                <div
+                                  key={h.id}
+                                  className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition ${
+                                    isSelected
+                                      ? "border-2 border-emerald-600 bg-emerald-50/40 shadow-sm"
+                                      : "border-gray-200 bg-white hover:border-[#BD9472]"
+                                  }`}
+                                >
+                                  <div className="flex items-start gap-2.5">
+                                    {h.thumbnailUrl && (
+                                      <img
+                                        src={h.thumbnailUrl}
+                                        alt={h.name}
+                                        className="w-16 h-16 rounded-lg object-cover shrink-0 border border-gray-200"
+                                      />
+                                    )}
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <div className="font-extrabold text-[#172C3B] leading-snug line-clamp-2">
+                                        {h.name}
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                        {h.stars > 0 && (
+                                          <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 font-bold">
+                                            {"★".repeat(h.stars)}
+                                          </span>
+                                        )}
+                                        {h.overallRating > 0 && (
+                                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-900 font-bold">
+                                            <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-500" />
+                                            {h.overallRating.toFixed(1)}
+                                            {h.reviewsCount > 0
+                                              ? ` (${h.reviewsCount})`
+                                              : ""}
+                                          </span>
+                                        )}
+                                        <span className="text-gray-500 truncate">
+                                          {h.sourceProvider}
+                                        </span>
+                                      </div>
+                                      {h.neighborhood && (
+                                        <div className="text-[10px] text-gray-600 truncate">
+                                          📍 {h.neighborhood}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex flex-wrap gap-1 text-[10px]">
+                                    {h.breakfastIncluded && (
+                                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                                        ☕ Café incluso
+                                      </span>
+                                    )}
+                                    {h.freeCancellation && (
+                                      <span className="px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 font-bold">
+                                        ✓ Cancelamento grátis
+                                      </span>
+                                    )}
+                                    {h.dealLabel && (
+                                      <span className="px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-orange-800 font-bold truncate max-w-full">
+                                        🔥 {h.dealLabel}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="pt-2 border-t border-gray-100 flex items-end justify-between gap-2">
+                                    <div>
+                                      <div className="text-[10px] text-gray-500 font-mono">
+                                        {formatBRL(h.nightlyRatePerRoomBrl)}/noite •{" "}
+                                        {h.nightsCount}d × {h.roomsCount} qto
+                                      </div>
+                                      <div className="font-mono text-sm font-black text-emerald-700">
+                                        Total: {formatBRL(h.totalStayAllRoomsBrl)}
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                      {h.externalLink && (
+                                        <a
+                                          href={h.externalLink}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="p-1.5 rounded-lg border border-gray-200 hover:border-gray-400 text-gray-600"
+                                          title="Abrir no site / Google Hotels"
+                                        >
+                                          <ExternalLink className="w-3.5 h-3.5" />
+                                        </a>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleSelectLiveHotelOffer(h)
+                                        }
+                                        className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition ${
+                                          isSelected
+                                            ? "bg-emerald-600 text-white"
+                                            : "bg-[#172C3B] hover:bg-[#0E1B24] text-[#BD9472]"
+                                        }`}
+                                      >
+                                        {isSelected ? "✓ Selecionado" : "Usar Hotel"}
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Dados Editáveis do Hotel Selecionado / Tarifa B2B PassHub / Valor Proposto Sing */}
+                      <div className="rounded-xl bg-indigo-50/40 border border-indigo-200 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-950">
+                            🏨 Hotel Confirmado na Proposta & Precificação Sing (Google Hotels / Consolidadora B2B)
+                          </div>
+                          {Number(hotelMarketRefBrl || 0) >
+                            Number(hotelNetCostBrl || 0) &&
+                            Number(hotelNetCostBrl || 0) > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const refH = Number(hotelMarketRefBrl || 0);
+                                  const costH = Number(hotelNetCostBrl || 0);
+                                  const spread = refH - costH;
+                                  const suggested =
+                                    Math.round((costH + spread * 0.5) * 100) /
+                                    100;
+                                  setHotelSingSaleBrl(String(suggested));
+                                }}
+                                className="text-[10px] font-extrabold text-indigo-900 hover:text-[#BD9472] underline"
+                              >
+                                Recalcular Hotel Sing (50% sobre economia B2B)
+                              </button>
+                            )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                              Nome do Hotel *
+                            </label>
+                            <input
+                              type="text"
+                              value={hotelName}
+                              onChange={(e) => setHotelName(e.target.value)}
+                              placeholder="Selecione acima ou digite (ex.: Hotel Riu Plaza España)"
+                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                              Tipo de Acomodação
+                            </label>
+                            <input
+                              type="text"
+                              value={hotelRoomType}
+                              onChange={(e) => setHotelRoomType(e.target.value)}
+                              placeholder="Ex.: Standard Duplo / Suíte"
+                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                                Estrelas
+                              </label>
+                              <select
+                                value={hotelStars}
+                                onChange={(e) =>
+                                  setHotelStars(Number(e.target.value) || 0)
+                                }
+                                className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-bold"
+                              >
+                                <option value={0}>S/ classif.</option>
+                                <option value={2}>2 ★</option>
+                                <option value={3}>3 ★★★</option>
+                                <option value={4}>4 ★★★★</option>
+                                <option value={5}>5 ★★★★★</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                                Nota (0-5)
+                              </label>
+                              <input
+                                type="text"
+                                value={hotelRating}
+                                onChange={(e) => setHotelRating(e.target.value)}
+                                placeholder="4.7"
+                                className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs font-mono"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                              Localização / Região
+                            </label>
+                            <input
+                              type="text"
+                              value={hotelLocationLabel}
+                              onChange={(e) =>
+                                setHotelLocationLabel(e.target.value)
+                              }
+                              placeholder="Ex.: Gran Vía, Madri"
+                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                              Tarifa Pública Referência (R$)
+                            </label>
+                            <CurrencyBrlInput
+                              value={hotelMarketRefBrl}
+                              onChangeValue={(raw) => setHotelMarketRefBrl(raw)}
+                              placeholder="R$ 0,00"
+                              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs font-mono font-semibold"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-sky-800 mb-1">
+                              Custo Net B2B / Emissão Hotel (R$)
+                            </label>
+                            <CurrencyBrlInput
+                              value={hotelNetCostBrl}
+                              onChangeValue={(raw) => setHotelNetCostBrl(raw)}
+                              placeholder="R$ 0,00"
+                              className="w-full rounded-xl border border-sky-300 bg-white px-3 py-2 text-xs font-mono font-bold text-sky-900"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-extrabold text-emerald-800 mb-1">
+                              Valor Hospedagem Proposto Sing (R$) *
+                            </label>
+                            <CurrencyBrlInput
+                              value={hotelSingSaleBrl}
+                              onChangeValue={(raw) => setHotelSingSaleBrl(raw)}
+                              placeholder="R$ 0,00"
+                              className="w-full rounded-xl border-2 border-emerald-400 bg-white px-3 py-2 text-xs font-mono font-black text-emerald-800"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                          <div className="flex flex-wrap items-center gap-4">
+                            <label className="inline-flex items-center gap-1.5 font-bold text-[#172C3B] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={hotelBreakfastIncluded}
+                                onChange={(e) =>
+                                  setHotelBreakfastIncluded(e.target.checked)
+                                }
+                              />
+                              <span>☕ Café da manhã incluso</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1.5 font-bold text-[#172C3B] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={hotelFreeCancellation}
+                                onChange={(e) =>
+                                  setHotelFreeCancellation(e.target.checked)
+                                }
+                              />
+                              <span>✓ Cancelamento grátis</span>
+                            </label>
+                          </div>
+                          <input
+                            type="text"
+                            value={hotelNotes}
+                            onChange={(e) => setHotelNotes(e.target.value)}
+                            placeholder="Observações da hospedagem p/ proposta (ex.: Cama King, vista cidade, check-in 15h)..."
+                            className="flex-1 min-w-[240px] rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-xs"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {/* Bloco 3: Valores & Detalhes Finais da Cotação (Editáveis) */}
                 <div className="rounded-2xl bg-white border-2 border-[#172C3B]/15 p-6 shadow-xs space-y-4">
                   <div className="border-b border-gray-100 pb-3 flex flex-wrap items-center justify-between gap-2">
@@ -4336,6 +5240,8 @@ export default function AdminAssistedQuotesPage() {
                     )}
                   </div>
 
+                  {quoteScopeMode !== "HOTEL_ONLY" && (
+                  <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                     <div>
                       <label className="block text-[11px] font-bold text-gray-700 mb-1">
@@ -4827,6 +5733,45 @@ export default function AdminAssistedQuotesPage() {
                       />
                     </div>
                   </div>
+                  </>
+                  )}
+
+                  {/* Resumo Consolidado quando há Hospedagem (Pacote Voo + Hotel ou Só Hotel) */}
+                  {quoteScopeMode !== "FLIGHT_ONLY" && (
+                    <div className="rounded-xl bg-[#0E1B24] text-white border border-[#BD9472]/50 p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+                      <div className="space-y-0.5">
+                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#BD9472]">
+                          {quoteScopeMode === "HOTEL_ONLY"
+                            ? "🏨 Resumo da Proposta de Hospedagem Sing"
+                            : "✈️ + 🏨 Resumo Consolidado do Pacote (Voo + Hospedagem)"}
+                        </div>
+                        <div className="font-bold text-white">
+                          {hotelName || "Hotel a definir"} ({computedHotelNightsCount}{" "}
+                          diária{computedHotelNightsCount > 1 ? "s" : ""} •{" "}
+                          {hotelRoomsCount} quarto{hotelRoomsCount > 1 ? "s" : ""})
+                        </div>
+                        {quoteScopeMode === "FLIGHT_AND_HOTEL" && (
+                          <div className="text-[11px] font-mono text-[#E8E2D9]/80">
+                            Aéreo Sing: {formatBRL(Number(singTotalPrice || 0))} +
+                            Hotel Sing: {formatBRL(Number(hotelSingSaleBrl || 0))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] uppercase font-bold text-[#BD9472]">
+                          Valor Total Consolidado da Proposta
+                        </div>
+                        <div className="font-mono text-2xl font-black text-emerald-400">
+                          {formatBRL(effectiveTotalSingBrl)}
+                        </div>
+                        {effectiveTotalReferenceBrl > effectiveTotalSingBrl && (
+                          <div className="text-[11px] font-mono text-[#E8E2D9]/75">
+                            Ref. Mercado: ~{formatBRL(effectiveTotalReferenceBrl)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Abatimento de Crédito / Reembolso (Cobrar apenas a diferença) */}
                   <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
@@ -4862,7 +5807,7 @@ export default function AdminAssistedQuotesPage() {
                         {formatBRL(
                           Math.max(
                             0,
-                            Number(singTotalPrice || 0) -
+                            effectiveTotalSingBrl -
                               Math.max(0, Number(creditDeductionBrl || 0))
                           )
                         )}
@@ -5494,9 +6439,19 @@ export default function AdminAssistedQuotesPage() {
                                       </div>
 
                                       <div className="text-[11px] font-bold text-orange-600">
-                                        {q.origin} → {q.destination} •{" "}
-                                        {q.airline || "Cia"}
+                                        {q.hotelInclusion?.onlyHotel
+                                          ? `🏨 ${q.destination} • ${q.hotelInclusion.hotelName}`
+                                          : `${q.origin} → ${q.destination} • ${
+                                              q.airline || "Cia"
+                                            }`}
                                       </div>
+                                      {q.hotelInclusion?.included &&
+                                        !q.hotelInclusion.onlyHotel && (
+                                          <div className="text-[10px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded px-1.5 py-0.5 truncate">
+                                            🏨 + {q.hotelInclusion.hotelName} (
+                                            {q.hotelInclusion.nightsCount}d)
+                                          </div>
+                                        )}
 
                                       <div className="text-[10px] text-gray-600 font-mono">
                                         Ida: {q.departureDate}
@@ -5590,6 +6545,7 @@ export default function AdminAssistedQuotesPage() {
                                                 q.passengersSummary,
                                               cabinClass: q.cabinClass,
                                               baggageSummary: q.baggageSummary,
+                                              hotelInclusion: q.hotelInclusion,
                                               singTotalPrice: q.singTotalPrice,
                                               airlineDirectReferencePrice:
                                                 q.airlineDirectReferencePrice,
@@ -5777,6 +6733,13 @@ export default function AdminAssistedQuotesPage() {
                                   {q.returnFlightCode})
                                 </div>
                               )}
+                              {q.hotelInclusion?.included && (
+                                <div className="mt-1 rounded-lg bg-indigo-50 border border-indigo-200 px-2 py-1 text-[10px] font-bold text-indigo-900">
+                                  🏨 {q.hotelInclusion.hotelName} (
+                                  {q.hotelInclusion.nightsCount}d •{" "}
+                                  {q.hotelInclusion.roomsCount} qto)
+                                </div>
+                              )}
                             </div>
 
                             <div>
@@ -5891,6 +6854,7 @@ export default function AdminAssistedQuotesPage() {
                                     passengersSummary: q.passengersSummary,
                                     cabinClass: q.cabinClass,
                                     baggageSummary: q.baggageSummary,
+                                    hotelInclusion: q.hotelInclusion,
                                     singTotalPrice: q.singTotalPrice,
                                     airlineDirectReferencePrice:
                                       q.airlineDirectReferencePrice,

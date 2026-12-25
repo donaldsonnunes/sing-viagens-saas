@@ -18,6 +18,7 @@ import {
   buildUnifiedCustomerDirectory,
   computeAssistedQuotePayableAmount,
   computeAssistedQuoteStats,
+  normalizeAssistedQuoteHotelInclusion,
   normalizeAssistedQuoteStatus,
   normalizeBaggageDisclosureText,
   type AssistedQuoteItem,
@@ -149,12 +150,19 @@ export async function POST(request: Request) {
       ).trim();
 
       const customerName = String(body?.customerName || "").trim();
-      const origin = String(body?.origin || "").trim().toUpperCase().slice(0, 3);
+      const hotelInclusion = normalizeAssistedQuoteHotelInclusion(
+        body?.hotelInclusion ?? body?.selectedOptionsSnapshot?.hotelInclusion
+      );
+      const isOnlyHotel = Boolean(hotelInclusion?.included && hotelInclusion.onlyHotel);
       const destination = String(body?.destination || "")
         .trim()
         .toUpperCase()
         .slice(0, 3);
-      const departureDate = String(body?.departureDate || "").trim();
+      const rawOrigin = String(body?.origin || "").trim().toUpperCase().slice(0, 3);
+      const origin = isOnlyHotel && !rawOrigin ? destination : rawOrigin;
+      const departureDate = String(
+        body?.departureDate || hotelInclusion?.checkInDate || ""
+      ).trim();
 
       if (!originatedByAdminEmail) {
         return NextResponse.json(
@@ -174,7 +182,7 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-      if (isSameCityAirports(origin, destination)) {
+      if (!isOnlyHotel && isSameCityAirports(origin, destination)) {
         return NextResponse.json(
           {
             error:
@@ -284,6 +292,7 @@ export async function POST(request: Request) {
         creditDeductionReason,
         airlineDirectReferencePrice,
         savingsAmount,
+        hotelInclusion,
         selectedOptionsSnapshot: {
           ...(body?.selectedOptionsSnapshot &&
           typeof body.selectedOptionsSnapshot === "object"
@@ -293,6 +302,7 @@ export async function POST(request: Request) {
             body?.baggageSummary || body?.selectedOptionsSnapshot?.baggageSummary,
             body?.cabinClass
           ),
+          hotelInclusion,
         },
         convertedOrderId: null,
         convertedAt: null,
@@ -350,13 +360,30 @@ export async function POST(request: Request) {
         patch.contactChannel = String(body.contactChannel).toUpperCase();
       if (body.clientRequestNotes !== undefined)
         patch.clientRequestNotes = String(body.clientRequestNotes).trim();
+      const effectiveHotel =
+        body.hotelInclusion !== undefined
+          ? normalizeAssistedQuoteHotelInclusion(body.hotelInclusion)
+          : body.selectedOptionsSnapshot?.hotelInclusion !== undefined
+          ? normalizeAssistedQuoteHotelInclusion(
+              body.selectedOptionsSnapshot.hotelInclusion
+            )
+          : existing.hotelInclusion ?? null;
+      const effectiveOnlyHotel = Boolean(
+        effectiveHotel?.included && effectiveHotel.onlyHotel
+      );
       if (body.origin !== undefined)
         patch.origin = String(body.origin).trim().toUpperCase().slice(0, 3);
       if (body.destination !== undefined)
         patch.destination = String(body.destination).trim().toUpperCase().slice(0, 3);
-      const effectiveOrigin = patch.origin ?? existing.origin;
       const effectiveDestination = patch.destination ?? existing.destination;
-      if (isSameCityAirports(effectiveOrigin, effectiveDestination)) {
+      const effectiveOrigin =
+        effectiveOnlyHotel && !(patch.origin ?? existing.origin)
+          ? effectiveDestination
+          : patch.origin ?? existing.origin;
+      if (effectiveOnlyHotel && patch.origin === "") {
+        patch.origin = effectiveDestination;
+      }
+      if (!effectiveOnlyHotel && isSameCityAirports(effectiveOrigin, effectiveDestination)) {
         return NextResponse.json(
           {
             error:
@@ -428,15 +455,23 @@ export async function POST(request: Request) {
               existing.baggageSummary,
             patch.cabinClass ?? existing.cabinClass
           ),
+          hotelInclusion: effectiveHotel,
         };
-      } else if (body.baggageSummary !== undefined) {
+      } else if (
+        body.baggageSummary !== undefined ||
+        body.hotelInclusion !== undefined
+      ) {
         patch.selectedOptionsSnapshot = {
           ...(existing.selectedOptionsSnapshot || {}),
           baggageSummary: normalizeBaggageDisclosureText(
-            body.baggageSummary,
+            body.baggageSummary ?? existing.baggageSummary,
             patch.cabinClass ?? existing.cabinClass
           ),
+          hotelInclusion: effectiveHotel,
         };
+      }
+      if (body.hotelInclusion !== undefined) {
+        patch.hotelInclusion = effectiveHotel;
       }
       if (body.baggageSummary !== undefined) {
         patch.baggageSummary = normalizeBaggageDisclosureText(
@@ -575,14 +610,19 @@ export async function POST(request: Request) {
 
       const nowIso = new Date().toISOString();
       const orderId = `DEM-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-      const combinedFlightCode =
-        quote.tripType === "ROUND_TRIP" && quote.returnFlightCode
-          ? `${quote.flightCode || "VOO IDA"} / ${quote.returnFlightCode}`
-          : quote.flightCode || "A DEFINIR";
+      const hotel = quote.hotelInclusion?.included ? quote.hotelInclusion : null;
+      const isOnlyHotel = Boolean(hotel?.onlyHotel);
+      const combinedFlightCode = isOnlyHotel
+        ? "HOSPEDAGEM"
+        : quote.tripType === "ROUND_TRIP" && quote.returnFlightCode
+        ? `${quote.flightCode || "VOO IDA"} / ${quote.returnFlightCode}`
+        : quote.flightCode || "A DEFINIR";
       const singPrice = Math.max(0, Number(quote.singTotalPrice || 0));
       const creditDeduction = Math.max(0, Number(quote.creditDeductionBrl || 0));
       const payableAmount = computeAssistedQuotePayableAmount(singPrice, creditDeduction);
       const milesCost = Math.max(0, Number(quote.milesCostTotal || 0));
+      const hotelNetCost = hotel ? Math.max(0, Number(hotel.netCostBrl || 0)) : 0;
+      const totalOperationalCost = Math.round((milesCost + hotelNetCost) * 100) / 100;
       const refPrice = Math.max(
         singPrice,
         Number(quote.airlineDirectReferencePrice || singPrice)
@@ -591,14 +631,36 @@ export async function POST(request: Request) {
         quote.savingsAmount > 0
           ? quote.savingsAmount
           : Math.max(0, Math.round((refPrice - singPrice) * 100) / 100);
-      const profit = Math.max(0, Math.round((singPrice - milesCost) * 100) / 100);
+      const profit = Math.max(
+        0,
+        Math.round((singPrice - totalOperationalCost) * 100) / 100
+      );
 
       const originTag = `Cotação Assistida ${quote.id} via ${quote.contactChannel} • Originada por ${
         quote.originatedByAdminName || quote.originatedByAdminEmail
       } (${quote.originatedByAdminEmail})`;
+      const hotelNote = hotel
+        ? `🏨 Hospedagem ${isOnlyHotel ? "Exclusiva" : "Inclusa no Pacote"}: ${
+            hotel.hotelName
+          }${hotel.stars ? ` (${hotel.stars}★)` : ""}${
+            hotel.locationLabel ? ` • ${hotel.locationLabel}` : ""
+          } • Check-in ${hotel.checkInDate || quote.departureDate} → Check-out ${
+            hotel.checkOutDate || quote.returnDate || ""
+          } (${hotel.nightsCount} diária(s), ${hotel.roomsCount} quarto(s) ${
+            hotel.roomType
+          }, ${
+            hotel.breakfastIncluded ? "c/ café" : "s/ café"
+          }${
+            hotel.freeCancellation ? ", cancelamento grátis" : ""
+          }) • Custo Net Hotel: R$ ${hotelNetCost.toFixed(
+            2
+          )} • Venda Hotel Sing: R$ ${Number(hotel.singHotelSaleBrl || 0).toFixed(2)}${
+            hotel.notes ? ` • Obs. Hotel: ${hotel.notes}` : ""
+          }`
+        : "";
       const creditNote =
         creditDeduction > 0
-          ? `Abatimento de Crédito/Reembolso: Nova passagem R$ ${singPrice.toFixed(
+          ? `Abatimento de Crédito/Reembolso: Nova proposta R$ ${singPrice.toFixed(
               2
             )} - Crédito R$ ${creditDeduction.toFixed(2)}${
               quote.creditDeductionReason ? ` (${quote.creditDeductionReason})` : ""
@@ -606,6 +668,7 @@ export async function POST(request: Request) {
           : "";
       const crmNotes = [
         originTag,
+        hotelNote,
         creditNote,
         quote.clientRequestNotes ? `Pedido do cliente: ${quote.clientRequestNotes}` : "",
         quote.internalNotes ? `Obs.: ${quote.internalNotes}` : "",
@@ -622,7 +685,11 @@ export async function POST(request: Request) {
         customerPhone: quote.customerPhone || "",
         payerCpf: quote.customerCpf || normalizedPassengers[0]?.cpf || "",
         flightCode: combinedFlightCode,
-        airline: quote.airline || "A Definir",
+        airline: isOnlyHotel
+          ? `Hotel: ${hotel!.hotelName}`
+          : hotel
+          ? `${quote.airline || "Aéreo"} + 🏨 ${hotel.hotelName}`
+          : quote.airline || "A Definir",
         origin: quote.origin,
         destination: quote.destination,
         originCity: quote.originCity || quote.origin,

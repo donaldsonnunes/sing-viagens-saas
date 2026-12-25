@@ -26,14 +26,17 @@ import {
   RefreshCw,
   Route,
   Save,
+  Search,
   ShieldAlert,
   Sparkles,
+  Star,
   Trash2,
   Truck,
   Users,
   X,
   XCircle,
 } from "lucide-react";
+import type { LiveHotelOffer } from "@/lib/googleHotelsSerpService";
 import {
   GROUND_MODALITY_META,
   PRICE_CLASSIFICATION_META,
@@ -157,6 +160,10 @@ export function LogisticsIntelligenceWorkspace({
   const [hBreakfast, setHBreakfast] = useState(true);
   const [hFreeCancel, setHFreeCancel] = useState(true);
   const [hPriceStatus, setHPriceStatus] = useState<PriceClassification>("QUOTED");
+  const [liveHotelQueryHint, setLiveHotelQueryHint] = useState("");
+  const [liveHotelsLoading, setLiveHotelsLoading] = useState(false);
+  const [liveHotelResults, setLiveHotelResults] = useState<LiveHotelOffer[]>([]);
+  const [liveHotelFeedback, setLiveHotelFeedback] = useState("");
 
   // Formulário de Nova Consolidadora no Modal
   const [cName, setCName] = useState("");
@@ -700,6 +707,111 @@ export function LogisticsIntelligenceWorkspace({
       setFeedback(
         `Voo ${newOpt.airline} ${newOpt.flightCode} (${newOpt.source}) adicionado ao plano!`
       );
+    }
+  };
+
+  const handleSearchLiveGoogleHotelsForPlan = async () => {
+    const destQuery = eventCity.trim() || manualAirDest.trim();
+    if (!destQuery) {
+      setErrorMsg("Informe a cidade do evento na Etapa 1 para buscar hotéis reais.");
+      return;
+    }
+    const checkIn = departureDate || defaultDatePlus(25);
+    const inMs = new Date(`${checkIn}T12:00:00Z`).getTime();
+    const checkOut =
+      returnDate && returnDate > checkIn
+        ? returnDate
+        : new Date(inMs + Math.max(1, hNightsCount) * 86400000)
+            .toISOString()
+            .slice(0, 10);
+
+    setLiveHotelsLoading(true);
+    setLiveHotelFeedback("");
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/hotels/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          destination: destQuery,
+          locationHint:
+            liveHotelQueryHint.trim() || eventAddress.trim() || eventName.trim(),
+          checkInDate: checkIn,
+          checkOutDate: checkOut,
+          adults: Math.max(1, passengersCount),
+          roomsCount: Math.max(1, hRoomsCount),
+          sortBy: "RELEVANCE",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.ok === false) {
+        setErrorMsg(
+          data.error ||
+            data.errorMessage ||
+            "Não foi possível consultar o Google Hotels agora."
+        );
+        return;
+      }
+      const list: LiveHotelOffer[] = Array.isArray(data.hotels) ? data.hotels : [];
+      setLiveHotelResults(list);
+      if (data.nightsCount) {
+        setHNightsCount(Math.max(1, data.nightsCount));
+      }
+      setLiveHotelFeedback(
+        list.length > 0
+          ? `Google Hotels Ao Vivo (${data.queryUsed}): ${list.length} hotel(is) real(is) encontrado(s) para ${data.nightsCount} noite(s) e ${data.roomsCount} quarto(s).`
+          : `Nenhum hotel com tarifa disponível retornado para "${data.queryUsed}".`
+      );
+    } catch {
+      setErrorMsg("Falha de conexão ao consultar hotéis reais no Google Hotels.");
+    } finally {
+      setLiveHotelsLoading(false);
+    }
+  };
+
+  const handleImportLiveHotelIntoPlan = async (hotel: LiveHotelOffer) => {
+    setSaving(true);
+    setErrorMsg("");
+    try {
+      let planIdToUse = activePlanId;
+      if (!planIdToUse) {
+        const saved = await handleSavePlan();
+        if (!saved) return;
+        planIdToUse = saved.id;
+      }
+      const res = await fetch("/api/logistics/consolidators", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "UPSERT_HOTEL_QUOTE",
+          logisticsPlanId: planIdToUse,
+          consolidatorName: `Google Hotels (${hotel.sourceProvider || "Ao Vivo"})`,
+          hotelName: hotel.name,
+          roomType: hRoomType || "Standard Duplo",
+          roomsCount: hotel.roomsCount,
+          nightsCount: hotel.nightsCount,
+          nightlyRateBrl: hotel.nightlyRatePerRoomBrl,
+          taxesFeesBrl: 0,
+          distanceToVenueKm: hDistanceKm,
+          breakfastIncluded: hotel.breakfastIncluded,
+          freeCancellation: hotel.freeCancellation,
+          priceStatus: "QUOTED",
+          passengersCount,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Erro ao importar hotel para o plano.");
+        return;
+      }
+      await loadPlanDetails(planIdToUse);
+      setFeedback(
+        `Hotel real "${hotel.name}" importado do Google Hotels para o plano (${formatBRL(
+          data.hotelQuote.totalCalculatedBrl
+        )})!`
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -3135,10 +3247,10 @@ export function LogisticsIntelligenceWorkspace({
               <div>
                 <h3 className="text-sm font-extrabold text-slate-950 flex items-center gap-2">
                   <Building2 className="w-4 h-4 text-indigo-600" />
-                  <span>Hospedagem / Hotéis do Grupo (PassHub ou Hotel Direto)</span>
+                  <span>Hospedagem / Hotéis do Grupo (Google Hotels Ao Vivo, PassHub ou Hotel Direto)</span>
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Opcional: registre cotações de hotéis da PassHub ou de hotéis parceiros — o hotel selecionado também entra na memória preditiva desta casa de show.
+                  Pesquise tarifas reais ao vivo no Google Hotels para {eventCity || "o destino do evento"} ou registre cotações B2B da PassHub / hotéis parceiros.
                 </p>
               </div>
               {venueInsights?.recommendedHotels &&
@@ -3164,6 +3276,109 @@ export function LogisticsIntelligenceWorkspace({
                 )}
             </div>
 
+            {/* Barra de Busca Ao Vivo Google Hotels na Logística */}
+            <div className="rounded-xl bg-indigo-50/60 border border-indigo-200 p-3.5 space-y-3 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <input
+                  type="text"
+                  value={liveHotelQueryHint}
+                  onChange={(e) => setLiveHotelQueryHint(e.target.value)}
+                  placeholder={`Filtro opcional (ex.: perto de ${
+                    eventName || eventAddress || eventCity || "casa de show"
+                  }, Ibis, Slaviero...)`}
+                  className="flex-1 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={liveHotelsLoading}
+                  onClick={handleSearchLiveGoogleHotelsForPlan}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs transition disabled:opacity-60"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>
+                    {liveHotelsLoading
+                      ? "Buscando no Google Hotels..."
+                      : `Buscar Hotéis Reais em ${eventCity || "Destino"} (${hRoomsCount} qto)`}
+                  </span>
+                </button>
+              </div>
+
+              {liveHotelFeedback && (
+                <div className="text-[11px] font-bold text-indigo-950">
+                  {liveHotelFeedback}
+                </div>
+              )}
+
+              {liveHotelResults.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto pr-1">
+                  {liveHotelResults.slice(0, 9).map((lh) => (
+                    <div
+                      key={lh.id}
+                      className="rounded-xl border border-indigo-200 bg-white p-2.5 flex flex-col justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-extrabold text-slate-900 line-clamp-1">
+                          {lh.name}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-600 mt-0.5">
+                          {lh.stars > 0 && (
+                            <span className="font-bold text-amber-700">
+                              {"★".repeat(lh.stars)}
+                            </span>
+                          )}
+                          {lh.overallRating > 0 && (
+                            <span className="inline-flex items-center gap-0.5 font-bold text-sky-800">
+                              <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-500" />
+                              {lh.overallRating.toFixed(1)}
+                            </span>
+                          )}
+                          <span>• {lh.sourceProvider}</span>
+                          {lh.breakfastIncluded && <span>• ☕ Café</span>}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                        <div className="font-mono">
+                          <div className="text-[10px] text-slate-500">
+                            {formatBRL(lh.nightlyRatePerRoomBrl)}/noite
+                          </div>
+                          <div className="font-black text-emerald-700">
+                            {formatBRL(lh.totalStayAllRoomsBrl)} ({lh.roomsCount}q×{lh.nightsCount}n)
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHConsolidatorName(
+                                `Google Hotels (${lh.sourceProvider || "Ref."})`
+                              );
+                              setHHotelName(lh.name);
+                              setHNightsCount(lh.nightsCount);
+                              setHRoomsCount(lh.roomsCount);
+                              setHNightlyRate(lh.nightlyRatePerRoomBrl);
+                              setHBreakfast(lh.breakfastIncluded);
+                              setHFreeCancel(lh.freeCancellation);
+                            }}
+                            className="px-2 py-1 rounded-lg border border-slate-300 hover:bg-slate-50 text-[10px] font-bold text-slate-700"
+                          >
+                            Preencher
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => handleImportLiveHotelIntoPlan(lh)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold"
+                          >
+                            + Importar
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
               <form
                 onSubmit={handleSaveHotelQuote}
@@ -3179,6 +3394,7 @@ export function LogisticsIntelligenceWorkspace({
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
                   >
                     <option value="PassHub (Consolidadora B2B)">PassHub (Consolidadora B2B)</option>
+                    <option value="Google Hotels (Ao Vivo)">Google Hotels (Ao Vivo)</option>
                     {consolidators
                       .filter((c) => !c.name.toLowerCase().includes("passhub"))
                       .map((c) => (
@@ -3330,6 +3546,7 @@ export function LogisticsIntelligenceWorkspace({
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold"
                   >
                     <option value="PassHub (Consolidadora B2B)">PassHub (Consolidadora B2B)</option>
+                    <option value="Google Hotels (Ao Vivo)">Google Hotels (Ao Vivo)</option>
                     <option value="Locadora Direta">Locadora Direta</option>
                     {consolidators
                       .filter((c) => !c.name.toLowerCase().includes("passhub"))

@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { formatWhatsAppE164 } from "@/lib/travelDemandCrm";
+import type { AssistedQuoteHotelInclusion } from "@/lib/assistedQuotes";
 
 export interface QuoteProposalCardInput {
   id: string;
@@ -35,6 +36,7 @@ export interface QuoteProposalCardInput {
   passengersSummary: string;
   cabinClass?: string;
   baggageSummary?: string;
+  hotelInclusion?: AssistedQuoteHotelInclusion | null;
   singTotalPrice: number;
   airlineDirectReferencePrice?: number;
   savingsAmount?: number;
@@ -117,9 +119,20 @@ function loadSvgImage(svg: string): Promise<HTMLImageElement> {
 async function renderQuoteProposalToBlob(
   data: QuoteProposalCardInput
 ): Promise<{ dataUrl: string; blob: Blob }> {
-  const hasReturn = data.tripType === "ROUND_TRIP" && Boolean(data.returnDate);
+  const hotel =
+    data.hotelInclusion &&
+    data.hotelInclusion.included &&
+    data.hotelInclusion.hotelName
+      ? data.hotelInclusion
+      : null;
+  const isOnlyHotel = Boolean(hotel?.onlyHotel);
+  const hasReturn =
+    !isOnlyHotel && data.tripType === "ROUND_TRIP" && Boolean(data.returnDate);
   const width = 1080;
-  const height = hasReturn ? 1515 : 1245;
+  let height = isOnlyHotel ? 1140 : hasReturn ? 1515 : 1245;
+  if (hotel && !isOnlyHotel) {
+    height += 224;
+  }
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -175,7 +188,15 @@ async function renderQuoteProposalToBlob(
 
   ctx.fillStyle = "#BD9472";
   ctx.font = "700 20px 'Segoe UI', Arial, sans-serif";
-  ctx.fillText("COTAÇÃO PERSONALIZADA DE PASSAGEM", cardX + 186, cardY + 132);
+  ctx.fillText(
+    isOnlyHotel
+      ? "COTAÇÃO PERSONALIZADA DE HOSPEDAGEM"
+      : hotel
+      ? "PACOTE EXCLUSIVO — VOO + HOSPEDAGEM"
+      : "COTAÇÃO PERSONALIZADA DE PASSAGEM",
+    cardX + 186,
+    cardY + 132
+  );
 
   ctx.fillStyle = "#E8E2D9";
   ctx.font = "600 18px 'Consolas', 'Courier New', monospace";
@@ -215,7 +236,13 @@ async function renderQuoteProposalToBlob(
   ctx.fillText(data.passengersSummary, cardX + cardW - 72, y + 48);
   ctx.fillStyle = "#52525B";
   ctx.font = "700 18px 'Segoe UI', Arial, sans-serif";
-  ctx.fillText(`Classe ${cabinLabel}`, cardX + cardW - 72, y + 80);
+  ctx.fillText(
+    isOnlyHotel
+      ? `Destino: ${(data.destinationCity || data.destination).slice(0, 24)}`
+      : `Classe ${cabinLabel}`,
+    cardX + cardW - 72,
+    y + 80
+  );
   ctx.textAlign = "left";
 
   // Helper Trecho
@@ -315,81 +342,172 @@ async function renderQuoteProposalToBlob(
   );
 
   y += 132;
-  y += drawLeg(
-    y,
-    "1. VOO DE IDA",
-    data.departureDate,
-    data.origin,
-    cleanFrom,
-    data.destination,
-    cleanTo,
-    data.airline || "Cia Aérea",
-    data.flightCode || "",
-    data.outboundDepartureTime,
-    data.outboundArrivalTime
-  );
-
-  if (hasReturn && data.returnDate) {
-    y += 24;
+  if (!isOnlyHotel) {
     y += drawLeg(
       y,
-      "2. VOO DE VOLTA",
-      data.returnDate,
-      data.destination,
-      cleanTo,
+      "1. VOO DE IDA",
+      data.departureDate,
       data.origin,
       cleanFrom,
-      data.returnAirline || data.airline || "Cia Aérea",
-      data.returnFlightCode || "",
-      data.returnDepartureTime,
-      data.returnArrivalTime
+      data.destination,
+      cleanTo,
+      data.airline || "Cia Aérea",
+      data.flightCode || "",
+      data.outboundDepartureTime,
+      data.outboundArrivalTime
     );
+
+    if (hasReturn && data.returnDate) {
+      y += 24;
+      y += drawLeg(
+        y,
+        "2. VOO DE VOLTA",
+        data.returnDate,
+        data.destination,
+        cleanTo,
+        data.origin,
+        cleanFrom,
+        data.returnAirline || data.airline || "Cia Aérea",
+        data.returnFlightCode || "",
+        data.returnDepartureTime,
+        data.returnArrivalTime
+      );
+    }
+
+    // Faixa de Franquia de Bagagem (destaque obrigatório em todos os comunicados aéreos)
+    y += 20;
+    const rawBaggage = String(data.baggageSummary || "").trim();
+    const baggageText =
+      rawBaggage ||
+      (data.cabinClass === "BUSINESS"
+        ? "1 item pessoal + 1 mala de mão (10kg) + 2 malas despachadas (23kg)"
+        : data.cabinClass === "PREMIUM_ECONOMY"
+        ? "1 item pessoal + 1 mala de mão (10kg) + 1 mala despachada (23kg)"
+        : "1 item pessoal + 1 mala de mão (até 10kg) • Sem mala despachada (23kg)");
+    const bagLower = baggageText.toLowerCase();
+    const hasCheckedBag =
+      /\b[1-9]\s*(mala|bagagem|malas|bagagens)\s*despachad/i.test(baggageText) &&
+      !bagLower.includes("sem mala despachada") &&
+      !bagLower.includes("sem bagagem despachada") &&
+      !bagLower.includes("não inclusa");
+
+    const bagBoxH = 76;
+    drawRoundedRect(ctx, cardX + 44, y, cardW - 88, bagBoxH, 20);
+    ctx.fillStyle = hasCheckedBag ? "#ECFDF5" : "#FFFBEB";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = hasCheckedBag ? "#34D399" : "#FCD34D";
+    ctx.stroke();
+
+    ctx.fillStyle = hasCheckedBag ? "#065F46" : "#92400E";
+    ctx.font = "800 15px 'Segoe UI', Arial, sans-serif";
+    ctx.fillText(
+      hasCheckedBag
+        ? "🧳 FRANQUIA DE BAGAGEM INCLUSA NESTA COTAÇÃO"
+        : "🎒 FRANQUIA DE BAGAGEM CONSIDERADA NESTA COTAÇÃO",
+      cardX + 70,
+      y + 27
+    );
+
+    ctx.fillStyle = "#0E1B24";
+    ctx.font = "700 19px 'Segoe UI', Arial, sans-serif";
+    const maxBagChars = 76;
+    const displayBaggage =
+      baggageText.length > maxBagChars
+        ? `${baggageText.slice(0, maxBagChars - 1)}…`
+        : baggageText;
+    ctx.fillText(displayBaggage, cardX + 70, y + 56);
+    y += bagBoxH;
   }
 
-  // Faixa de Franquia de Bagagem (destaque obrigatório em todos os comunicados)
-  y += 20;
-  const rawBaggage = String(data.baggageSummary || "").trim();
-  const baggageText =
-    rawBaggage ||
-    (data.cabinClass === "BUSINESS"
-      ? "1 item pessoal + 1 mala de mão (10kg) + 2 malas despachadas (23kg)"
-      : data.cabinClass === "PREMIUM_ECONOMY"
-      ? "1 item pessoal + 1 mala de mão (10kg) + 1 mala despachada (23kg)"
-      : "1 item pessoal + 1 mala de mão (até 10kg) • Sem mala despachada (23kg)");
-  const bagLower = baggageText.toLowerCase();
-  const hasCheckedBag =
-    /\b[1-9]\s*(mala|bagagem|malas|bagagens)\s*despachad/i.test(baggageText) &&
-    !bagLower.includes("sem mala despachada") &&
-    !bagLower.includes("sem bagagem despachada") &&
-    !bagLower.includes("não inclusa");
+  // Bloco de Hospedagem Inclusa (quando houver Hotel ou Pacote Voo + Hotel)
+  if (hotel) {
+    if (!isOnlyHotel) {
+      y += 22;
+    }
+    const hotelBoxH = isOnlyHotel ? 270 : 202;
+    drawRoundedRect(ctx, cardX + 44, y, cardW - 88, hotelBoxH, 24);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "#BD9472";
+    ctx.stroke();
 
-  const bagBoxH = 76;
-  drawRoundedRect(ctx, cardX + 44, y, cardW - 88, bagBoxH, 20);
-  ctx.fillStyle = hasCheckedBag ? "#ECFDF5" : "#FFFBEB";
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = hasCheckedBag ? "#34D399" : "#FCD34D";
-  ctx.stroke();
+    const starsBadge =
+      hotel.stars && hotel.stars > 0 ? `  •  ${"★".repeat(hotel.stars)}` : "";
+    const ratingBadge =
+      hotel.rating && hotel.rating > 0 ? `  •  Nota ${hotel.rating.toFixed(1)}/5` : "";
 
-  ctx.fillStyle = hasCheckedBag ? "#065F46" : "#92400E";
-  ctx.font = "800 15px 'Segoe UI', Arial, sans-serif";
-  ctx.fillText(
-    hasCheckedBag
-      ? "🧳 FRANQUIA DE BAGAGEM INCLUSA NESTA COTAÇÃO"
-      : "🎒 FRANQUIA DE BAGAGEM CONSIDERADA NESTA COTAÇÃO",
-    cardX + 70,
-    y + 27
-  );
+    ctx.fillStyle = "#BD9472";
+    ctx.font = "800 18px 'Segoe UI', Arial, sans-serif";
+    ctx.fillText(
+      `🏨 ${isOnlyHotel ? "HOSPEDAGEM SELECIONADA" : "HOSPEDAGEM INCLUSA NO PACOTE"}${starsBadge}${ratingBadge}`,
+      cardX + 72,
+      y + 38
+    );
 
-  ctx.fillStyle = "#0E1B24";
-  ctx.font = "700 19px 'Segoe UI', Arial, sans-serif";
-  const maxBagChars = 76;
-  const displayBaggage =
-    baggageText.length > maxBagChars
-      ? `${baggageText.slice(0, maxBagChars - 1)}…`
-      : baggageText;
-  ctx.fillText(displayBaggage, cardX + 70, y + 56);
-  y += bagBoxH;
+    ctx.fillStyle = "#0E1B24";
+    ctx.font = isOnlyHotel
+      ? "900 34px 'Segoe UI', Arial, sans-serif"
+      : "900 28px 'Segoe UI', Arial, sans-serif";
+    const cleanHotelTitle =
+      hotel.hotelName.length > 44
+        ? `${hotel.hotelName.slice(0, 43)}…`
+        : hotel.hotelName;
+    ctx.fillText(cleanHotelTitle, cardX + 72, y + (isOnlyHotel ? 86 : 78));
+
+    const subLoc =
+      hotel.locationLabel || cleanTo || data.destinationCity || data.destination;
+    ctx.fillStyle = "#52525B";
+    ctx.font = "600 18px 'Segoe UI', Arial, sans-serif";
+    ctx.fillText(
+      `${subLoc.slice(0, 48)}  •  ${hotel.roomsCount} quarto${
+        hotel.roomsCount > 1 ? "s" : ""
+      } (${hotel.roomType.slice(0, 26)})`,
+      cardX + 72,
+      y + (isOnlyHotel ? 120 : 108)
+    );
+
+    // Faixa de Check-in / Check-out & Benefícios
+    const barY = y + (isOnlyHotel ? 148 : 126);
+    const barH = isOnlyHotel ? 96 : 58;
+    drawRoundedRect(ctx, cardX + 68, barY, cardW - 136, barH, 14);
+    ctx.fillStyle = "#FAF8F5";
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = "#E4D5C5";
+    ctx.stroke();
+
+    const inStr = formatDateBr(hotel.checkInDate || data.departureDate);
+    const outStr = formatDateBr(hotel.checkOutDate || data.returnDate);
+    ctx.fillStyle = "#0E1B24";
+    ctx.font = "800 20px 'Consolas', 'Courier New', monospace";
+    ctx.fillText(
+      `📅 ${inStr} → ${outStr} (${hotel.nightsCount} diária${
+        hotel.nightsCount > 1 ? "s" : ""
+      })`,
+      cardX + 88,
+      barY + (isOnlyHotel ? 38 : 37)
+    );
+
+    const perksText = `${
+      hotel.breakfastIncluded ? "☕ Café incluso" : "Sem café incluso"
+    }${hotel.freeCancellation ? "  •  ✓ Cancelamento grátis" : ""}`;
+
+    if (isOnlyHotel) {
+      ctx.fillStyle = "#065F46";
+      ctx.font = "800 19px 'Segoe UI', Arial, sans-serif";
+      ctx.fillText(perksText, cardX + 88, barY + 74);
+    } else {
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#065F46";
+      ctx.font = "800 17px 'Segoe UI', Arial, sans-serif";
+      ctx.fillText(perksText, cardX + cardW - 88, barY + 36);
+      ctx.textAlign = "left";
+    }
+
+    y += hotelBoxH;
+  }
 
   // Bloco Destaque de Preço & Economia Sing Viagens
   y += 28;
@@ -421,13 +539,21 @@ async function renderQuoteProposalToBlob(
   ctx.fillStyle = "#BD9472";
   ctx.font = "800 20px 'Segoe UI', Arial, sans-serif";
   ctx.fillText(
-    "CONDIÇÃO EXCLUSIVA SING VIAGENS (TAXAS INCLUSAS)",
+    isOnlyHotel
+      ? "CONDIÇÃO EXCLUSIVA SING — HOSPEDAGEM (TAXAS INCLUSAS)"
+      : hotel
+      ? "CONDIÇÃO EXCLUSIVA SING — VOO + HOSPEDAGEM (TAXAS INCLUSAS)"
+      : "CONDIÇÃO EXCLUSIVA SING VIAGENS (TAXAS INCLUSAS)",
     width / 2,
     y + 44
   );
 
   if (refPrice > singPrice) {
-    const refText = `Valor médio na Cia Aérea: ${formatBrl(refPrice)}`;
+    const refText = isOnlyHotel
+      ? `Tarifa pública no Hotel: ${formatBrl(refPrice)}`
+      : hotel
+      ? `Valor médio Cia + Hotel: ${formatBrl(refPrice)}`
+      : `Valor médio na Cia Aérea: ${formatBrl(refPrice)}`;
     ctx.fillStyle = "#A1A1AA";
     ctx.font = "700 23px 'Segoe UI', Arial, sans-serif";
     ctx.fillText(refText, width / 2, y + 84);
