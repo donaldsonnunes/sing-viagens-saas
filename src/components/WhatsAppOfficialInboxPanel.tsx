@@ -393,7 +393,7 @@ export function WhatsAppOfficialInboxPanel({
         appId: config.metaAppId,
         autoLogAppEvents: true,
         xfbml: true,
-        version: config.apiVersion || "v21.0",
+        version: config.apiVersion || "v27.0",
       });
 
       window.FB.login(

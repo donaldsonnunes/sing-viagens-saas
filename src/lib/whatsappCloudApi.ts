@@ -12,7 +12,7 @@ import crypto from "crypto";
  * - WHATSAPP_CLOUD_APP_SECRET: opcional (App Secret p/ validar assinatura HMAC X-Hub-Signature-256)
  * - NEXT_PUBLIC_META_APP_ID / META_APP_ID: opcional (App ID p/ Cadastro Incorporado de Coexistência)
  * - NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID: opcional (Config ID do Login do Facebook p/ Empresas com Coexistência)
- * - WHATSAPP_CLOUD_API_VERSION: opcional (padrão: v21.0)
+ * - WHATSAPP_CLOUD_API_VERSION: opcional (padrão: v27.0)
  * - WHATSAPP_CLOUD_ALERT_TEMPLATE: opcional (padrão: alerta_tarifa_sing)
  * - WHATSAPP_CLOUD_QUOTE_TEMPLATE: opcional (padrão: cotacao_sing_viagens)
  * - WHATSAPP_CLOUD_TEMPLATE_LANG: opcional (padrão: pt_BR)
@@ -92,7 +92,7 @@ export function isMetaWhatsAppCloudConfigured(): boolean {
 }
 
 export function getMetaApiVersion(): string {
-  return (process.env.WHATSAPP_CLOUD_API_VERSION || "v21.0").trim() || "v21.0";
+  return (process.env.WHATSAPP_CLOUD_API_VERSION || "v27.0").trim() || "v27.0";
 }
 
 export function getMetaWhatsAppConfigSummary(siteOrigin?: string) {
