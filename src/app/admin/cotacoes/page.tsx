@@ -1154,6 +1154,7 @@ export default function AdminAssistedQuotesPage() {
           allowLiveCreditSpend,
           expandAllPrograms: Boolean(options?.expandAllPrograms),
           saveToHistory: true,
+          searchContext: "ASSISTED_QUOTE",
         }),
       });
       const data = await res.json();
@@ -1802,7 +1803,7 @@ export default function AdminAssistedQuotesPage() {
                   providerMode: "HYBRID",
                   strategy: "SMART_ECONOMY",
                   allowLiveCreditSpend: true,
-                  saveToHistory: true,
+                  saveToHistory: false,
                 }),
               });
               if (res.ok) {

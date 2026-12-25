@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireAnyAdminModule } from "@/lib/authSession";
-import { fetchPricingConfigFromSupabase } from "@/lib/db";
+import {
+  fetchPricingConfigFromSupabase,
+  insertSearchHistoryToSupabase,
+} from "@/lib/db";
 import { isSameCityAirports } from "@/data/airports";
 import { executeFlexibleMonthQuoteSearch } from "@/lib/flexibleMonthSearch";
 
@@ -78,6 +81,37 @@ export async function POST(request: Request) {
         { error: result.error || "Não foi possível avaliar as datas do mês." },
         { status: 400 }
       );
+    }
+
+    if (result.bestPair && Array.isArray(result.offers) && result.offers.length > 0) {
+      const lowestSingPrice = Math.min(
+        ...result.offers.map(
+          (o) =>
+            Number(o.pricingBreakdown?.singFinalSalePriceTotal || 0) ||
+            Number(result.bestPair?.cashReferencePriceBrl || 0)
+        )
+      );
+      const lowestAirlineDirectPrice = Math.max(
+        lowestSingPrice,
+        Number(result.bestPair.cashReferencePriceBrl || lowestSingPrice)
+      );
+      insertSearchHistoryToSupabase({
+        id: `sch-flex-${Date.now()}`,
+        userId: session.userId,
+        userEmail: session.email,
+        origin,
+        destination,
+        departureDate: result.bestPair.outboundDate,
+        returnDate: result.bestPair.returnDate || undefined,
+        tripType,
+        adults,
+        childrenAges,
+        cabinClass,
+        lowestSingPrice,
+        lowestAirlineDirectPrice,
+        externalSource: "ASSISTED_QUOTE",
+        createdAt: new Date().toISOString(),
+      }).catch(() => {});
     }
 
     return NextResponse.json({

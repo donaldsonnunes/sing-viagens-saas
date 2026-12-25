@@ -29,6 +29,7 @@ export interface LeadAnalyticsSummary {
   businessClassIntent: number;
   groupIntent: number;
   totalAlerts: number;
+  totalAssistedQuotes?: number;
   tierDistribution: { VIP: number; QUENTE: number; MORNO: number; FRIO: number };
   funnel: Array<{ key: string; label: string; count: number; pct: number }>;
   deviceBreakdown: { mobile: number; desktop: number; tablet: number };
@@ -39,6 +40,7 @@ export interface LeadAnalyticsSummary {
     label: string;
     pageviews: number;
     searches: number;
+    assistedQuotes?: number;
     alerts: number;
     whatsappClicks: number;
     checkoutStarts: number;
@@ -318,7 +320,14 @@ export function LeadIntelligenceCharts({
   const daily = summary.dailyTrend || [];
   const maxDailyTotal = Math.max(
     1,
-    ...daily.map((d) => d.searches + d.alerts + d.whatsappClicks + d.checkoutStarts)
+    ...daily.map(
+      (d) =>
+        d.searches +
+        (d.assistedQuotes || 0) +
+        d.alerts +
+        d.whatsappClicks +
+        d.checkoutStarts
+    )
   );
   const totalDevices = Math.max(
     1,
@@ -353,6 +362,7 @@ export function LeadIntelligenceCharts({
           <h3 className="font-display text-lg font-extrabold text-white">{title}</h3>
           <p className="text-xs text-slate-400">
             {summary.totalVisitors} visitantes rastreados • {summary.identifiedLeads} identificados •{" "}
+            {summary.totalAssistedQuotes || 0} cotações via atendente •{" "}
             {summary.businessClassIntent} interesse Executiva • {summary.groupIntent} grupos (3+ pax)
           </p>
         </div>
@@ -521,12 +531,15 @@ export function LeadIntelligenceCharts({
           <div className="flex items-center gap-2">
             <Activity className="w-4 h-4 text-[#2563EB]" />
             <h4 className="text-sm font-extrabold text-[#0B0F19]">
-              Atividade Diária de Intenções (Últimos 14 Dias)
+              Atividade Diária de Intenções &amp; Cotações (Últimos 14 Dias)
             </h4>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-600">
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#2563EB]" /> Buscas
+              <span className="w-2.5 h-2.5 rounded-sm bg-[#2563EB]" /> Buscas (Site)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[#06B6D4]" /> Cotações Atendente
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-[#10B981]" /> Alertas WhatsApp
@@ -542,8 +555,9 @@ export function LeadIntelligenceCharts({
 
         <div className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-1 sm:gap-2 items-end h-36 pt-2">
           {daily.map((d) => {
+            const quotesDay = d.assistedQuotes || 0;
             const totalDay =
-              d.searches + d.alerts + d.whatsappClicks + d.checkoutStarts;
+              d.searches + quotesDay + d.alerts + d.whatsappClicks + d.checkoutStarts;
             const totalPct =
               totalDay > 0 ? Math.max(8, Math.round((totalDay / maxDailyTotal) * 100)) : 3;
             const segPct = (v: number) =>
@@ -552,7 +566,7 @@ export function LeadIntelligenceCharts({
             return (
               <div
                 key={d.date}
-                title={`${d.label}: ${d.searches} buscas, ${d.alerts} alertas, ${d.whatsappClicks} cliques WhatsApp, ${d.checkoutStarts} checkouts (${d.pageviews} views)`}
+                title={`${d.label}: ${d.searches} buscas no site, ${quotesDay} cotações atendente, ${d.alerts} alertas, ${d.whatsappClicks} cliques WhatsApp, ${d.checkoutStarts} checkouts (${d.pageviews} views)`}
                 className="flex flex-col items-center justify-end h-full gap-1 group"
               >
                 <span className="text-[10px] font-mono font-bold text-slate-500 opacity-0 group-hover:opacity-100 transition tabular-nums">
@@ -567,6 +581,12 @@ export function LeadIntelligenceCharts({
                       <div
                         className="w-full bg-[#2563EB]"
                         style={{ height: segPct(d.searches) }}
+                      />
+                    )}
+                    {quotesDay > 0 && (
+                      <div
+                        className="w-full bg-[#06B6D4]"
+                        style={{ height: segPct(quotesDay) }}
                       />
                     )}
                     {d.alerts > 0 && (
@@ -627,7 +647,7 @@ export function LeadIntelligenceCharts({
         <div className="rounded-2xl bg-white border border-slate-200/90 p-5 space-y-3.5 shadow-xs">
           <div className="text-xs font-extrabold text-[#0B0F19] flex items-center gap-1.5">
             <Plane className="w-4 h-4 text-[#4F46E5]" />
-            <span>Rotas Mais Buscadas</span>
+            <span>Rotas Mais Buscadas &amp; Cotadas</span>
           </div>
           <HorizontalRankingBars
             items={summary.topRoutes}

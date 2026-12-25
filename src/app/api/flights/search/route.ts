@@ -83,6 +83,9 @@ export async function POST(request: Request) {
         ? body.providerMode
         : "HYBRID";
 
+    const isAssistedQuoteContext =
+      String(body.searchContext || "").toUpperCase() === "ASSISTED_QUOTE";
+
     const persistHistoryAndLog = async (result: {
       offers: any[];
       returnOffers: any[];
@@ -92,7 +95,7 @@ export async function POST(request: Request) {
         result.offers.length === 0 ||
         body.saveToHistory === false ||
         !session ||
-        session.role === "ADMIN"
+        (session.role === "ADMIN" && !isAssistedQuoteContext)
       ) {
         return;
       }
@@ -145,6 +148,7 @@ export async function POST(request: Request) {
         cabinClass: searchParams.cabinClass,
         lowestSingPrice,
         lowestAirlineDirectPrice,
+        externalSource: isAssistedQuoteContext ? "ASSISTED_QUOTE" : "",
         createdAt: new Date().toISOString(),
       };
 

@@ -6,10 +6,22 @@ import {
   isLikelyBotVisitorProfile,
 } from "@/lib/leadIntelligence";
 
+function toBrazilDateIso(rawIsoOrDate?: string | Date | null): string {
+  if (!rawIsoOrDate) return "";
+  const d =
+    rawIsoOrDate instanceof Date ? rawIsoOrDate : new Date(String(rawIsoOrDate));
+  if (Number.isNaN(d.getTime())) {
+    return String(rawIsoOrDate).slice(0, 10);
+  }
+  // Converte para horário de Brasília (UTC-3) para evitar virar o dia após 21h BRT
+  const brtMs = d.getTime() - 3 * 60 * 60 * 1000;
+  return new Date(brtMs).toISOString().slice(0, 10);
+}
+
 /**
  * GET /api/admin/leads
  * Painel de Inteligência de Leads First-Party, GeoIP, UTMs, Funil, Série Diária (14d),
- * Gauges e Timeline de Intenções para /admin e /admin/crm.
+ * Histórico de Cotações via Atendente, Gauges e Timeline de Intenções para /admin e /admin/crm.
  */
 export async function GET(request: Request) {
   const { session, errorResponse } = requireAnyAdminModule(request, [
@@ -21,7 +33,13 @@ export async function GET(request: Request) {
 
   try {
     const headers = buildSupabaseServerHeaders();
-    const [profilesRes, eventsRes, alertsRes] = await Promise.all([
+    const [
+      profilesRes,
+      eventsRes,
+      alertsRes,
+      assistedQuotesRes,
+      assistedSearchHistoryRes,
+    ] = await Promise.all([
       fetch(
         `${SUPABASE_URL}/rest/v1/visitor_profiles?select=*&order=lead_score.desc,last_seen_at.desc&limit=300`,
         { headers, cache: "no-store" }
@@ -34,11 +52,25 @@ export async function GET(request: Request) {
         `${SUPABASE_URL}/rest/v1/price_alerts?select=*&order=created_at.desc&limit=200`,
         { headers, cache: "no-store" }
       ),
+      fetch(
+        `${SUPABASE_URL}/rest/v1/assisted_quotes?select=id,origin,destination,created_at,status&order=created_at.desc&limit=400`,
+        { headers, cache: "no-store" }
+      ),
+      fetch(
+        `${SUPABASE_URL}/rest/v1/search_history?external_source=eq.ASSISTED_QUOTE&select=id,origin,destination,created_at&order=created_at.desc&limit=400`,
+        { headers, cache: "no-store" }
+      ),
     ]);
 
     const profileRowsRaw: any[] = profilesRes.ok ? await profilesRes.json() : [];
     const eventRowsRaw: any[] = eventsRes.ok ? await eventsRes.json() : [];
     const alertRows: any[] = alertsRes.ok ? await alertsRes.json() : [];
+    const assistedQuoteRows: any[] = assistedQuotesRes.ok
+      ? await assistedQuotesRes.json()
+      : [];
+    const assistedSearchRows: any[] = assistedSearchHistoryRes.ok
+      ? await assistedSearchHistoryRes.json()
+      : [];
 
     // Desconsidera robôs de indexação / crawlers de datacenters nas estatísticas
     const botVisitorIds = new Set<string>();
@@ -113,7 +145,10 @@ export async function GET(request: Request) {
         p.first_utm_source || p.last_utm_source || p.first_referrer || "Direto / Orgânico";
       sourceCounter.set(sourceLabel, (sourceCounter.get(sourceLabel) || 0) + 1);
 
-      if (p.last_route_searched) {
+      const visitorHasSearchEvents = (eventsByVisitor.get(p.visitor_id) || []).some(
+        (ev) => ev.eventType === "FLIGHT_SEARCH"
+      );
+      if (p.last_route_searched && !visitorHasSearchEvents) {
         routeCounter.set(
           p.last_route_searched,
           (routeCounter.get(p.last_route_searched) || 0) + 1
@@ -184,7 +219,7 @@ export async function GET(request: Request) {
         .slice(0, limit)
         .map(([label, count]) => ({ label, count }));
 
-    // Série diária dos últimos 14 dias
+    // Série diária dos últimos 14 dias (em horário de Brasília BRT)
     const dailyMap = new Map<
       string,
       {
@@ -192,16 +227,16 @@ export async function GET(request: Request) {
         label: string;
         pageviews: number;
         searches: number;
+        assistedQuotes: number;
         alerts: number;
         whatsappClicks: number;
         checkoutStarts: number;
       }
     >();
-    const now = new Date();
+    const todayBrtIso = toBrazilDateIso(new Date());
+    const baseBrtMs = new Date(`${todayBrtIso}T12:00:00Z`).getTime();
     for (let i = 13; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(now.getDate() - i);
-      const iso = d.toISOString().slice(0, 10);
+      const iso = new Date(baseBrtMs - i * 86400000).toISOString().slice(0, 10);
       const dd = iso.slice(8, 10);
       const mm = iso.slice(5, 7);
       dailyMap.set(iso, {
@@ -209,13 +244,22 @@ export async function GET(request: Request) {
         label: `${dd}/${mm}`,
         pageviews: 0,
         searches: 0,
+        assistedQuotes: 0,
         alerts: 0,
         whatsappClicks: 0,
         checkoutStarts: 0,
       });
     }
     for (const ev of Array.isArray(eventRows) ? eventRows : []) {
-      const iso = String(ev.created_at || "").slice(0, 10);
+      const iso = toBrazilDateIso(ev.created_at);
+      if (ev.event_type === "FLIGHT_SEARCH") {
+        const orig = String(ev?.metadata?.origin || "").trim().toUpperCase();
+        const dest = String(ev?.metadata?.destination || "").trim().toUpperCase();
+        if (orig && dest) {
+          const rKey = `${orig}-${dest}`;
+          routeCounter.set(rKey, (routeCounter.get(rKey) || 0) + 1);
+        }
+      }
       const bucket = dailyMap.get(iso);
       if (!bucket) continue;
       if (ev.event_type === "PAGE_VIEW" || ev.event_type === "SHOW_VIEW") {
@@ -228,6 +272,52 @@ export async function GET(request: Request) {
         bucket.whatsappClicks += 1;
       } else if (ev.event_type === "CHECKOUT_START" || ev.event_type === "OFFER_CLICK") {
         bucket.checkoutStarts += 1;
+      }
+    }
+
+    // Contabiliza histórico de Cotações via Atendente (cotações registradas COT-* + pesquisas feitas em /admin/cotacoes sem duplicar mesma rota/dia)
+    const registeredQuoteDayRouteKeys = new Set<string>();
+    let totalAssistedQuotesCount = 0;
+
+    for (const aq of Array.isArray(assistedQuoteRows) ? assistedQuoteRows : []) {
+      const iso = toBrazilDateIso(aq?.created_at);
+      const orig = String(aq?.origin || "").trim().toUpperCase();
+      const dest = String(aq?.destination || "").trim().toUpperCase();
+      totalAssistedQuotesCount += 1;
+      if (orig && dest) {
+        const rKey = `${orig}-${dest}`;
+        routeCounter.set(rKey, (routeCounter.get(rKey) || 0) + 1);
+        if (iso) {
+          registeredQuoteDayRouteKeys.add(`${iso}:${rKey}`);
+        }
+      }
+      const bucket = dailyMap.get(iso);
+      if (bucket) {
+        bucket.assistedQuotes += 1;
+      }
+    }
+
+    const seenUnregisteredDayRoutes = new Set<string>();
+    for (const sh of Array.isArray(assistedSearchRows) ? assistedSearchRows : []) {
+      const iso = toBrazilDateIso(sh?.created_at);
+      const orig = String(sh?.origin || "").trim().toUpperCase();
+      const dest = String(sh?.destination || "").trim().toUpperCase();
+      if (!orig || !dest || !iso) continue;
+      const rKey = `${orig}-${dest}`;
+      const dayRouteKey = `${iso}:${rKey}`;
+      // Se já gerou cotação registrada COT-* nessa rota/dia ou já contou a pesquisa dessa rota no dia, não duplica
+      if (
+        registeredQuoteDayRouteKeys.has(dayRouteKey) ||
+        seenUnregisteredDayRoutes.has(dayRouteKey)
+      ) {
+        continue;
+      }
+      seenUnregisteredDayRoutes.add(dayRouteKey);
+      totalAssistedQuotesCount += 1;
+      routeCounter.set(rKey, (routeCounter.get(rKey) || 0) + 1);
+      const bucket = dailyMap.get(iso);
+      if (bucket) {
+        bucket.assistedQuotes += 1;
       }
     }
 
@@ -312,6 +402,7 @@ export async function GET(request: Request) {
       businessClassIntent: profiles.filter((p) => p.searchedBusinessClass).length,
       groupIntent: profiles.filter((p) => p.maxPassengersSearched >= 3).length,
       totalAlerts: Array.isArray(alertRows) ? alertRows.length : 0,
+      totalAssistedQuotes: totalAssistedQuotesCount,
       tierDistribution,
       funnel,
       deviceBreakdown,
