@@ -3658,3 +3658,106 @@ test("WhatsApp Oficial Meta + Coexistência (v5.5): parseia mensagens recebidas,
   assert.equal(parsed.statusUpdates.length, 1);
   assert.equal(parsed.statusUpdates[0].status, "READ");
 });
+
+import { buildCustomerOrderHotelSummary } from "@/lib/assistedQuotes";
+
+test("Checkout Público com Hotel (Voo + Hotel, Só Hotel e Link Direto COT): consolida preços sem dupla soma e gera nota CRM", () => {
+  // 1. Pacote Voo + Hotel montado pelo cliente no buscador público
+  const flightPlusHotel = buildCustomerOrderHotelSummary({
+    hotelInclusion: normalizeAssistedQuoteHotelInclusion({
+      included: true,
+      onlyHotel: false,
+      hotelName: "Windsor Barra Hotel",
+      stars: 5,
+      locationLabel: "Barra da Tijuca, Rio de Janeiro",
+      checkInDate: "2027-09-18",
+      checkOutDate: "2027-09-21",
+      nightsCount: 3,
+      roomsCount: 1,
+      roomType: "Superior Casal",
+      breakfastIncluded: true,
+      freeCancellation: true,
+      marketReferenceTotalBrl: 2450,
+      netCostBrl: 2450,
+      singHotelSaleBrl: 2450,
+      sourceProvider: "Google Hotels",
+      notes: "Perto da Cidade do Rock",
+    }),
+    fromLinkedAssistedQuote: false,
+    flightSingPrice: 1620,
+    flightReferencePrice: 2100,
+    flightSavings: 480,
+    flightProfit: 340,
+    baseAirlineLabel: "LATAM Airlines",
+    baseFlightCode: "LA3418",
+  });
+
+  assert.equal(flightPlusHotel.hasHotel, true);
+  assert.equal(flightPlusHotel.isOnlyHotel, false);
+  assert.equal(flightPlusHotel.singTotalPrice, 4070); // 1620 + 2450
+  assert.equal(flightPlusHotel.referenceTotalPrice, 4550); // 2100 + 2450
+  assert.equal(flightPlusHotel.savingsAmount, 480);
+  assert.equal(flightPlusHotel.airlineLabel, "LATAM Airlines + 🏨 Windsor Barra Hotel");
+  assert.match(flightPlusHotel.hotelCrmNote, /Windsor Barra Hotel \(5★\)/);
+  assert.match(flightPlusHotel.hotelCrmNote, /Perto da Cidade do Rock/);
+
+  // 2. Cotação Só Hotel montada pelo cliente (com tarifa online)
+  const onlyHotelLive = buildCustomerOrderHotelSummary({
+    hotelInclusion: normalizeAssistedQuoteHotelInclusion({
+      included: true,
+      onlyHotel: true,
+      hotelName: "Ibis Styles Anhembi",
+      stars: 3,
+      checkInDate: "2027-11-20",
+      checkOutDate: "2027-11-22",
+      nightsCount: 2,
+      roomsCount: 2,
+      roomType: "Duplo Solteiro",
+      breakfastIncluded: true,
+      freeCancellation: false,
+      marketReferenceTotalBrl: 1380,
+      netCostBrl: 1380,
+      singHotelSaleBrl: 1380,
+      sourceProvider: "Google Hotels",
+    }),
+    fromLinkedAssistedQuote: false,
+    flightSingPrice: 0,
+    flightReferencePrice: 0,
+    flightSavings: 0,
+    flightProfit: 0,
+    baseAirlineLabel: "",
+    baseFlightCode: "HOSPEDAGEM",
+  });
+
+  assert.equal(onlyHotelLive.isOnlyHotel, true);
+  assert.equal(onlyHotelLive.singTotalPrice, 1380);
+  assert.equal(onlyHotelLive.flightCodeLabel, "HOSPEDAGEM");
+  assert.equal(onlyHotelLive.airlineLabel, "Hotel: Ibis Styles Anhembi");
+
+  // 3. Link Direto de Cotação Assistida (?quote=COT-...) já consolidada: não soma hotel duas vezes
+  const fromAssistedQuote = buildCustomerOrderHotelSummary({
+    hotelInclusion: normalizeAssistedQuoteHotelInclusion({
+      included: true,
+      onlyHotel: false,
+      hotelName: "Windsor Barra Hotel",
+      checkInDate: "2027-09-18",
+      checkOutDate: "2027-09-21",
+      nightsCount: 3,
+      roomsCount: 1,
+      roomType: "Superior Casal",
+      singHotelSaleBrl: 2200,
+      marketReferenceTotalBrl: 2450,
+    }),
+    fromLinkedAssistedQuote: true,
+    flightSingPrice: 3820, // já consolidado na COT
+    flightReferencePrice: 4550,
+    flightSavings: 730,
+    flightProfit: 590,
+    baseAirlineLabel: "LATAM Airlines",
+    baseFlightCode: "LA3418",
+  });
+
+  assert.equal(fromAssistedQuote.singTotalPrice, 3820);
+  assert.equal(fromAssistedQuote.referenceTotalPrice, 4550);
+  assert.equal(fromAssistedQuote.savingsAmount, 730);
+});

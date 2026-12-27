@@ -31,6 +31,11 @@ import {
   updateAssistedQuoteInSupabase,
 } from "@/lib/assistedQuotesDb";
 import {
+  buildCustomerOrderHotelSummary,
+  computeAssistedQuotePayableAmount,
+  normalizeAssistedQuoteHotelInclusion,
+} from "@/lib/assistedQuotes";
+import {
   attachSessionCookie,
   clearSessionCookie,
   getSessionFromRequest,
@@ -726,25 +731,6 @@ export async function POST(request: Request) {
           verifiedReturnOffer.id !== verifiedOffer.id
       );
 
-      const clientSingTotal = Number(body.singTotalPrice) || 1290;
-      const singTotalPrice = verifiedOffer
-        ? verifiedOffer.pricingBreakdown.singFinalSalePriceTotal +
-          (hasDistinctVerifiedReturn && verifiedReturnOffer
-            ? verifiedReturnOffer.pricingBreakdown.singFinalSalePriceTotal
-            : 0)
-        : Math.max(100, clientSingTotal);
-      const savingsAmount = verifiedOffer
-        ? verifiedOffer.bestSavingsVsOperatingAirline +
-          (hasDistinctVerifiedReturn && verifiedReturnOffer
-            ? verifiedReturnOffer.bestSavingsVsOperatingAirline
-            : 0)
-        : Number(body.savingsAmount) || 300;
-      const singProfitAmount = verifiedOffer
-        ? verifiedOffer.pricingBreakdown.singProfitAmount +
-          (hasDistinctVerifiedReturn && verifiedReturnOffer
-            ? verifiedReturnOffer.pricingBreakdown.singProfitAmount
-            : 0)
-        : Number(body.singProfitAmount ?? savingsAmount);
       const assistedQuoteId = String(body.assistedQuoteId || "").trim();
       const linkedAssistedQuote = assistedQuoteId
         ? await getAssistedQuoteById(assistedQuoteId)
@@ -771,15 +757,92 @@ export async function POST(request: Request) {
         }
       }
 
-      const milesCostTotal = verifiedOffer
+      const normalizedHotelInclusion =
+        normalizeAssistedQuoteHotelInclusion(body.hotelInclusion) ||
+        (linkedAssistedQuote?.hotelInclusion?.included
+          ? linkedAssistedQuote.hotelInclusion
+          : null);
+      const isOnlyHotelRequest = Boolean(
+        normalizedHotelInclusion?.included && normalizedHotelInclusion.onlyHotel
+      );
+
+      const clientSingTotal = Number(body.singTotalPrice) || 0;
+      const baseFlightSingPrice = isOnlyHotelRequest
+        ? 0
+        : verifiedOffer
+        ? verifiedOffer.pricingBreakdown.singFinalSalePriceTotal +
+          (hasDistinctVerifiedReturn && verifiedReturnOffer
+            ? verifiedReturnOffer.pricingBreakdown.singFinalSalePriceTotal
+            : 0)
+        : linkedAssistedQuote
+        ? computeAssistedQuotePayableAmount(
+            Number(linkedAssistedQuote.singTotalPrice || 0),
+            Number(linkedAssistedQuote.creditDeductionBrl || 0)
+          )
+        : Math.max(100, clientSingTotal || 1290);
+
+      const baseFlightReferencePrice = isOnlyHotelRequest
+        ? 0
+        : verifiedOffer
+        ? verifiedOffer.pricingBreakdown.airlineDirectCashPriceTotal +
+          (hasDistinctVerifiedReturn && verifiedReturnOffer
+            ? verifiedReturnOffer.pricingBreakdown.airlineDirectCashPriceTotal
+            : 0)
+        : linkedAssistedQuote
+        ? Number(
+            linkedAssistedQuote.airlineDirectReferencePrice || baseFlightSingPrice
+          )
+        : Number(body.airlineDirectReferencePrice) || 1590;
+
+      const baseFlightSavings = isOnlyHotelRequest
+        ? 0
+        : verifiedOffer
+        ? verifiedOffer.bestSavingsVsOperatingAirline +
+          (hasDistinctVerifiedReturn && verifiedReturnOffer
+            ? verifiedReturnOffer.bestSavingsVsOperatingAirline
+            : 0)
+        : Number(body.savingsAmount) || 0;
+
+      const baseFlightProfit = isOnlyHotelRequest
+        ? 0
+        : verifiedOffer
+        ? verifiedOffer.pricingBreakdown.singProfitAmount +
+          (hasDistinctVerifiedReturn && verifiedReturnOffer
+            ? verifiedReturnOffer.pricingBreakdown.singProfitAmount
+            : 0)
+        : Number(body.singProfitAmount ?? baseFlightSavings);
+
+      const hotelSummary = buildCustomerOrderHotelSummary({
+        hotelInclusion: normalizedHotelInclusion,
+        fromLinkedAssistedQuote: Boolean(linkedAssistedQuote && !verifiedOffer),
+        flightSingPrice: baseFlightSingPrice,
+        flightReferencePrice: baseFlightReferencePrice,
+        flightSavings: baseFlightSavings,
+        flightProfit: baseFlightProfit,
+        baseAirlineLabel: body.airline || "LATAM Airlines",
+        baseFlightCode: body.flightCode || "LA3418",
+        fallbackCheckInDate: body.departureDate,
+        fallbackCheckOutDate: body.returnDate,
+      });
+
+      const singTotalPrice = hotelSummary.singTotalPrice;
+      const savingsAmount = hotelSummary.savingsAmount;
+      const singProfitAmount = hotelSummary.singProfitAmount;
+      const verifiedAirlineDirectTotal = hotelSummary.referenceTotalPrice;
+
+      const milesCostTotal = hotelSummary.isOnlyHotel
+        ? 0
+        : verifiedOffer
         ? verifiedOffer.pricingBreakdown.totalMilesCostWithTaxes +
           (hasDistinctVerifiedReturn && verifiedReturnOffer
             ? verifiedReturnOffer.pricingBreakdown.totalMilesCostWithTaxes
             : 0)
         : linkedAssistedQuote && Number(linkedAssistedQuote.milesCostTotal || 0) > 0
         ? Number(linkedAssistedQuote.milesCostTotal)
-        : Number(body.milesCostTotal ?? Math.max(0, singTotalPrice - singProfitAmount));
-      const totalMilesRequired = verifiedOffer
+        : Number(body.milesCostTotal ?? Math.max(0, baseFlightSingPrice - baseFlightProfit));
+      const totalMilesRequired = hotelSummary.isOnlyHotel
+        ? 0
+        : verifiedOffer
         ? Math.round(
             Number(verifiedOffer.pricingBreakdown.totalMilesRequired || 0) +
               (hasDistinctVerifiedReturn && verifiedReturnOffer
@@ -789,17 +852,15 @@ export async function POST(request: Request) {
         : linkedAssistedQuote && Number(linkedAssistedQuote.totalMilesRequired || 0) > 0
         ? Math.round(Number(linkedAssistedQuote.totalMilesRequired))
         : Math.max(0, Math.round(Number(body.totalMilesRequired || 0)));
-      const verifiedAirlineDirectTotal = verifiedOffer
-        ? verifiedOffer.pricingBreakdown.airlineDirectCashPriceTotal +
-          (hasDistinctVerifiedReturn && verifiedReturnOffer
-            ? verifiedReturnOffer.pricingBreakdown.airlineDirectCashPriceTotal
-            : 0)
-        : 0;
 
       // Recalcula extras de bagagem se informados
       const waysCount = body.returnDate ? 2 : 1;
-      const extraBagsQty = Math.max(0, Number(body.extraCheckedBagsCount || 0));
-      const specialBagsQty = Math.max(0, Number(body.specialBagsCount || 0));
+      const extraBagsQty = hotelSummary.isOnlyHotel
+        ? 0
+        : Math.max(0, Number(body.extraCheckedBagsCount || 0));
+      const specialBagsQty = hotelSummary.isOnlyHotel
+        ? 0
+        : Math.max(0, Number(body.specialBagsCount || 0));
       const extraBagUnit =
         verifiedOffer?.baggagePolicy?.extraCheckedBagPricePerWay ?? 129;
       const specialBagUnit =
@@ -808,14 +869,14 @@ export async function POST(request: Request) {
         extraBagsQty * extraBagUnit * waysCount +
         specialBagsQty * specialBagUnit * waysCount;
 
-      const grossChargeBeforeCoupon = verifiedOffer
+      const grossChargeBeforeCoupon = verifiedOffer || hotelSummary.hasHotel
         ? singTotalPrice + verifiedBaggageExtra
         : Math.max(singTotalPrice, Number(body.checkoutTotalWithBaggage ?? singTotalPrice));
 
       // Validação server-side de Cupom de Desconto
       let couponDiscountAmount = 0;
       let appliedCouponCode = "";
-      if (body.couponCode) {
+      if (body.couponCode && grossChargeBeforeCoupon > 0) {
         const cleanCode = String(body.couponCode).trim().toUpperCase();
         const allCoupons = await fetchCouponsFromSupabase();
         const matchedCoupon = allCoupons.find(
@@ -839,12 +900,19 @@ export async function POST(request: Request) {
         | "PIX"
         | "CREDIT_CARD"
         | "CORPORATE_INVOICE";
-      const totalChargeAmount = Math.max(
-        50,
-        grossChargeBeforeCoupon - couponDiscountAmount
-      );
+      const totalChargeAmount =
+        hotelSummary.isOnlyHotel && grossChargeBeforeCoupon === 0
+          ? 0
+          : Math.max(50, grossChargeBeforeCoupon - couponDiscountAmount);
 
       const nowIso = new Date().toISOString();
+      const crmNotesParts = [
+        linkedAssistedQuote
+          ? `Cotação Assistida ${linkedAssistedQuote.id} finalizada pelo cliente via Checkout Direto`
+          : "",
+        hotelSummary.hotelCrmNote,
+      ].filter(Boolean);
+
       const newOrder = {
         id: orderId,
         pnr,
@@ -853,8 +921,8 @@ export async function POST(request: Request) {
         customerName: body.customerName || "Cliente VIP Sing",
         customerPhone: body.customerPhone || "(11) 98888-7777",
         payerCpf: body.payerCpf || "",
-        flightCode: body.flightCode || "LA3418",
-        airline: body.airline || "LATAM Airlines",
+        flightCode: hotelSummary.flightCodeLabel,
+        airline: hotelSummary.airlineLabel,
         origin: body.origin || "GRU",
         destination: body.destination || "GIG",
         originCity:
@@ -940,11 +1008,16 @@ export async function POST(request: Request) {
             actorEmail: userEmail,
             actorName: body.customerName || session?.name || "Cliente",
             action: "DEMANDA_CRIADA",
-            summary: `Solicitação criada (${body.origin || "GRU"} → ${
-              body.destination || "GIG"
-            }, ${Math.max(1, passengersDetails.length || 1)} pax, ${totalMilesRequired.toLocaleString(
-              "pt-BR"
-            )} milhas)`,
+            summary: hotelSummary.isOnlyHotel
+              ? `Solicitação de Hospedagem criada (${hotelSummary.airlineLabel} • ${
+                  body.destination || "Destino"
+                }, ${Math.max(1, passengersDetails.length || 1)} hóspede(s))`
+              : `Solicitação criada (${body.origin || "GRU"} → ${
+                  body.destination || "GIG"
+                }${hotelSummary.hasHotel ? " + Hotel" : ""}, ${Math.max(
+                  1,
+                  passengersDetails.length || 1
+                )} pax, ${totalMilesRequired.toLocaleString("pt-BR")} milhas)`,
           },
         ],
         emissionDatetime: null,
@@ -952,9 +1025,7 @@ export async function POST(request: Request) {
         pixBeneficiary: "",
         pixCopyPaste: "",
         trackingToken: generateTrackingToken(),
-        crmNotes: linkedAssistedQuote
-          ? `Cotação Assistida ${linkedAssistedQuote.id} finalizada pelo cliente via Checkout Direto`
-          : "",
+        crmNotes: crmNotesParts.join("\n"),
         whatsappPaymentSentAt: null,
         updatedAt: nowIso,
         createdAt: nowIso,

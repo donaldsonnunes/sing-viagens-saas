@@ -1130,3 +1130,132 @@ export function buildUnifiedCustomerDirectory(params: {
     })
     .slice(0, 400);
 }
+
+export interface CustomerOrderHotelSummaryInput {
+  hotelInclusion: AssistedQuoteHotelInclusion | null;
+  fromLinkedAssistedQuote: boolean;
+  flightSingPrice: number;
+  flightReferencePrice: number;
+  flightSavings: number;
+  flightProfit: number;
+  baseAirlineLabel: string;
+  baseFlightCode: string;
+  fallbackCheckInDate?: string;
+  fallbackCheckOutDate?: string;
+}
+
+export interface CustomerOrderHotelSummaryResult {
+  isOnlyHotel: boolean;
+  hasHotel: boolean;
+  singTotalPrice: number;
+  referenceTotalPrice: number;
+  savingsAmount: number;
+  singProfitAmount: number;
+  airlineLabel: string;
+  flightCodeLabel: string;
+  hotelCrmNote: string;
+}
+
+/**
+ * Consolida com segurança os valores de Aéreo + Hotel (ou Só Hotel) no checkout do cliente,
+ * evitando dupla soma quando o checkout parte de uma Cotação Assistida já precificada.
+ */
+export function buildCustomerOrderHotelSummary(
+  input: CustomerOrderHotelSummaryInput
+): CustomerOrderHotelSummaryResult {
+  const round2 = (v: number) => Math.max(0, Math.round((Number(v) || 0) * 100) / 100);
+  const hotel = input.hotelInclusion?.included ? input.hotelInclusion : null;
+
+  if (!hotel) {
+    return {
+      isOnlyHotel: false,
+      hasHotel: false,
+      singTotalPrice: round2(input.flightSingPrice),
+      referenceTotalPrice: round2(input.flightReferencePrice),
+      savingsAmount: round2(input.flightSavings),
+      singProfitAmount: round2(input.flightProfit),
+      airlineLabel: input.baseAirlineLabel,
+      flightCodeLabel: input.baseFlightCode,
+      hotelCrmNote: "",
+    };
+  }
+
+  const isOnlyHotel = Boolean(hotel.onlyHotel);
+  const hotelSaleBrl = round2(hotel.singHotelSaleBrl);
+  const hotelRefBrl = Math.max(
+    hotelSaleBrl,
+    round2(hotel.marketReferenceTotalBrl || hotelSaleBrl)
+  );
+  const hotelNetBrl = round2(hotel.netCostBrl || hotelSaleBrl);
+  const hotelSavings = Math.max(0, round2(hotelRefBrl - hotelSaleBrl));
+  const hotelProfit = Math.max(0, round2(hotelSaleBrl - hotelNetBrl));
+
+  const checkIn = hotel.checkInDate || input.fallbackCheckInDate || "";
+  const checkOut = hotel.checkOutDate || input.fallbackCheckOutDate || "";
+  const priceTag =
+    hotelSaleBrl > 0
+      ? `Tarifa Estimada Hotel: R$ ${hotelSaleBrl.toFixed(2)}`
+      : "Tarifa Hotel: Sob cotação B2B Sing";
+  const hotelCrmNote = `🏨 Hospedagem ${
+    isOnlyHotel ? "Exclusiva" : "Inclusa no Pacote"
+  } (Solicitada pelo Cliente): ${hotel.hotelName}${
+    hotel.stars ? ` (${hotel.stars}★)` : ""
+  }${hotel.locationLabel ? ` • ${hotel.locationLabel}` : ""} • Check-in ${checkIn}${
+    checkOut ? ` → Check-out ${checkOut}` : ""
+  } (${hotel.nightsCount} diária(s), ${hotel.roomsCount} quarto(s) ${
+    hotel.roomType
+  }, ${hotel.breakfastIncluded ? "c/ café" : "s/ café"}${
+    hotel.freeCancellation ? ", cancelamento grátis" : ""
+  }) • ${priceTag}${
+    hotel.sourceProvider ? ` • Fonte: ${hotel.sourceProvider}` : ""
+  }${hotel.notes ? ` • Obs. Hóspede: ${hotel.notes}` : ""}`;
+
+  const cleanBaseAirline = String(input.baseAirlineLabel || "").trim();
+  const airlineLabel = isOnlyHotel
+    ? `Hotel: ${hotel.hotelName}`
+    : cleanBaseAirline.includes(hotel.hotelName)
+    ? cleanBaseAirline
+    : `${cleanBaseAirline || "Aéreo"} + 🏨 ${hotel.hotelName}`;
+  const flightCodeLabel = isOnlyHotel ? "HOSPEDAGEM" : input.baseFlightCode;
+
+  // Quando vem de link direto de Cotação Assistida (?quote=COT-...), o total já contempla aéreo + hotel
+  if (input.fromLinkedAssistedQuote) {
+    return {
+      isOnlyHotel,
+      hasHotel: true,
+      singTotalPrice: round2(input.flightSingPrice),
+      referenceTotalPrice: round2(input.flightReferencePrice),
+      savingsAmount: round2(input.flightSavings),
+      singProfitAmount: round2(input.flightProfit),
+      airlineLabel,
+      flightCodeLabel,
+      hotelCrmNote,
+    };
+  }
+
+  if (isOnlyHotel) {
+    return {
+      isOnlyHotel: true,
+      hasHotel: true,
+      singTotalPrice: hotelSaleBrl,
+      referenceTotalPrice: hotelRefBrl,
+      savingsAmount: hotelSavings,
+      singProfitAmount: hotelProfit,
+      airlineLabel,
+      flightCodeLabel,
+      hotelCrmNote,
+    };
+  }
+
+  return {
+    isOnlyHotel: false,
+    hasHotel: true,
+    singTotalPrice: round2(input.flightSingPrice + hotelSaleBrl),
+    referenceTotalPrice: round2(input.flightReferencePrice + hotelRefBrl),
+    savingsAmount: round2(input.flightSavings + hotelSavings),
+    singProfitAmount: round2(input.flightProfit + hotelProfit),
+    airlineLabel,
+    flightCodeLabel,
+    hotelCrmNote,
+  };
+}

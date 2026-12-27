@@ -6,12 +6,15 @@ import { findAirportByIata, isSameCityAirports } from "@/data/airports";
 import { AirportCombobox } from "@/components/AirportCombobox";
 import { QuickSearchPriceAlertBanner } from "@/components/QuickSearchPriceAlertBanner";
 import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
+import { ClientHotelSelectorSection } from "@/components/ClientHotelSelectorSection";
 import { fetchVisitorGeoSuggestion, trackSingEvent } from "@/lib/clientTracking";
 import { FlightOfferResult } from "@/lib/flightEngine";
+import type { AssistedQuoteHotelInclusion } from "@/lib/assistedQuotes";
 import {
   Plane,
   PlaneTakeoff,
   PlaneLanding,
+  Building2,
   Calendar,
   Users,
   ArrowRightLeft,
@@ -38,6 +41,7 @@ interface FlightSearchExperienceProps {
   initialDepartureDate?: string;
   initialReturnDate?: string;
   initialTripType?: "ROUND_TRIP" | "ONE_WAY";
+  initialSearchScope?: "FLIGHT_ONLY" | "FLIGHT_AND_HOTEL" | "HOTEL_ONLY";
   initialAdults?: number;
   initialChildrenAges?: number[];
   initialCabinClass?: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS";
@@ -51,6 +55,7 @@ export function FlightSearchExperience({
   initialDepartureDate = "",
   initialReturnDate = "",
   initialTripType = "ROUND_TRIP",
+  initialSearchScope = "FLIGHT_ONLY",
   initialAdults = 1,
   initialChildrenAges = [],
   initialCabinClass = "ECONOMY",
@@ -58,6 +63,9 @@ export function FlightSearchExperience({
   compactHeroMode = false,
 }: FlightSearchExperienceProps) {
   const router = useRouter();
+  const [searchScope, setSearchScope] = useState<
+    "FLIGHT_ONLY" | "FLIGHT_AND_HOTEL" | "HOTEL_ONLY"
+  >(initialSearchScope);
   const [tripType, setTripType] = useState<"ROUND_TRIP" | "ONE_WAY">(initialTripType);
 
   const [originIata, setOriginIata] = useState(initialOrigin);
@@ -91,10 +99,14 @@ export function FlightSearchExperience({
   >("");
   const resultsTopRef = useRef<HTMLDivElement | null>(null);
   const summaryPanelRef = useRef<HTMLElement | null>(null);
+  const hotelSectionRef = useRef<HTMLDivElement | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const returnDateInputRef = useRef<HTMLInputElement | null>(null);
   const [extraCheckedBags, setExtraCheckedBags] = useState(0);
   const [specialBags, setSpecialBags] = useState(0);
+  const [selectedHotelInclusion, setSelectedHotelInclusion] =
+    useState<AssistedQuoteHotelInclusion | null>(null);
+  const [hotelAutoSearchTrigger, setHotelAutoSearchTrigger] = useState(0);
   const [searchStrategy, setSearchStrategy] = useState<
     "SMART_ECONOMY" | "CASH_FIRST" | "ALL_ELIGIBLE"
   >("SMART_ECONOMY");
@@ -406,7 +418,17 @@ export function FlightSearchExperience({
             return;
           }
 
-          if (Array.isArray(parsed.offers) && parsed.offers.length > 0) {
+          const hasSavedFlights =
+            Array.isArray(parsed.offers) && parsed.offers.length > 0;
+          const hasSavedHotel = Boolean(parsed.selectedHotelInclusion?.included);
+          if (hasSavedFlights || hasSavedHotel) {
+            if (
+              parsed.searchScope === "FLIGHT_ONLY" ||
+              parsed.searchScope === "FLIGHT_AND_HOTEL" ||
+              parsed.searchScope === "HOTEL_ONLY"
+            ) {
+              setSearchScope(parsed.searchScope);
+            }
             if (parsed.tripType) setTripType(parsed.tripType);
             if (parsed.originIata) setOriginIata(parsed.originIata);
             if (parsed.destinationIata) setDestinationIata(parsed.destinationIata);
@@ -415,7 +437,9 @@ export function FlightSearchExperience({
             if (parsed.adults) setAdults(parsed.adults);
             if (Array.isArray(parsed.childrenAges)) setChildrenAges(parsed.childrenAges);
             if (parsed.cabinClass) setCabinClass(parsed.cabinClass);
-            setOffers(parsed.offers);
+            if (hasSavedFlights) {
+              setOffers(parsed.offers);
+            }
             if (Array.isArray(parsed.returnOffers)) {
               setReturnOffers(parsed.returnOffers);
             }
@@ -428,6 +452,9 @@ export function FlightSearchExperience({
             }
             if (parsed.selectedReturnOffer) {
               setSelectedReturnOffer(parsed.selectedReturnOffer);
+            }
+            if (parsed.selectedHotelInclusion?.included) {
+              setSelectedHotelInclusion(parsed.selectedHotelInclusion);
             }
             if (typeof parsed.extraCheckedBags === "number") {
               setExtraCheckedBags(parsed.extraCheckedBags);
@@ -444,7 +471,12 @@ export function FlightSearchExperience({
   }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined" || offers.length === 0) return;
+    if (
+      typeof window === "undefined" ||
+      (offers.length === 0 && !selectedHotelInclusion?.included)
+    ) {
+      return;
+    }
     try {
       const currentUserRaw = localStorage.getItem("sing_user");
       const currentUserEmail = currentUserRaw
@@ -455,6 +487,7 @@ export function FlightSearchExperience({
         "sing_active_search",
         JSON.stringify({
           ownerEmail: currentUserEmail,
+          searchScope,
           tripType,
           originIata,
           destinationIata,
@@ -469,6 +502,7 @@ export function FlightSearchExperience({
           preSearchCalendar,
           selectedOutboundOffer,
           selectedReturnOffer,
+          selectedHotelInclusion,
           extraCheckedBags,
           specialBags,
         })
@@ -477,6 +511,7 @@ export function FlightSearchExperience({
       // ignore storage quota errors
     }
   }, [
+    searchScope,
     tripType,
     originIata,
     destinationIata,
@@ -491,6 +526,7 @@ export function FlightSearchExperience({
     preSearchCalendar,
     selectedOutboundOffer,
     selectedReturnOffer,
+    selectedHotelInclusion,
     extraCheckedBags,
     specialBags,
   ]);
@@ -640,7 +676,29 @@ export function FlightSearchExperience({
         ? selectedReturnOffer.bestSavingsVsOperatingAirline
         : 0);
 
+    const activeHotel =
+      searchScope !== "FLIGHT_ONLY" && selectedHotelInclusion?.included
+        ? {
+            ...selectedHotelInclusion,
+            onlyHotel: false,
+            flightSingPriceBrl: baseFlightPrice,
+            flightReferencePriceBrl: baseAirlineRef,
+          }
+        : null;
+    const hotelSaleBrl = activeHotel
+      ? Math.max(0, Number(activeHotel.singHotelSaleBrl || 0))
+      : 0;
+    const hotelRefBrl = activeHotel
+      ? Math.max(
+          hotelSaleBrl,
+          Number(activeHotel.marketReferenceTotalBrl || hotelSaleBrl)
+        )
+      : 0;
+
     const checkoutPayload = {
+      onlyHotel: false,
+      hotelInclusion: activeHotel,
+      hotelPriceBrl: hotelSaleBrl,
       offer: {
         ...selectedOutboundOffer,
         returnFlightNumber:
@@ -651,8 +709,10 @@ export function FlightSearchExperience({
           ...selectedOutboundOffer.pricingBreakdown,
           totalMilesCostWithTaxes: combinedMilesCostWithTaxes,
           singProfitAmount: combinedSingProfit,
-          singFinalSalePriceTotal: baseFlightPrice + baggageExtraTotal,
-          airlineDirectCashPriceTotal: baseAirlineRef + baggageExtraTotal,
+          singFinalSalePriceTotal:
+            baseFlightPrice + baggageExtraTotal + hotelSaleBrl,
+          airlineDirectCashPriceTotal:
+            baseAirlineRef + baggageExtraTotal + hotelRefBrl,
         },
         bestSavingsVsOperatingAirline: combinedBestSavings,
         airlineDirectComparison: Array.isArray(
@@ -662,7 +722,8 @@ export function FlightSearchExperience({
               idx === 0
                 ? {
                     ...comp,
-                    directWebsitePriceTotal: baseAirlineRef + baggageExtraTotal,
+                    directWebsitePriceTotal:
+                      baseAirlineRef + baggageExtraTotal + hotelRefBrl,
                   }
                 : comp
             )
@@ -686,6 +747,7 @@ export function FlightSearchExperience({
         departureDate,
         returnDate: tripType === "ROUND_TRIP" ? returnDate : undefined,
         tripType,
+        searchScope,
         adults,
         childrenAges,
         cabinClass,
@@ -700,7 +762,7 @@ export function FlightSearchExperience({
         destination: destinationIata,
         departureDate,
         returnDate: tripType === "ROUND_TRIP" ? returnDate : "",
-        priceBrl: baseFlightPrice + baggageExtraTotal,
+        priceBrl: baseFlightPrice + baggageExtraTotal + hotelSaleBrl,
         cabinClass,
         passengersCount: adults + childrenAges.length,
       });
@@ -721,6 +783,169 @@ export function FlightSearchExperience({
       }
     }
     router.push("/checkout");
+  };
+
+  const handleProceedHotelOnlyCheckout = () => {
+    if (!selectedHotelInclusion?.included) return;
+    const destAirport = findAirportByIata(destinationIata) || {
+      iata: destinationIata || "HTL",
+      city:
+        selectedHotelInclusion.locationLabel ||
+        destinationIata ||
+        "Destino Selecionado",
+      name:
+        selectedHotelInclusion.locationLabel ||
+        destinationIata ||
+        "Destino Selecionado",
+      country: "Brasil",
+      isInternational: false,
+    };
+    const hotelSaleBrl = Math.max(
+      0,
+      Number(selectedHotelInclusion.singHotelSaleBrl || 0)
+    );
+    const hotelRefBrl = Math.max(
+      hotelSaleBrl,
+      Number(selectedHotelInclusion.marketReferenceTotalBrl || hotelSaleBrl)
+    );
+    const hotelInclusionPayload: AssistedQuoteHotelInclusion = {
+      ...selectedHotelInclusion,
+      included: true,
+      onlyHotel: true,
+    };
+
+    const syntheticHotelOffer = {
+      id: `hotel-only-${Date.now()}`,
+      offerId: "",
+      sourceGateway: "GOOGLE_HOTELS",
+      operatingAirlineCode: "HT",
+      operatingAirlineName: `Hotel: ${selectedHotelInclusion.hotelName}`,
+      flightNumber: "HOSPEDAGEM",
+      originAirport: destAirport,
+      destinationAirport: destAirport,
+      departureTime: "Check-in 14:00",
+      arrivalTime: "Check-out 12:00",
+      duration: `${selectedHotelInclusion.nightsCount} diária(s)`,
+      stops: 0,
+      stopsDescription: `${selectedHotelInclusion.roomsCount} quarto(s) • ${selectedHotelInclusion.roomType}`,
+      baggageIncluded: selectedHotelInclusion.breakfastIncluded
+        ? "Café da manhã incluso conforme tarifa selecionada"
+        : "Hospedagem sem café da manhã incluso na tarifa base",
+      offerExpiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      bestSavingsVsOperatingAirline: Math.max(0, hotelRefBrl - hotelSaleBrl),
+      pricingBreakdown: {
+        singFinalSalePriceTotal: hotelSaleBrl,
+        airlineDirectCashPriceTotal: hotelRefBrl,
+        totalMilesCostWithTaxes: 0,
+        singProfitAmount: 0,
+        totalMilesRequired: 0,
+      },
+      airlineDirectComparison: [
+        {
+          airlineCode: "OTA",
+          airlineName: selectedHotelInclusion.sourceProvider || "Tarifa Pública",
+          flightNumber: "",
+          directWebsitePriceTotal: hotelRefBrl,
+          differenceVsSing: Math.max(0, hotelRefBrl - hotelSaleBrl),
+          isSameOperatedFlight: true,
+          baggageNote: "Referência de mercado",
+        },
+      ],
+    };
+
+    const checkoutPayload = {
+      onlyHotel: true,
+      hotelInclusion: hotelInclusionPayload,
+      hotelPriceBrl: hotelSaleBrl,
+      offer: syntheticHotelOffer,
+      outboundOffer: syntheticHotelOffer,
+      returnOffer: null,
+      outboundPrice: 0,
+      returnPrice: 0,
+      baseFlightPrice: 0,
+      baseAirlineRef: hotelRefBrl,
+      searchParams: {
+        origin: destAirport.iata,
+        destination: destAirport.iata,
+        departureDate: selectedHotelInclusion.checkInDate || departureDate,
+        returnDate: selectedHotelInclusion.checkOutDate || returnDate || undefined,
+        tripType: "ROUND_TRIP",
+        searchScope: "HOTEL_ONLY",
+        adults,
+        childrenAges,
+        cabinClass: "ECONOMY",
+      },
+      ...(preselectedPassengerCpfs.length > 0
+        ? { preselectedPassengerCpfs }
+        : {}),
+    };
+
+    if (typeof window !== "undefined") {
+      trackSingEvent("CHECKOUT_START", {
+        origin: destAirport.iata,
+        destination: destAirport.iata,
+        departureDate: selectedHotelInclusion.checkInDate || departureDate,
+        returnDate: selectedHotelInclusion.checkOutDate || returnDate || "",
+        priceBrl: hotelSaleBrl,
+        cabinClass: "HOTEL_ONLY",
+        passengersCount: adults + childrenAges.length,
+      });
+      localStorage.setItem(
+        "sing_selected_checkout",
+        JSON.stringify(checkoutPayload)
+      );
+      const savedUser = localStorage.getItem("sing_user");
+      let hasLoggedUser = false;
+      if (savedUser) {
+        try {
+          const parsedUser = JSON.parse(savedUser);
+          hasLoggedUser = Boolean(parsedUser?.email);
+        } catch {
+          hasLoggedUser = false;
+        }
+      }
+      if (!hasLoggedUser) {
+        router.push("/conta?redirect=/checkout&mode=register");
+        return;
+      }
+    }
+    router.push("/checkout");
+  };
+
+  const handlePrimarySearchClick = () => {
+    if (searchScope === "HOTEL_ONLY") {
+      if (!destinationIata || !departureDate) {
+        setSearchError(
+          "Selecione a cidade/destino e a data de check-in para pesquisar hotéis."
+        );
+        return;
+      }
+      setSearchError("");
+      if (!isLoggedIn) {
+        setAuthRequiredPrompt(true);
+        return;
+      }
+      setAuthRequiredPrompt(false);
+      setHotelAutoSearchTrigger((n) => n + 1);
+      setTimeout(() => {
+        hotelSectionRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }, 80);
+      return;
+    }
+
+    executeFlightSearch(true);
+    if (
+      searchScope === "FLIGHT_AND_HOTEL" &&
+      isLoggedIn &&
+      originIata &&
+      destinationIata &&
+      departureDate
+    ) {
+      setHotelAutoSearchTrigger((n) => n + 1);
+    }
   };
 
   const formatBRL = (val: number) =>
@@ -793,92 +1018,185 @@ export function FlightSearchExperience({
             : "p-5 sm:p-7 shadow-[0_18px_50px_-18px_rgba(15,23,42,0.12)]"
         }`}
       >
-        {/* Topo de Controles: Ida e Volta / Somente Ida + Classe */}
+        {/* Topo de Controles: Modalidade (Só Passagens / Voo + Hotel / Só Hotel) + Ida e Volta + Classe */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
-          <div className="flex items-center gap-2.5 text-sm font-bold text-[#0F172A]">
-            <div className="w-8 h-8 rounded-xl bg-[#2563EB]/10 text-[#2563EB] flex items-center justify-center">
-              <Plane className="w-4 h-4" />
-            </div>
-            <span className="font-display">Buscador e Comparador de Voos</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/70">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/80 text-xs">
               <button
                 type="button"
-                onClick={() => setTripType("ROUND_TRIP")}
-                className={`px-3.5 py-1.5 rounded-lg font-semibold transition ${
-                  tripType === "ROUND_TRIP"
-                    ? "bg-white text-[#0F172A] shadow-xs"
-                    : "text-slate-500 hover:text-[#0F172A]"
+                onClick={() => {
+                  setSearchScope("FLIGHT_ONLY");
+                  setSelectedHotelInclusion(null);
+                  setSearchError("");
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition ${
+                  searchScope === "FLIGHT_ONLY"
+                    ? "bg-[#0B0F19] text-white shadow-xs"
+                    : "text-slate-600 hover:text-[#0F172A]"
                 }`}
               >
-                Ida e Volta
+                <Plane className="w-3.5 h-3.5" />
+                <span>Só Passagens</span>
               </button>
               <button
                 type="button"
-                onClick={() => setTripType("ONE_WAY")}
-                className={`px-3.5 py-1.5 rounded-lg font-semibold transition ${
-                  tripType === "ONE_WAY"
-                    ? "bg-white text-[#0F172A] shadow-xs"
-                    : "text-slate-500 hover:text-[#0F172A]"
+                onClick={() => {
+                  setSearchScope("FLIGHT_AND_HOTEL");
+                  if (selectedHotelInclusion?.included) {
+                    setSelectedHotelInclusion({
+                      ...selectedHotelInclusion,
+                      onlyHotel: false,
+                    });
+                  }
+                  setSearchError("");
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition ${
+                  searchScope === "FLIGHT_AND_HOTEL"
+                    ? "bg-[#172C3B] text-[#BD9472] shadow-xs"
+                    : "text-slate-600 hover:text-[#0F172A]"
                 }`}
               >
-                Somente Ida
+                <Plane className="w-3.5 h-3.5" />
+                <span>+</span>
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Voo + Hotel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchScope("HOTEL_ONLY");
+                  setTripType("ROUND_TRIP");
+                  if (selectedHotelInclusion?.included) {
+                    setSelectedHotelInclusion({
+                      ...selectedHotelInclusion,
+                      onlyHotel: true,
+                    });
+                  }
+                  setSearchError("");
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition ${
+                  searchScope === "HOTEL_ONLY"
+                    ? "bg-[#172C3B] text-[#BD9472] shadow-xs"
+                    : "text-slate-600 hover:text-[#0F172A]"
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Só Hotel</span>
               </button>
             </div>
-
-            <select
-              value={cabinClass}
-              onChange={(e) =>
-                setCabinClass(e.target.value as "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS")
-              }
-              aria-label="Classe da Cabine"
-              className="bg-slate-100 border border-slate-200/80 rounded-xl px-3.5 py-2 text-xs font-semibold text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
-            >
-              <option value="ECONOMY">Classe Econômica</option>
-              <option value="PREMIUM_ECONOMY">Econômica Premium</option>
-              <option value="BUSINESS">Classe Executiva</option>
-            </select>
           </div>
+
+          {searchScope !== "HOTEL_ONLY" ? (
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/70">
+                <button
+                  type="button"
+                  onClick={() => setTripType("ROUND_TRIP")}
+                  className={`px-3.5 py-1.5 rounded-lg font-semibold transition ${
+                    tripType === "ROUND_TRIP"
+                      ? "bg-white text-[#0F172A] shadow-xs"
+                      : "text-slate-500 hover:text-[#0F172A]"
+                  }`}
+                >
+                  Ida e Volta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTripType("ONE_WAY")}
+                  className={`px-3.5 py-1.5 rounded-lg font-semibold transition ${
+                    tripType === "ONE_WAY"
+                      ? "bg-white text-[#0F172A] shadow-xs"
+                      : "text-slate-500 hover:text-[#0F172A]"
+                  }`}
+                >
+                  Somente Ida
+                </button>
+              </div>
+
+              <select
+                value={cabinClass}
+                onChange={(e) =>
+                  setCabinClass(
+                    e.target.value as "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS"
+                  )
+                }
+                aria-label="Classe da Cabine"
+                className="bg-slate-100 border border-slate-200/80 rounded-xl px-3.5 py-2 text-xs font-semibold text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+              >
+                <option value="ECONOMY">Classe Econômica</option>
+                <option value="PREMIUM_ECONOMY">Econômica Premium</option>
+                <option value="BUSINESS">Classe Executiva</option>
+              </select>
+            </div>
+          ) : (
+            <div className="text-xs font-semibold text-slate-500">
+              Cotação de hospedagem com validação B2B Sing Turismo
+            </div>
+          )}
         </div>
 
         {/* Campos Principais */}
         <div className="pt-4 space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_auto_1.15fr_1.9fr_0.95fr] gap-2.5 items-center">
-            {/* Origem */}
-            <AirportCombobox
-              label="Origem (IATA)"
-              placeholder="Cidade, aeroporto ou código..."
-              value={originIata}
-              onChange={(iata) => handleSelectOrigin(iata)}
-              excludeSameCityAs={destinationIata}
-              variant="hero"
-              icon={<PlaneTakeoff className="w-3.5 h-3.5" />}
-              sameCityBlockHint="A cidade digitada é a mesma do destino selecionado (mesmo em outro aeroporto). Escolha uma origem em outra cidade."
-            />
+          <div
+            className={
+              searchScope === "HOTEL_ONLY"
+                ? "grid grid-cols-1 lg:grid-cols-[1.6fr_1.9fr_1fr] gap-2.5 items-center"
+                : "grid grid-cols-1 lg:grid-cols-[1.15fr_auto_1.15fr_1.9fr_0.95fr] gap-2.5 items-center"
+            }
+          >
+            {/* Origem + Inverter (ocultos quando Só Hotel) */}
+            {searchScope !== "HOTEL_ONLY" && (
+              <>
+                <AirportCombobox
+                  label="Origem (IATA)"
+                  placeholder="Cidade, aeroporto ou código..."
+                  value={originIata}
+                  onChange={(iata) => handleSelectOrigin(iata)}
+                  excludeSameCityAs={destinationIata}
+                  variant="hero"
+                  icon={<PlaneTakeoff className="w-3.5 h-3.5" />}
+                  sameCityBlockHint="A cidade digitada é a mesma do destino selecionado (mesmo em outro aeroporto). Escolha uma origem em outra cidade."
+                />
 
-            {/* Inverter */}
-            <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={handleSwapAirports}
-                title="Inverter Origem e Destino"
-                className="p-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-600 hover:border-[#2563EB] hover:text-[#2563EB] hover:bg-blue-50/70 transition"
-              >
-                <ArrowRightLeft className="w-4 h-4" />
-              </button>
-            </div>
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={handleSwapAirports}
+                    title="Inverter Origem e Destino"
+                    className="p-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-slate-600 hover:border-[#2563EB] hover:text-[#2563EB] hover:bg-blue-50/70 transition"
+                  >
+                    <ArrowRightLeft className="w-4 h-4" />
+                  </button>
+                </div>
+              </>
+            )}
 
             {/* Destino */}
             <AirportCombobox
-              label="Destino (IATA)"
+              label={
+                searchScope === "HOTEL_ONLY"
+                  ? "Cidade ou Destino da Hospedagem"
+                  : "Destino (IATA)"
+              }
               placeholder="Cidade, show, destino ou código..."
               value={destinationIata}
-              onChange={(iata) => handleSelectDestination(iata)}
-              excludeSameCityAs={originIata}
+              onChange={(iata) => {
+                if (searchScope === "HOTEL_ONLY") {
+                  setDestinationIata(iata.trim().toUpperCase());
+                  setSearchError("");
+                } else {
+                  handleSelectDestination(iata);
+                }
+              }}
+              excludeSameCityAs={searchScope === "HOTEL_ONLY" ? "" : originIata}
               variant="hero"
-              icon={<PlaneLanding className="w-3.5 h-3.5" />}
+              icon={
+                searchScope === "HOTEL_ONLY" ? (
+                  <Building2 className="w-3.5 h-3.5" />
+                ) : (
+                  <PlaneLanding className="w-3.5 h-3.5" />
+                )
+              }
               sameCityBlockHint="A cidade digitada é a mesma da origem selecionada (mesmo em outro aeroporto). Escolha um destino em outra cidade."
             />
 
@@ -887,7 +1205,9 @@ export function FlightSearchExperience({
               <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 hover:border-[#2563EB]/60 focus-within:bg-white focus-within:border-[#2563EB] focus-within:ring-4 focus-within:ring-[#2563EB]/15 px-3 py-2.5 transition-all min-w-0">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
                   <Calendar className="w-3.5 h-3.5 text-[#2563EB]" />
-                  <span>Data de Ida</span>
+                  <span>
+                    {searchScope === "HOTEL_ONLY" ? "Check-in" : "Data de Ida"}
+                  </span>
                 </div>
                 <input
                   type="date"
@@ -895,11 +1215,16 @@ export function FlightSearchExperience({
                   onChange={(e) => {
                     const next = e.target.value;
                     setDepartureDate(next);
-                    if (tripType === "ROUND_TRIP" && /^\d{4}-\d{2}-\d{2}$/.test(next)) {
+                    if (
+                      (tripType === "ROUND_TRIP" || searchScope === "HOTEL_ONLY") &&
+                      /^\d{4}-\d{2}-\d{2}$/.test(next)
+                    ) {
                       if (!returnDate || returnDate <= next) {
                         const d = new Date(`${next}T12:00:00Z`);
                         if (!Number.isNaN(d.getTime())) {
-                          d.setUTCDate(d.getUTCDate() + 1);
+                          d.setUTCDate(
+                            d.getUTCDate() + (searchScope === "HOTEL_ONLY" ? 2 : 1)
+                          );
                           setReturnDate(d.toISOString().slice(0, 10));
                         }
                       }
@@ -921,17 +1246,21 @@ export function FlightSearchExperience({
               </div>
               <div
                 className={`rounded-2xl bg-[#F8FAFC] border border-slate-200 hover:border-[#2563EB]/60 focus-within:bg-white focus-within:border-[#2563EB] focus-within:ring-4 focus-within:ring-[#2563EB]/15 px-3 py-2.5 transition-all min-w-0 ${
-                  tripType === "ONE_WAY" ? "opacity-45" : ""
+                  tripType === "ONE_WAY" && searchScope !== "HOTEL_ONLY"
+                    ? "opacity-45"
+                    : ""
                 }`}
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
                   <Calendar className="w-3.5 h-3.5 text-[#2563EB]" />
-                  <span>Data de Volta</span>
+                  <span>
+                    {searchScope === "HOTEL_ONLY" ? "Check-out" : "Data de Volta"}
+                  </span>
                 </div>
                 <input
                   ref={returnDateInputRef}
                   type="date"
-                  disabled={tripType === "ONE_WAY"}
+                  disabled={tripType === "ONE_WAY" && searchScope !== "HOTEL_ONLY"}
                   min={departureDate || undefined}
                   value={returnDate}
                   onChange={(e) => setReturnDate(e.target.value)}
@@ -940,7 +1269,7 @@ export function FlightSearchExperience({
               </div>
             </div>
 
-            {/* Passageiros */}
+            {/* Passageiros / Hóspedes */}
             <div className="relative min-w-0">
               <button
                 type="button"
@@ -949,7 +1278,9 @@ export function FlightSearchExperience({
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
                   <Users className="w-3.5 h-3.5 text-[#2563EB]" />
-                  <span>Passageiros</span>
+                  <span>
+                    {searchScope === "HOTEL_ONLY" ? "Hóspedes" : "Passageiros"}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between mt-1">
                   <span className="text-xs font-bold text-[#0F172A] truncate">
@@ -1100,7 +1431,7 @@ export function FlightSearchExperience({
             <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
               <button
                 type="button"
-                onClick={() => executeFlightSearch(true)}
+                onClick={handlePrimarySearchClick}
                 disabled={loading}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-2xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] hover:from-[#1D4ED8] hover:to-[#4338CA] text-white font-display font-bold text-sm transition-all shadow-[0_10px_28px_rgba(37,99,235,0.38)] hover:shadow-[0_14px_34px_rgba(37,99,235,0.5)] hover:-translate-y-0.5 disabled:opacity-60"
               >
@@ -1108,6 +1439,10 @@ export function FlightSearchExperience({
                 <span>
                   {loading
                     ? "Comparando tarifas nas companhias..."
+                    : searchScope === "HOTEL_ONLY"
+                    ? "Buscar Hotéis Disponíveis"
+                    : searchScope === "FLIGHT_AND_HOTEL"
+                    ? "Buscar Passagens + Hotéis"
                     : "Buscar e Comparar Passagens"}
                 </span>
                 <ArrowRight className="w-4 h-4" />
@@ -1128,10 +1463,12 @@ export function FlightSearchExperience({
                     Autenticação Necessária
                   </div>
                   <div className="font-display text-sm sm:text-base font-extrabold text-white">
-                    Faça login ou crie sua conta gratuita para pesquisar passagens em tempo real
+                    {searchScope === "HOTEL_ONLY"
+                      ? "Faça login ou crie sua conta gratuita para pesquisar hotéis em tempo real"
+                      : "Faça login ou crie sua conta gratuita para pesquisar passagens e hotéis em tempo real"}
                   </div>
                   <p className="text-xs text-[#E8E2D9]/80">
-                    As buscas em tempo real nas companhias aéreas estão disponíveis exclusivamente para clientes autenticados. Seu trecho ({originIata || "Origem"} → {destinationIata || "Destino"}) ficará salvo para continuar logo após o login.
+                    As buscas em tempo real estão disponíveis exclusivamente para clientes autenticados. Sua cotação ({destinationIata || "Destino"}) ficará salva para continuar logo após o login.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1142,9 +1479,8 @@ export function FlightSearchExperience({
                       if (originIata) qs.set("origin", originIata);
                       if (destinationIata) qs.set("destination", destinationIata);
                       if (departureDate) qs.set("departureDate", departureDate);
-                      if (tripType === "ROUND_TRIP" && returnDate) {
-                        qs.set("returnDate", returnDate);
-                      }
+                      if (returnDate) qs.set("returnDate", returnDate);
+                      if (searchScope !== "FLIGHT_ONLY") qs.set("scope", searchScope);
                       const returnPath = `/pesquisa${qs.toString() ? `?${qs.toString()}` : ""}`;
                       router.push(`/conta?redirect=${encodeURIComponent(returnPath)}`);
                     }}
@@ -1159,9 +1495,8 @@ export function FlightSearchExperience({
                       if (originIata) qs.set("origin", originIata);
                       if (destinationIata) qs.set("destination", destinationIata);
                       if (departureDate) qs.set("departureDate", departureDate);
-                      if (tripType === "ROUND_TRIP" && returnDate) {
-                        qs.set("returnDate", returnDate);
-                      }
+                      if (returnDate) qs.set("returnDate", returnDate);
+                      if (searchScope !== "FLIGHT_ONLY") qs.set("scope", searchScope);
                       const returnPath = `/pesquisa${qs.toString() ? `?${qs.toString()}` : ""}`;
                       router.push(
                         `/conta?mode=register&redirect=${encodeURIComponent(returnPath)}`
@@ -1188,8 +1523,103 @@ export function FlightSearchExperience({
         </div>
       </div>
 
+      {/* SEÇÃO DE HOSPEDAGEM EXCLUSIVA (QUANDO MODALIDADE = SÓ HOTEL) */}
+      {searchScope === "HOTEL_ONLY" && (
+        <div ref={hotelSectionRef} className="space-y-5 scroll-mt-24">
+          <ClientHotelSelectorSection
+            destinationIata={destinationIata}
+            destinationCityLabel={
+              selectedDestinationAirport
+                ? `${selectedDestinationAirport.city} (${selectedDestinationAirport.iata})`
+                : destinationIata
+            }
+            defaultCheckInDate={departureDate}
+            defaultCheckOutDate={returnDate}
+            adults={adults}
+            childrenAges={childrenAges}
+            onlyHotelMode={true}
+            isLoggedIn={isLoggedIn}
+            autoSearchTrigger={hotelAutoSearchTrigger}
+            selectedHotel={selectedHotelInclusion}
+            onSelectHotel={setSelectedHotelInclusion}
+            onRequireAuth={() => setAuthRequiredPrompt(true)}
+          />
+
+          {selectedHotelInclusion?.included && (
+            <div className="max-w-2xl mx-auto rounded-2xl bg-[#172C3B] text-[#E8E2D9] p-5 sm:p-6 border-2 border-[#BD9472]/60 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-white/15 pb-3">
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-[#BD9472] font-bold">
+                    Resumo da Cotação de Hospedagem
+                  </span>
+                  <h4 className="text-base font-extrabold text-white">
+                    {selectedHotelInclusion.hotelName}
+                  </h4>
+                </div>
+                <Building2 className="w-5 h-5 text-[#BD9472]" />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-white/10 border border-white/15 space-y-1">
+                  <div className="text-[11px] font-bold text-[#BD9472]">
+                    Período &amp; Ocupação
+                  </div>
+                  <div className="font-semibold text-white">
+                    Check-in {selectedHotelInclusion.checkInDate} → Check-out{" "}
+                    {selectedHotelInclusion.checkOutDate}
+                  </div>
+                  <div className="text-[#E8E2D9]/80">
+                    {selectedHotelInclusion.nightsCount} diária(s) •{" "}
+                    {selectedHotelInclusion.roomsCount} quarto(s) •{" "}
+                    {formatPassengersLabel(adults, childrenAges.length)}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-white/10 border border-white/15 space-y-1">
+                  <div className="text-[11px] font-bold text-[#BD9472]">
+                    Preferência &amp; Benefícios
+                  </div>
+                  <div className="font-semibold text-white">
+                    {selectedHotelInclusion.roomType}
+                  </div>
+                  <div className="text-[#E8E2D9]/80">
+                    {selectedHotelInclusion.breakfastIncluded
+                      ? "☕ Café da manhã incluso"
+                      : "Sem café na tarifa base"}
+                    {selectedHotelInclusion.freeCancellation
+                      ? " • ✓ Cancelamento grátis"
+                      : ""}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-baseline justify-between pt-2 border-t border-white/15">
+                <span className="text-sm font-extrabold text-white">
+                  Total Estimado da Hospedagem:
+                </span>
+                <span className="font-mono text-2xl font-extrabold text-[#BD9472]">
+                  {selectedHotelInclusion.singHotelSaleBrl > 0
+                    ? formatBRL(selectedHotelInclusion.singHotelSaleBrl)
+                    : "Sob consulta B2B"}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleProceedHotelOnlyCheckout}
+                className="w-full py-3.5 px-4 rounded-xl bg-[#BD9472] hover:bg-[#D4AF8E] text-[#0E1B24] font-extrabold text-xs sm:text-sm transition shadow-lg flex items-center justify-center gap-2"
+              >
+                <span>Ir para Dados dos Hóspedes e Solicitar Reserva</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* PAINEL DE OTIMIZAÇÃO (ADMIN) & FAIXA DE 7 DIAS (3 ANTES • SUA DATA • 3 DEPOIS) */}
-      {((isAdmin && telemetry) || priceHistory || preSearchCalendar.length > 0) && (
+      {searchScope !== "HOTEL_ONLY" &&
+        ((isAdmin && telemetry) || priceHistory || preSearchCalendar.length > 0) && (
         <div className="rounded-2xl bg-white border border-zinc-200/90 shadow-sm p-4 sm:p-5 space-y-4">
           {isAdmin && telemetry && (
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-zinc-100 pb-3">
@@ -1474,8 +1904,8 @@ export function FlightSearchExperience({
         </div>
       )}
 
-      {/* LISTA DE VOOS & RESUMO LATERAL (IDA E VOLTA + BAGAGENS) */}
-      {offers.length > 0 && (() => {
+      {/* LISTA DE VOOS & RESUMO LATERAL (IDA E VOLTA + HOSPEDAGEM OPCIONAL + BAGAGENS) */}
+      {searchScope !== "HOTEL_ONLY" && offers.length > 0 && (() => {
         const isAllLegsClosedTop = Boolean(
           selectedOutboundOffer &&
             (tripType === "ONE_WAY" || Boolean(selectedReturnOffer))
@@ -1497,9 +1927,14 @@ export function FlightSearchExperience({
               ? selectedReturnOffer.pricingBreakdown.singFinalSalePriceTotal
               : 0
             : 0;
+        const hotelAddonTotalTop =
+          searchScope === "FLIGHT_AND_HOTEL" && selectedHotelInclusion?.included
+            ? Math.max(0, Number(selectedHotelInclusion.singHotelSaleBrl || 0))
+            : 0;
         const finalPurchaseTotalTop =
           outboundLegTotalTop +
           returnLegTotalTop +
+          hotelAddonTotalTop +
           extraCheckedTotalTop +
           specialBagTotalTop;
 
@@ -2285,8 +2720,27 @@ export function FlightSearchExperience({
                     : 0
                   : 0;
               const baseTotal = outboundLegTotal + returnLegTotal;
+              const hotelAddonTotal =
+                searchScope === "FLIGHT_AND_HOTEL" &&
+                selectedHotelInclusion?.included
+                  ? Math.max(
+                      0,
+                      Number(selectedHotelInclusion.singHotelSaleBrl || 0)
+                    )
+                  : 0;
+              const hotelMarketRefTotal =
+                searchScope === "FLIGHT_AND_HOTEL" &&
+                selectedHotelInclusion?.included
+                  ? Math.max(
+                      hotelAddonTotal,
+                      Number(
+                        selectedHotelInclusion.marketReferenceTotalBrl ||
+                          hotelAddonTotal
+                      )
+                    )
+                  : 0;
               const finalPurchaseTotal =
-                baseTotal + extraCheckedTotal + specialBagTotal;
+                baseTotal + hotelAddonTotal + extraCheckedTotal + specialBagTotal;
 
               const outboundAirlineRef =
                 selectedOutboundOffer.airlineDirectComparison?.[0]
@@ -2303,6 +2757,7 @@ export function FlightSearchExperience({
               const airlineDirectTotal =
                 outboundAirlineRef +
                 returnAirlineRef +
+                hotelMarketRefTotal +
                 extraCheckedTotal +
                 specialBagTotal;
               const totalSavingsVsAirline = Math.max(
@@ -2566,7 +3021,104 @@ export function FlightSearchExperience({
                     </div>
                   )}
 
-                  {/* Valor Final Consolidado da Compra (Soma Ida + Volta + Bagagens) */}
+                  {/* Hospedagem Inclusa ou Convite 1-Clique para Adicionar Hotel ao Voo */}
+                  {isAllLegsClosed && (
+                    <div className="p-3.5 rounded-xl bg-white/10 border border-[#BD9472]/50 space-y-2">
+                      {searchScope === "FLIGHT_AND_HOTEL" &&
+                      selectedHotelInclusion?.included ? (
+                        <>
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-mono font-bold text-[#BD9472] uppercase flex items-center gap-1.5">
+                              <Building2 className="w-3.5 h-3.5" />
+                              <span>Hospedagem Inclusa</span>
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  hotelSectionRef.current?.scrollIntoView({
+                                    behavior: "smooth",
+                                    block: "start",
+                                  })
+                                }
+                                className="text-[11px] text-white/80 hover:text-white underline"
+                              >
+                                Trocar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedHotelInclusion(null)}
+                                className="text-[11px] text-rose-300 hover:text-rose-200 underline"
+                              >
+                                Remover
+                              </button>
+                            </div>
+                          </div>
+                          <div className="text-xs sm:text-sm font-extrabold text-white">
+                            {selectedHotelInclusion.hotelName}
+                            {selectedHotelInclusion.stars
+                              ? ` (${selectedHotelInclusion.stars}★)`
+                              : ""}
+                          </div>
+                          <div className="text-[11px] text-[#E8E2D9]/80">
+                            Check-in {selectedHotelInclusion.checkInDate} → Check-out{" "}
+                            {selectedHotelInclusion.checkOutDate} (
+                            {selectedHotelInclusion.nightsCount} diária
+                            {selectedHotelInclusion.nightsCount > 1 ? "s" : ""} •{" "}
+                            {selectedHotelInclusion.roomsCount} quarto
+                            {selectedHotelInclusion.roomsCount > 1 ? "s" : ""})
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] pt-1 border-t border-white/10">
+                            <span className="text-emerald-300 font-semibold">
+                              {selectedHotelInclusion.roomType}
+                              {selectedHotelInclusion.breakfastIncluded
+                                ? " • Café incluso"
+                                : ""}
+                            </span>
+                            <span className="font-mono font-bold text-emerald-300">
+                              {selectedHotelInclusion.singHotelSaleBrl > 0
+                                ? formatBRL(selectedHotelInclusion.singHotelSaleBrl)
+                                : "Sob consulta B2B"}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div className="space-y-0.5">
+                            <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                              <Building2 className="w-3.5 h-3.5 text-[#BD9472]" />
+                              <span>Quer incluir Hotel nesta mesma cotação?</span>
+                            </div>
+                            <p className="text-[11px] text-[#E8E2D9]/75">
+                              Pesquise hotéis em{" "}
+                              {selectedDestinationAirport?.city || destinationIata}{" "}
+                              e monte seu pacote Voo + Hotel.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchScope("FLIGHT_AND_HOTEL");
+                              if (isLoggedIn) {
+                                setHotelAutoSearchTrigger((n) => n + 1);
+                              }
+                              setTimeout(() => {
+                                hotelSectionRef.current?.scrollIntoView({
+                                  behavior: "smooth",
+                                  block: "start",
+                                });
+                              }, 90);
+                            }}
+                            className="shrink-0 px-3 py-2 rounded-xl bg-[#BD9472]/20 hover:bg-[#BD9472] text-[#BD9472] hover:text-[#0E1B24] border border-[#BD9472]/50 text-[11px] font-extrabold transition"
+                          >
+                            + Pesquisar Hotéis
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Valor Final Consolidado da Compra (Soma Ida + Volta + Hotel + Bagagens) */}
                   <div className="pt-3 border-t border-white/15 space-y-1.5 text-xs">
                     <div className="flex justify-between text-[#E8E2D9]/80">
                       <span>
@@ -2596,6 +3148,22 @@ export function FlightSearchExperience({
                         </span>
                       </div>
                     )}
+                    {searchScope === "FLIGHT_AND_HOTEL" &&
+                      selectedHotelInclusion?.included && (
+                        <div className="flex justify-between text-emerald-300 font-semibold pt-1 border-t border-white/10">
+                          <span>
+                            Hospedagem ({selectedHotelInclusion.nightsCount} diária
+                            {selectedHotelInclusion.nightsCount > 1 ? "s" : ""} •{" "}
+                            {selectedHotelInclusion.roomsCount} quarto
+                            {selectedHotelInclusion.roomsCount > 1 ? "s" : ""}):
+                          </span>
+                          <span className="font-mono font-bold">
+                            {hotelAddonTotal > 0
+                              ? formatBRL(hotelAddonTotal)
+                              : "Sob consulta B2B"}
+                          </span>
+                        </div>
+                      )}
                     {totalPaxSidebar > 1 && (
                       <div className="flex justify-between text-[11px] text-[#E8E2D9]/70">
                         <span>Média por passageiro ({paidPaxSidebar} pagante{paidPaxSidebar > 1 ? "s" : ""}):</span>
@@ -2739,6 +3307,30 @@ export function FlightSearchExperience({
         </div>
         );
       })()}
+
+      {/* SELETOR DE HOSPEDAGEM INTEGRADO PARA PACOTE VOO + HOTEL */}
+      {searchScope === "FLIGHT_AND_HOTEL" && (
+        <div ref={hotelSectionRef} className="scroll-mt-24">
+          <ClientHotelSelectorSection
+            destinationIata={destinationIata}
+            destinationCityLabel={
+              selectedDestinationAirport
+                ? `${selectedDestinationAirport.city} (${selectedDestinationAirport.iata})`
+                : destinationIata
+            }
+            defaultCheckInDate={departureDate}
+            defaultCheckOutDate={returnDate}
+            adults={adults}
+            childrenAges={childrenAges}
+            onlyHotelMode={false}
+            isLoggedIn={isLoggedIn}
+            autoSearchTrigger={hotelAutoSearchTrigger}
+            selectedHotel={selectedHotelInclusion}
+            onSelectHotel={setSelectedHotelInclusion}
+            onRequireAuth={() => setAuthRequiredPrompt(true)}
+          />
+        </div>
+      )}
     </div>
   );
 }

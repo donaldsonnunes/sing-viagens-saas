@@ -1,17 +1,25 @@
 import { NextResponse } from "next/server";
-import { requireAnyAdminModule } from "@/lib/authSession";
+import { getSessionFromRequest } from "@/lib/authSession";
 import {
   searchHotelsOnGoogleHotelsSerp,
   type GoogleHotelsSortBy,
 } from "@/lib/googleHotelsSerpService";
 
 export async function POST(request: Request) {
-  const { session, errorResponse } = requireAnyAdminModule(request, [
-    "crm",
-    "gerenciamento",
-    "operacao",
-  ]);
-  if (errorResponse || !session) return errorResponse!;
+  // Proteção de créditos SerpApi: disponível para clientes autenticados e equipe Admin (com cache de 2h)
+  const session = getSessionFromRequest(request);
+  if (!session) {
+    return NextResponse.json(
+      {
+        requiresAuth: true,
+        loginUrl: "/conta?redirect=/pesquisa",
+        error:
+          "Faça login ou crie sua conta gratuita para pesquisar hotéis em tempo real.",
+      },
+      { status: 401 }
+    );
+  }
+  const isAdmin = session.role === "ADMIN";
 
   try {
     const body = await request.json();
@@ -42,8 +50,12 @@ export async function POST(request: Request) {
       );
     }
 
-    const adults = Math.max(1, Math.round(Number(body?.adults || 2)));
-    const roomsCount = Math.max(1, Math.min(20, Math.round(Number(body?.roomsCount || 1))));
+    const maxRooms = isAdmin ? 20 : 10;
+    const adults = Math.max(1, Math.min(30, Math.round(Number(body?.adults || 2))));
+    const roomsCount = Math.max(
+      1,
+      Math.min(maxRooms, Math.round(Number(body?.roomsCount || 1)))
+    );
     const childrenAges: number[] = Array.isArray(body?.childrenAges)
       ? body.childrenAges
           .map((n: unknown) => Math.round(Number(n)))
@@ -60,7 +72,8 @@ export async function POST(request: Request) {
 
     const minStars = Number(body?.minStars || 0);
     const onlyFreeCancellation = Boolean(body?.onlyFreeCancellation);
-    const bypassCache = Boolean(body?.bypassCache);
+    // Somente administradores podem forçar bypass do cache de 2h
+    const bypassCache = isAdmin ? Boolean(body?.bypassCache) : false;
 
     const result = await searchHotelsOnGoogleHotelsSerp({
       destination,

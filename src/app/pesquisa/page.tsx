@@ -15,6 +15,11 @@ function SearchPageInner() {
   const tripTypeParam = searchParams.get("tripType");
   const initialTripType: "ROUND_TRIP" | "ONE_WAY" =
     tripTypeParam === "ONE_WAY" ? "ONE_WAY" : "ROUND_TRIP";
+  const scopeParam = searchParams.get("scope");
+  const initialSearchScope: "FLIGHT_ONLY" | "FLIGHT_AND_HOTEL" | "HOTEL_ONLY" =
+    scopeParam === "FLIGHT_AND_HOTEL" || scopeParam === "HOTEL_ONLY"
+      ? scopeParam
+      : "FLIGHT_ONLY";
   const initialAdults = Math.max(1, Math.min(9, Number(searchParams.get("adults")) || 1));
   const childrenAgesParam = searchParams.get("childrenAges") || "";
   const initialChildrenAges = childrenAgesParam
@@ -43,6 +48,7 @@ function SearchPageInner() {
       initialDepartureDate={departureDate}
       initialReturnDate={returnDate}
       initialTripType={initialTripType}
+      initialSearchScope={initialSearchScope}
       initialAdults={initialAdults}
       initialChildrenAges={initialChildrenAges}
       initialCabinClass={initialCabinClass}

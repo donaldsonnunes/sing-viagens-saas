@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Calendar,
   Plane,
+  Building2,
   Sparkles,
   UserCheck,
   FileText,
@@ -135,6 +136,12 @@ export default function CheckoutPage() {
 
   // Cronômetro regressivo de validade da tarifa (~50 min do offer_id)
   const [offerSecondsLeft, setOfferSecondsLeft] = useState(50 * 60);
+  const checkoutHotel = selectedData?.hotelInclusion?.included
+    ? selectedData.hotelInclusion
+    : null;
+  const isOnlyHotelCheckout = Boolean(
+    selectedData?.onlyHotel || checkoutHotel?.onlyHotel
+  );
 
   useEffect(() => {
     const expiresAtStr = selectedData?.offer?.offerExpiresAt;
@@ -686,12 +693,19 @@ export default function CheckoutPage() {
     const baggageExtraTotal = Number(
       selectedData?.baggageExtras?.baggageExtraTotal || 0
     );
-    const baseFlightPrice = Number(
-      selectedData?.baseFlightPrice ??
-        (offer?.pricingBreakdown?.singFinalSalePriceTotal
-          ? offer.pricingBreakdown.singFinalSalePriceTotal - baggageExtraTotal
-          : 1842.5)
-    );
+    const hotelPriceBrl = checkoutHotel
+      ? Math.max(0, Number(checkoutHotel.singHotelSaleBrl || 0))
+      : 0;
+    const baseFlightPrice = isOnlyHotelCheckout
+      ? 0
+      : Number(
+          selectedData?.baseFlightPrice ??
+            (offer?.pricingBreakdown?.singFinalSalePriceTotal
+              ? offer.pricingBreakdown.singFinalSalePriceTotal -
+                baggageExtraTotal -
+                hotelPriceBrl
+              : 1842.5)
+        );
     const baseAirlineRef = Number(
       selectedData?.baseAirlineRef ??
         (offer?.airlineDirectComparison?.[0]?.directWebsitePriceTotal
@@ -708,27 +722,35 @@ export default function CheckoutPage() {
       documentCpfOrPassport: p.cpf || p.passport,
     }));
 
+    const combinedGrossTotal = baseFlightPrice + hotelPriceBrl + baggageExtraTotal;
+
     const res = await fetch("/api/account", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "CREATE_ORDER",
-        offerId: offer?.offerId || offer?.id,
-        flightOfferId: offer?.id,
-        returnOfferId:
-          selectedData?.returnOffer?.offerId ||
-          selectedData?.returnOffer?.id ||
-          undefined,
+        onlyHotel: isOnlyHotelCheckout,
+        hotelInclusion: checkoutHotel || undefined,
+        offerId: isOnlyHotelCheckout ? undefined : offer?.offerId || offer?.id,
+        flightOfferId: isOnlyHotelCheckout ? undefined : offer?.id,
+        returnOfferId: isOnlyHotelCheckout
+          ? undefined
+          : selectedData?.returnOffer?.offerId ||
+            selectedData?.returnOffer?.id ||
+            undefined,
         userEmail: customerEmail,
         customerName,
         customerPhone,
         payerCpf,
-        flightCode:
-          selectedData?.returnOffer?.flightNumber &&
-          selectedData.returnOffer.flightNumber !== offer?.flightNumber
-            ? `${offer?.flightNumber || "LA3418"} / ${selectedData.returnOffer.flightNumber}`
-            : offer?.flightNumber || "LA3418",
-        airline: offer?.operatingAirlineName || "LATAM Airlines",
+        flightCode: isOnlyHotelCheckout
+          ? "HOSPEDAGEM"
+          : selectedData?.returnOffer?.flightNumber &&
+            selectedData.returnOffer.flightNumber !== offer?.flightNumber
+          ? `${offer?.flightNumber || "LA3418"} / ${selectedData.returnOffer.flightNumber}`
+          : offer?.flightNumber || "LA3418",
+        airline: isOnlyHotelCheckout
+          ? `Hotel: ${checkoutHotel?.hotelName || "Hospedagem"}`
+          : offer?.operatingAirlineName || "LATAM Airlines",
         origin: offer?.originAirport?.iata || "GRU",
         destination: offer?.destinationAirport?.iata || "GIG",
         originCity: offer?.originAirport
@@ -739,35 +761,45 @@ export default function CheckoutPage() {
           : "Rio de Janeiro (GIG)",
         departureDate: selectedData?.searchParams?.departureDate || "2026-12-10",
         returnDate:
-          selectedData?.searchParams?.tripType === "ONE_WAY"
+          selectedData?.searchParams?.tripType === "ONE_WAY" && !isOnlyHotelCheckout
             ? undefined
-            : selectedData?.searchParams?.returnDate || undefined,
-        outboundDepartureTime: offer?.departureTime || "",
-        outboundArrivalTime: offer?.arrivalTime || "",
-        returnDepartureTime: selectedData?.returnOffer?.departureTime || "",
-        returnArrivalTime: selectedData?.returnOffer?.arrivalTime || "",
-        returnAirline: selectedData?.returnOffer?.operatingAirlineName || "",
-        returnFlightCode:
-          selectedData?.returnOffer?.flightNumber ||
-          selectedData?.returnOffer?.returnFlightNumber ||
-          "",
+            : selectedData?.searchParams?.returnDate ||
+              checkoutHotel?.checkOutDate ||
+              undefined,
+        outboundDepartureTime: isOnlyHotelCheckout ? "" : offer?.departureTime || "",
+        outboundArrivalTime: isOnlyHotelCheckout ? "" : offer?.arrivalTime || "",
+        returnDepartureTime: isOnlyHotelCheckout
+          ? ""
+          : selectedData?.returnOffer?.departureTime || "",
+        returnArrivalTime: isOnlyHotelCheckout
+          ? ""
+          : selectedData?.returnOffer?.arrivalTime || "",
+        returnAirline: isOnlyHotelCheckout
+          ? ""
+          : selectedData?.returnOffer?.operatingAirlineName || "",
+        returnFlightCode: isOnlyHotelCheckout
+          ? ""
+          : selectedData?.returnOffer?.flightNumber ||
+            selectedData?.returnOffer?.returnFlightNumber ||
+            "",
         baggageSummary:
           offer?.baggageIncluded || "Mala de mão 10kg + item pessoal",
         outboundStopsLabel: offer?.stopsDescription || "",
         returnStopsLabel: selectedData?.returnOffer?.stopsDescription || "",
         passengersCount: normalizedPassengers.length,
         assistedQuoteId: selectedData?.assistedQuoteId || directQuoteId || undefined,
-        totalMilesRequired:
-          Math.round(
-            Number(offer?.pricingBreakdown?.totalMilesRequired || 0) +
-              (selectedData?.returnOffer &&
-              selectedData.returnOffer.id !== offer?.id
-                ? Number(
-                    selectedData.returnOffer?.pricingBreakdown
-                      ?.totalMilesRequired || 0
-                  )
-                : 0)
-          ),
+        totalMilesRequired: isOnlyHotelCheckout
+          ? 0
+          : Math.round(
+              Number(offer?.pricingBreakdown?.totalMilesRequired || 0) +
+                (selectedData?.returnOffer &&
+                selectedData.returnOffer.id !== offer?.id
+                  ? Number(
+                      selectedData.returnOffer?.pricingBreakdown
+                        ?.totalMilesRequired || 0
+                    )
+                  : 0)
+            ),
         passengersSummary: `${adultsCount} ${
           adultsCount === 1 ? "Adulto" : "Adultos"
         }${
@@ -777,19 +809,31 @@ export default function CheckoutPage() {
         }`,
         passengersDetails: normalizedPassengers,
         singTotalPrice: baseFlightPrice,
-        checkoutTotalWithBaggage: Math.max(
-          50,
-          baseFlightPrice + baggageExtraTotal - (appliedCoupon?.discountAmount || 0)
-        ),
-        extraCheckedBagsCount: selectedData?.baggageExtras?.extraCheckedBags || 0,
-        specialBagsCount: selectedData?.baggageExtras?.specialBags || 0,
+        checkoutTotalWithBaggage:
+          isOnlyHotelCheckout && combinedGrossTotal === 0
+            ? 0
+            : Math.max(
+                50,
+                combinedGrossTotal - (appliedCoupon?.discountAmount || 0)
+              ),
+        extraCheckedBagsCount: isOnlyHotelCheckout
+          ? 0
+          : selectedData?.baggageExtras?.extraCheckedBags || 0,
+        specialBagsCount: isOnlyHotelCheckout
+          ? 0
+          : selectedData?.baggageExtras?.specialBags || 0,
         couponCode: appliedCoupon?.code || undefined,
         airlineDirectReferencePrice: baseAirlineRef,
-        savingsAmount:
-          offer?.bestSavingsVsOperatingAirline ??
-          Math.max(0, baseAirlineRef - baseFlightPrice),
-        milesCostTotal: offer?.pricingBreakdown?.totalMilesCostWithTaxes || 1495,
-        singProfitAmount: offer?.pricingBreakdown?.singProfitAmount || 347.5,
+        savingsAmount: isOnlyHotelCheckout
+          ? 0
+          : offer?.bestSavingsVsOperatingAirline ??
+            Math.max(0, baseAirlineRef - baseFlightPrice),
+        milesCostTotal: isOnlyHotelCheckout
+          ? 0
+          : offer?.pricingBreakdown?.totalMilesCostWithTaxes || 1495,
+        singProfitAmount: isOnlyHotelCheckout
+          ? 0
+          : offer?.pricingBreakdown?.singProfitAmount || 347.5,
         paymentMethod,
       }),
     });
@@ -825,7 +869,11 @@ export default function CheckoutPage() {
             <span>Emissão Segura ANAC & Passageiros Frequentes</span>
           </div>
           <h1 className="text-2xl sm:text-4xl font-extrabold text-white">
-            Identificação dos Passageiros & Emissão de Passagens
+            {isOnlyHotelCheckout
+              ? "Identificação dos Hóspedes & Solicitação de Hospedagem"
+              : checkoutHotel
+              ? "Identificação dos Passageiros & Pacote Voo + Hotel"
+              : "Identificação dos Passageiros & Emissão de Passagens"}
           </h1>
           <div className="flex flex-wrap gap-3 pt-2">
             <button
@@ -837,7 +885,11 @@ export default function CheckoutPage() {
                   : "bg-white/10 text-white"
               }`}
             >
-              1. Emitir Passagem Aérea Online
+              {isOnlyHotelCheckout
+                ? "1. Solicitar Reserva de Hospedagem"
+                : checkoutHotel
+                ? "1. Solicitar Pacote Voo + Hotel"
+                : "1. Emitir Passagem Aérea Online"}
             </button>
             <button
               type="button"
@@ -1396,7 +1448,11 @@ export default function CheckoutPage() {
                     type="submit"
                     className="w-full py-4 rounded-xl bg-[#BD9472] text-[#0E1B24] font-extrabold text-sm hover:bg-[#D4AF8E] transition shadow-md"
                   >
-                    Enviar Solicitação de Viagem para Emissão →
+                    {isOnlyHotelCheckout
+                      ? "Enviar Solicitação de Hospedagem →"
+                      : checkoutHotel
+                      ? "Enviar Solicitação do Pacote (Voo + Hotel) →"
+                      : "Enviar Solicitação de Viagem para Emissão →"}
                   </button>
                 </form>
               </div>
@@ -1404,8 +1460,18 @@ export default function CheckoutPage() {
               <div className="lg:col-span-5 rounded-2xl bg-[#172C3B] text-[#E8E2D9] p-7 border border-[#BD9472]/40 space-y-4 h-fit">
                 <div className="flex items-center justify-between gap-2 text-xs font-bold uppercase text-[#BD9472]">
                   <div className="flex items-center gap-2">
-                    <Plane className="w-4 h-4" />
-                    <span>Resumo da Passagem Selecionada</span>
+                    {isOnlyHotelCheckout ? (
+                      <Building2 className="w-4 h-4" />
+                    ) : (
+                      <Plane className="w-4 h-4" />
+                    )}
+                    <span>
+                      {isOnlyHotelCheckout
+                        ? "Resumo da Hospedagem Selecionada"
+                        : checkoutHotel
+                        ? "Resumo do Pacote (Voo + Hotel)"
+                        : "Resumo da Passagem Selecionada"}
+                    </span>
                   </div>
                   <span
                     className={`font-mono text-[11px] px-2.5 py-1 rounded-lg border ${
@@ -1421,84 +1487,144 @@ export default function CheckoutPage() {
                   </span>
                 </div>
 
-                {/* Trecho de Ida */}
-                <div className="p-3.5 rounded-xl bg-white/10 border border-white/15 space-y-1">
-                  <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#BD9472] uppercase">
-                    <span>
-                      Voo de Ida • {selectedData?.searchParams?.departureDate || "2026-12-10"}
-                    </span>
-                    {typeof selectedData?.outboundPrice === "number" && (
-                      <span className="text-emerald-300">
-                        R$ {selectedData.outboundPrice.toLocaleString("pt-BR")}
+                {/* Trecho de Ida (oculto quando Só Hotel) */}
+                {!isOnlyHotelCheckout && (
+                  <div className="p-3.5 rounded-xl bg-white/10 border border-white/15 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#BD9472] uppercase">
+                      <span>
+                        Voo de Ida •{" "}
+                        {selectedData?.searchParams?.departureDate || "2026-12-10"}
                       </span>
+                      {typeof selectedData?.outboundPrice === "number" && (
+                        <span className="text-emerald-300">
+                          R$ {selectedData.outboundPrice.toLocaleString("pt-BR")}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-base font-extrabold text-white">
+                      {selectedData?.offer
+                        ? `${selectedData.offer.originAirport.city} (${selectedData.offer.originAirport.iata}) → ${selectedData.offer.destinationAirport.city} (${selectedData.offer.destinationAirport.iata})`
+                        : "São Paulo (GRU) → Rio de Janeiro (GIG)"}
+                    </div>
+                    <div className="text-xs font-bold text-orange-400">
+                      {selectedData?.offer
+                        ? `${selectedData.offer.operatingAirlineName} • Voo ${selectedData.offer.flightNumber} • ${selectedData.offer.departureTime} - ${selectedData.offer.arrivalTime}`
+                        : "LATAM Airlines (LA3418)"}
+                    </div>
+                  </div>
+                )}
+
+                {/* Trecho de Volta (quando Ida e Volta e não Só Hotel) */}
+                {!isOnlyHotelCheckout &&
+                  selectedData?.returnOffer &&
+                  (() => {
+                    const retFrom =
+                      selectedData.returnOffer.legDirection === "RETURN"
+                        ? selectedData.returnOffer.originAirport
+                        : selectedData.returnOffer.destinationAirport;
+                    const retTo =
+                      selectedData.returnOffer.legDirection === "RETURN"
+                        ? selectedData.returnOffer.destinationAirport
+                        : selectedData.returnOffer.originAirport;
+                    const retFlightCode =
+                      selectedData.returnOffer.legDirection === "RETURN"
+                        ? selectedData.returnOffer.flightNumber
+                        : selectedData.returnOffer.returnFlightNumber ||
+                          selectedData.returnOffer.flightNumber;
+                    return (
+                      <div className="p-3.5 rounded-xl bg-white/10 border border-white/15 space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#BD9472] uppercase">
+                          <span>
+                            Voo de Volta •{" "}
+                            {selectedData?.searchParams?.returnDate || ""}
+                          </span>
+                          {typeof selectedData?.returnPrice === "number" &&
+                            selectedData.returnPrice > 0 && (
+                              <span className="text-emerald-300">
+                                R$ {selectedData.returnPrice.toLocaleString("pt-BR")}
+                              </span>
+                            )}
+                        </div>
+                        <div className="text-base font-extrabold text-white">
+                          {retFrom.city} ({retFrom.iata}) → {retTo.city} (
+                          {retTo.iata})
+                        </div>
+                        <div className="text-xs font-bold text-orange-400">
+                          {selectedData.returnOffer.operatingAirlineName} • Voo{" "}
+                          {retFlightCode} •{" "}
+                          {selectedData.returnOffer.departureTime} -{" "}
+                          {selectedData.returnOffer.arrivalTime}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                {/* Card de Hospedagem Inclusa / Exclusiva */}
+                {checkoutHotel && (
+                  <div className="p-3.5 rounded-xl bg-white/10 border border-[#BD9472]/60 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#BD9472] uppercase">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>
+                          {isOnlyHotelCheckout
+                            ? "Hospedagem Solicitada"
+                            : "Hospedagem no Pacote"}
+                        </span>
+                      </span>
+                      <span className="text-emerald-300">
+                        {Number(checkoutHotel.singHotelSaleBrl || 0) > 0
+                          ? `R$ ${Number(
+                              checkoutHotel.singHotelSaleBrl
+                            ).toLocaleString("pt-BR")}`
+                          : "Sob cotação B2B"}
+                      </span>
+                    </div>
+                    <div className="text-base font-extrabold text-white">
+                      {checkoutHotel.hotelName}
+                      {checkoutHotel.stars ? ` (${checkoutHotel.stars}★)` : ""}
+                    </div>
+                    <div className="text-xs text-[#E8E2D9]/85">
+                      Check-in {checkoutHotel.checkInDate} → Check-out{" "}
+                      {checkoutHotel.checkOutDate} ({checkoutHotel.nightsCount}{" "}
+                      diária{checkoutHotel.nightsCount > 1 ? "s" : ""} •{" "}
+                      {checkoutHotel.roomsCount} quarto
+                      {checkoutHotel.roomsCount > 1 ? "s" : ""})
+                    </div>
+                    <div className="text-xs font-semibold text-emerald-300">
+                      {checkoutHotel.roomType}
+                      {checkoutHotel.breakfastIncluded
+                        ? " • ☕ Café incluso"
+                        : ""}
+                      {checkoutHotel.freeCancellation
+                        ? " • ✓ Cancelamento grátis"
+                        : ""}
+                    </div>
+                    {checkoutHotel.notes && (
+                      <div className="text-[11px] text-[#E8E2D9]/75 pt-1 border-t border-white/10">
+                        Obs.: {checkoutHotel.notes}
+                      </div>
                     )}
                   </div>
-                  <div className="text-base font-extrabold text-white">
-                    {selectedData?.offer
-                      ? `${selectedData.offer.originAirport.city} (${selectedData.offer.originAirport.iata}) → ${selectedData.offer.destinationAirport.city} (${selectedData.offer.destinationAirport.iata})`
-                      : "São Paulo (GRU) → Rio de Janeiro (GIG)"}
-                  </div>
-                  <div className="text-xs font-bold text-orange-400">
-                    {selectedData?.offer
-                      ? `${selectedData.offer.operatingAirlineName} • Voo ${selectedData.offer.flightNumber} • ${selectedData.offer.departureTime} - ${selectedData.offer.arrivalTime}`
-                      : "LATAM Airlines (LA3418)"}
-                  </div>
-                </div>
-
-                {/* Trecho de Volta (quando Ida e Volta) */}
-                {selectedData?.returnOffer && (() => {
-                  const retFrom =
-                    selectedData.returnOffer.legDirection === "RETURN"
-                      ? selectedData.returnOffer.originAirport
-                      : selectedData.returnOffer.destinationAirport;
-                  const retTo =
-                    selectedData.returnOffer.legDirection === "RETURN"
-                      ? selectedData.returnOffer.destinationAirport
-                      : selectedData.returnOffer.originAirport;
-                  const retFlightCode =
-                    selectedData.returnOffer.legDirection === "RETURN"
-                      ? selectedData.returnOffer.flightNumber
-                      : selectedData.returnOffer.returnFlightNumber ||
-                        selectedData.returnOffer.flightNumber;
-                  return (
-                    <div className="p-3.5 rounded-xl bg-white/10 border border-white/15 space-y-1">
-                      <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#BD9472] uppercase">
-                        <span>
-                          Voo de Volta • {selectedData?.searchParams?.returnDate || ""}
-                        </span>
-                        {typeof selectedData?.returnPrice === "number" &&
-                          selectedData.returnPrice > 0 && (
-                            <span className="text-emerald-300">
-                              R$ {selectedData.returnPrice.toLocaleString("pt-BR")}
-                            </span>
-                          )}
-                      </div>
-                      <div className="text-base font-extrabold text-white">
-                        {retFrom.city} ({retFrom.iata}) → {retTo.city} ({retTo.iata})
-                      </div>
-                      <div className="text-xs font-bold text-orange-400">
-                        {selectedData.returnOffer.operatingAirlineName} • Voo{" "}
-                        {retFlightCode} • {selectedData.returnOffer.departureTime} -{" "}
-                        {selectedData.returnOffer.arrivalTime}
-                      </div>
-                    </div>
-                  );
-                })()}
+                )}
 
                 <div className="text-xs text-[#BD9472] font-semibold">
-                  Passageiros no bilhete: {passengersDetails.length} viajante(s)
+                  {isOnlyHotelCheckout
+                    ? `Hóspedes na reserva: ${passengersDetails.length} viajante(s)`
+                    : `Passageiros no bilhete: ${passengersDetails.length} viajante(s)`}
                 </div>
 
-                <div className="p-3 rounded-xl bg-white/10 border border-white/15 text-xs space-y-1">
-                  <div className="font-extrabold text-[#BD9472] uppercase tracking-wider text-[10px]">
-                    🧳 Franquia de Bagagem Inclusa na Tarifa
+                {!isOnlyHotelCheckout && (
+                  <div className="p-3 rounded-xl bg-white/10 border border-white/15 text-xs space-y-1">
+                    <div className="font-extrabold text-[#BD9472] uppercase tracking-wider text-[10px]">
+                      🧳 Franquia de Bagagem Inclusa na Tarifa
+                    </div>
+                    <div className="font-semibold text-white">
+                      {selectedData?.baggageSummary ||
+                        selectedData?.offer?.baggageIncluded ||
+                        "1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa"}
+                    </div>
                   </div>
-                  <div className="font-semibold text-white">
-                    {selectedData?.baggageSummary ||
-                      selectedData?.offer?.baggageIncluded ||
-                      "1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa"}
-                  </div>
-                </div>
+                )}
 
                 {selectedData?.baggageExtras &&
                   (selectedData.baggageExtras.extraCheckedBags > 0 ||
@@ -1569,16 +1695,48 @@ export default function CheckoutPage() {
                 </div>
 
                 <div className="pt-4 border-t border-white/10 space-y-2 text-xs">
-                  <div className="flex justify-between">
-                    <span>Preço no site oficial da Cia Aérea:</span>
-                    <span className="line-through text-red-300">
-                      R${" "}
-                      {(
-                        selectedData?.offer?.airlineDirectComparison?.[0]
-                          ?.directWebsitePriceTotal || 2190
-                      ).toLocaleString("pt-BR")}
-                    </span>
-                  </div>
+                  {!isOnlyHotelCheckout && (
+                    <div className="flex justify-between">
+                      <span>
+                        {checkoutHotel
+                          ? "Referência Cia Aérea + Hotel:"
+                          : "Preço no site oficial da Cia Aérea:"}
+                      </span>
+                      <span className="line-through text-red-300">
+                        R${" "}
+                        {(
+                          selectedData?.offer?.airlineDirectComparison?.[0]
+                            ?.directWebsitePriceTotal || 2190
+                        ).toLocaleString("pt-BR")}
+                      </span>
+                    </div>
+                  )}
+                  {checkoutHotel && !isOnlyHotelCheckout && (
+                    <>
+                      <div className="flex justify-between text-[#E8E2D9]/85">
+                        <span>Passagens Aéreas Sing:</span>
+                        <span className="font-mono font-bold">
+                          R${" "}
+                          {Number(
+                            selectedData?.baseFlightPrice || 0
+                          ).toLocaleString("pt-BR")}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-emerald-300">
+                        <span>
+                          Hospedagem ({checkoutHotel.nightsCount} diária
+                          {checkoutHotel.nightsCount > 1 ? "s" : ""}):
+                        </span>
+                        <span className="font-mono font-bold">
+                          {Number(checkoutHotel.singHotelSaleBrl || 0) > 0
+                            ? `R$ ${Number(
+                                checkoutHotel.singHotelSaleBrl
+                              ).toLocaleString("pt-BR")}`
+                            : "Sob cotação B2B"}
+                        </span>
+                      </div>
+                    </>
+                  )}
                   {appliedCoupon && (
                     <div className="flex justify-between text-emerald-300 font-semibold">
                       <span>Desconto Cupom ({appliedCoupon.code}):</span>
@@ -1590,12 +1748,18 @@ export default function CheckoutPage() {
                   <div className="flex justify-between text-base font-extrabold text-[#BD9472]">
                     <span>Total Final Sing Viagens:</span>
                     <span>
-                      R${" "}
-                      {Math.max(
-                        50,
-                        (selectedData?.offer?.pricingBreakdown?.singFinalSalePriceTotal ||
-                          1842.5) - (appliedCoupon?.discountAmount || 0)
-                      ).toLocaleString("pt-BR")}
+                      {isOnlyHotelCheckout &&
+                      Number(
+                        selectedData?.offer?.pricingBreakdown
+                          ?.singFinalSalePriceTotal || 0
+                      ) === 0
+                        ? "Sob cotação B2B"
+                        : `R$ ${Math.max(
+                            50,
+                            (selectedData?.offer?.pricingBreakdown
+                              ?.singFinalSalePriceTotal || 1842.5) -
+                              (appliedCoupon?.discountAmount || 0)
+                          ).toLocaleString("pt-BR")}`}
                     </span>
                   </div>
                   {(() => {
@@ -1705,7 +1869,9 @@ export default function CheckoutPage() {
                     Termo de Ciência Obrigatório
                   </div>
                   <h3 className="text-base font-extrabold text-white">
-                    ATENÇÃO — Normas da ANAC e Regras Tarifárias
+                    {isOnlyHotelCheckout
+                      ? "ATENÇÃO — Condições de Reserva de Hospedagem"
+                      : "ATENÇÃO — Normas da ANAC e Regras Tarifárias"}
                   </h3>
                 </div>
               </div>
@@ -1720,32 +1886,57 @@ export default function CheckoutPage() {
             </div>
 
             <div className="p-6 space-y-4 text-xs sm:text-sm text-zinc-700 leading-relaxed">
-              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-2.5">
-                <p>
-                  De acordo com as <strong>resoluções e normas da ANAC</strong>{" "}
-                  (Agência Nacional de Aviação Civil), a compra da passagem
-                  aérea só poderá ser <strong>cancelada sem nenhum custo</strong>{" "}
-                  em até <strong>24 (vinte e quatro) horas</strong> a partir do
-                  recebimento do comprovante da emissão, inclusive em caso de{" "}
-                  <strong>informações incorretas fornecidas</strong> no
-                  preenchimento dos dados dos passageiros.
-                </p>
-                <p>
-                  <strong>Após este prazo de 24 horas</strong>, serão seguidas
-                  integralmente as regras da{" "}
-                  <strong>
-                    classe tarifária e do tipo de passagem adquirida
-                  </strong>{" "}
-                  fornecidas pela companhia aérea emissora (sujeitas a multas,
-                  diferenças tarifárias ou restrições de reembolso),{" "}
-                  <strong>não sendo mais possível reverter a emissão</strong>.
-                </p>
-              </div>
+              {isOnlyHotelCheckout ? (
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-2.5">
+                  <p>
+                    Nenhum valor é cobrado neste momento. Nossa equipe validará a{" "}
+                    <strong>disponibilidade imediata do quarto</strong> e as{" "}
+                    <strong>condições de cancelamento</strong> da tarifa junto ao
+                    hotel/consolidadora antes de enviar o link ou PIX de pagamento
+                    no seu WhatsApp.
+                  </p>
+                  <p>
+                    Após a confirmação e pagamento da reserva, eventuais
+                    alterações ou cancelamentos seguirão estritamente a{" "}
+                    <strong>política da tarifa escolhida na hospedagem</strong>.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-2.5">
+                  <p>
+                    De acordo com as <strong>resoluções e normas da ANAC</strong>{" "}
+                    (Agência Nacional de Aviação Civil), a compra da passagem
+                    aérea só poderá ser{" "}
+                    <strong>cancelada sem nenhum custo</strong> em até{" "}
+                    <strong>24 (vinte e quatro) horas</strong> a partir do
+                    recebimento do comprovante da emissão, inclusive em caso de{" "}
+                    <strong>informações incorretas fornecidas</strong> no
+                    preenchimento dos dados dos passageiros.
+                  </p>
+                  <p>
+                    <strong>Após este prazo de 24 horas</strong>, serão seguidas
+                    integralmente as regras da{" "}
+                    <strong>
+                      classe tarifária e do tipo de passagem adquirida
+                    </strong>{" "}
+                    fornecidas pela companhia aérea emissora (sujeitas a multas,
+                    diferenças tarifárias ou restrições de reembolso),{" "}
+                    <strong>não sendo mais possível reverter a emissão</strong>.
+                  </p>
+                  {checkoutHotel && (
+                    <p>
+                      Para a <strong>hospedagem inclusa no pacote</strong>, a
+                      política de cancelamento e disponibilidade será confirmada
+                      com você antes do pagamento.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="text-xs text-zinc-500">
                 Antes de concluir, certifique-se de que nome, sobrenome, data de
                 nascimento, CPF e eventual passaporte/validade conferem
-                exatamente com os documentos oficiais de embarque.
+                exatamente com os documentos oficiais dos viajantes.
               </div>
 
               <label className="flex items-start gap-3 p-3.5 rounded-xl bg-[#FAF8F5] border border-gray-200 hover:border-[#BD9472] cursor-pointer transition">
@@ -1756,9 +1947,9 @@ export default function CheckoutPage() {
                   className="mt-0.5 w-4 h-4 accent-[#172C3B] rounded cursor-pointer shrink-0"
                 />
                 <span className="text-xs font-semibold text-[#172C3B]">
-                  Li, compreendi e concordo com as normas da ANAC, assumindo
-                  ciência do prazo de 24 horas para cancelamento sem custos e das
-                  regras da classe/tarifa da companhia aérea após esse período.
+                  {isOnlyHotelCheckout
+                    ? "Li e concordo com as condições da solicitação de hospedagem e confirmo que os dados dos hóspedes estão corretos."
+                    : "Li, compreendi e concordo com as normas da ANAC, assumindo ciência do prazo de 24 horas para cancelamento sem custos e das regras da tarifa após esse período."}
                 </span>
               </label>
 

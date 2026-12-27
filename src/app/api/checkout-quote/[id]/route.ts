@@ -66,16 +66,24 @@ export async function GET(
     );
     const savings = Math.max(0, airlineRef - rawSingPrice);
 
-    const airlineCode = (quote.flightCode || "LA").slice(0, 2).toUpperCase();
+    const hotel = quote.hotelInclusion?.included ? quote.hotelInclusion : null;
+    const isOnlyHotel = Boolean(hotel?.onlyHotel);
+    const hotelPriceBrl = hotel ? Math.max(0, Number(hotel.singHotelSaleBrl || 0)) : 0;
+
+    const airlineCode = isOnlyHotel
+      ? "HT"
+      : (quote.flightCode || "LA").slice(0, 2).toUpperCase();
     const offerExpiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
     const outboundOffer = {
       id: `quote-${quote.id}-out`,
       sourceGateway: "SING_HYBRID",
       operatingAirlineCode: airlineCode,
-      operatingAirlineName: quote.airline || "Companhia Aérea",
-      flightNumber: quote.flightCode || "A DEFINIR",
-      returnFlightNumber: quote.returnFlightCode || undefined,
+      operatingAirlineName: isOnlyHotel
+        ? `Hotel: ${hotel!.hotelName}`
+        : quote.airline || "Companhia Aérea",
+      flightNumber: isOnlyHotel ? "HOSPEDAGEM" : quote.flightCode || "A DEFINIR",
+      returnFlightNumber: isOnlyHotel ? undefined : quote.returnFlightCode || undefined,
       originAirport,
       destinationAirport,
       departureTime: quote.outboundDepartureTime || "A confirmar",
@@ -83,7 +91,7 @@ export async function GET(
       duration: "",
       stops: 0,
       stopsDescription: "Conforme proposta Sing Turismo",
-      baggageIncluded: "Mala de mão 10kg + item pessoal",
+      baggageIncluded: quote.baggageSummary || "Mala de mão 10kg + item pessoal",
       offerExpiresAt,
       bestSavingsVsOperatingAirline: savings,
       pricingBreakdown: {
@@ -96,8 +104,10 @@ export async function GET(
       airlineDirectComparison: [
         {
           airlineCode,
-          airlineName: quote.airline || "Companhia Aérea",
-          flightNumber: quote.flightCode || "",
+          airlineName: isOnlyHotel
+            ? hotel!.sourceProvider || "Tarifa Pública"
+            : quote.airline || "Companhia Aérea",
+          flightNumber: isOnlyHotel ? "" : quote.flightCode || "",
           directWebsitePriceTotal: airlineRef,
           differenceVsSing: savings,
           isSameOperatedFlight: true,
@@ -107,7 +117,7 @@ export async function GET(
     };
 
     const returnOffer =
-      quote.tripType === "ROUND_TRIP" && quote.returnDate
+      !isOnlyHotel && quote.tripType === "ROUND_TRIP" && quote.returnDate
         ? {
             ...outboundOffer,
             id: `quote-${quote.id}-ret`,
@@ -128,19 +138,40 @@ export async function GET(
 
     const checkoutPayload = {
       assistedQuoteId: quote.id,
+      onlyHotel: isOnlyHotel,
+      hotelInclusion: hotel,
+      hotelPriceBrl,
       offer: outboundOffer,
       outboundOffer,
       returnOffer,
-      outboundPrice: singPrice,
+      outboundPrice: isOnlyHotel
+        ? 0
+        : hotel && hotel.flightSingPriceBrl !== undefined
+        ? Math.max(0, Number(hotel.flightSingPriceBrl))
+        : Math.max(0, singPrice - hotelPriceBrl),
       returnPrice: 0,
-      baseFlightPrice: singPrice,
+      baseFlightPrice: isOnlyHotel
+        ? 0
+        : hotel && hotel.flightSingPriceBrl !== undefined
+        ? Math.max(0, Number(hotel.flightSingPriceBrl))
+        : Math.max(0, singPrice - hotelPriceBrl),
       baseAirlineRef: airlineRef,
       searchParams: {
         origin: quote.origin,
         destination: quote.destination,
         departureDate: quote.departureDate,
-        returnDate: quote.tripType === "ROUND_TRIP" ? quote.returnDate : undefined,
+        returnDate:
+          isOnlyHotel
+            ? hotel?.checkOutDate || quote.returnDate || undefined
+            : quote.tripType === "ROUND_TRIP"
+            ? quote.returnDate
+            : undefined,
         tripType: quote.tripType,
+        searchScope: isOnlyHotel
+          ? "HOTEL_ONLY"
+          : hotel
+          ? "FLIGHT_AND_HOTEL"
+          : "FLIGHT_ONLY",
         adults: Math.max(1, Number(quote.adults || 1)),
         childrenAges: Array.isArray(quote.childrenAges) ? quote.childrenAges : [],
         cabinClass: quote.cabinClass || "ECONOMY",
