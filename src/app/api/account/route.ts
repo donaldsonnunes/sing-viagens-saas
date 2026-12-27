@@ -50,28 +50,88 @@ import {
   sendOrderConfirmationNotifications,
 } from "@/lib/alertNotifier";
 import { resolveEffectiveAdminAccess } from "@/lib/adminRbac";
+import { isDirectGoogleOAuthConfigured } from "@/lib/googleOAuthDirect";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
 
-  // Consulta pública leve para saber quais provedores OAuth estão realmente ativos no Supabase
+  // Consulta pública leve para saber quais provedores OAuth estão realmente ativos
   if (searchParams.get("mode") === "oauth_providers") {
+    const directGoogle = isDirectGoogleOAuthConfigured();
     try {
       const settingsRes = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
         headers: { apikey: SUPABASE_KEY },
         next: { revalidate: 60 },
       });
       if (!settingsRes.ok) {
-        return NextResponse.json({ google: false, apple: false });
+        return NextResponse.json({
+          google: directGoogle,
+          googleDirectDomain: directGoogle,
+          apple: false,
+        });
       }
       const settings = await settingsRes.json();
       return NextResponse.json({
-        google: Boolean(settings?.external?.google),
+        google: directGoogle || Boolean(settings?.external?.google),
+        googleDirectDomain: directGoogle,
         apple: Boolean(settings?.external?.apple),
       });
     } catch {
-      return NextResponse.json({ google: false, apple: false });
+      return NextResponse.json({
+        google: directGoogle,
+        googleDirectDomain: directGoogle,
+        apple: false,
+      });
     }
+  }
+
+  // Hidratação rápida de sessão após retorno do callback OAuth direto (/api/auth/google/callback)
+  if (searchParams.get("mode") === "current_session") {
+    const currentSession = getSessionFromRequest(request);
+    if (!currentSession) {
+      return NextResponse.json({ authenticated: false, user: null }, { status: 401 });
+    }
+    const db = await fetchDatabaseFromSupabase();
+    const matched = db.users.find(
+      (u) => u.email.toLowerCase() === currentSession.email.toLowerCase()
+    );
+    const baseUser = matched || {
+      id: currentSession.userId,
+      name: currentSession.name,
+      firstName: "",
+      lastName: "",
+      birthDate: "",
+      cpf: "",
+      passport: "",
+      passportExpiry: "",
+      email: currentSession.email,
+      phone: "",
+      role: currentSession.role,
+      authProvider: "GOOGLE" as const,
+      avatarUrl: undefined,
+    };
+    const access = resolveEffectiveAdminAccess(baseUser);
+    return NextResponse.json({
+      authenticated: true,
+      user: {
+        id: baseUser.id,
+        name: baseUser.name,
+        firstName: baseUser.firstName || "",
+        lastName: baseUser.lastName || "",
+        birthDate: baseUser.birthDate || "",
+        cpf: baseUser.cpf || "",
+        passport: baseUser.passport || "",
+        passportExpiry: baseUser.passportExpiry || "",
+        email: baseUser.email,
+        phone: baseUser.phone || "",
+        role: access.isAdminStaff ? "ADMIN" : "CUSTOMER",
+        adminProfile: access.adminProfile,
+        adminModules: access.adminModules,
+        emailVerified: true,
+        authProvider: baseUser.authProvider || "GOOGLE",
+        avatarUrl: baseUser.avatarUrl,
+      },
+    });
   }
 
   const session = getSessionFromRequest(request);

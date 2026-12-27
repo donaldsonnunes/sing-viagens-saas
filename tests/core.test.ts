@@ -3761,3 +3761,59 @@ test("Checkout Público com Hotel (Voo + Hotel, Só Hotel e Link Direto COT): co
   assert.equal(fromAssistedQuote.referenceTotalPrice, 4550);
   assert.equal(fromAssistedQuote.savingsAmount, 730);
 });
+
+import {
+  buildDirectGoogleAuthorizeUrl,
+  createGoogleOAuthPkceHandshake,
+  resolveGoogleOAuthOrigin,
+  sanitizeInternalRedirectPath,
+  verifyGoogleOAuthHandshake,
+} from "@/lib/googleOAuthDirect";
+
+test("Google OAuth 2.0 Direto (singviagens.com.br): PKCE S256, state assinado anti-CSRF, bloqueio de open-redirect e origem canônica", () => {
+  assert.equal(sanitizeInternalRedirectPath("/checkout?quote=COT-1"), "/checkout?quote=COT-1");
+  assert.equal(sanitizeInternalRedirectPath("https://evil.com"), "/conta");
+  assert.equal(sanitizeInternalRedirectPath("//evil.com/phish"), "/conta");
+
+  const handshake = createGoogleOAuthPkceHandshake("/pesquisa?scope=FLIGHT_AND_HOTEL");
+  assert.ok(handshake.state.includes("."));
+  assert.ok(handshake.codeChallenge.length >= 40);
+
+  const okCheck = verifyGoogleOAuthHandshake(handshake.state, handshake.cookieValue);
+  assert.equal(okCheck.valid, true);
+  assert.equal(okCheck.codeVerifier, handshake.codeVerifier);
+  assert.equal(okCheck.redirectPath, "/pesquisa?scope=FLIGHT_AND_HOTEL");
+
+  // Rejeita cookie/nonce trocado (anti-CSRF) ou assinatura adulterada
+  const badNonce = verifyGoogleOAuthHandshake(
+    handshake.state,
+    `00000000000000000000000000000000:${handshake.codeVerifier}`
+  );
+  assert.equal(badNonce.valid, false);
+  const tampered = verifyGoogleOAuthHandshake(
+    `${handshake.state}x`,
+    handshake.cookieValue
+  );
+  assert.equal(tampered.valid, false);
+
+  // Origem canônica normaliza singviagens.com.br -> https://www.singviagens.com.br
+  const prodReq = new Request("https://singviagens.com.br/api/auth/google", {
+    headers: { host: "singviagens.com.br" },
+  });
+  assert.equal(resolveGoogleOAuthOrigin(prodReq), "https://www.singviagens.com.br");
+
+  const authUrl = buildDirectGoogleAuthorizeUrl({
+    clientId: "123456-abc.apps.googleusercontent.com",
+    callbackUrl: "https://www.singviagens.com.br/api/auth/google/callback",
+    state: handshake.state,
+    codeChallenge: handshake.codeChallenge,
+  });
+  assert.ok(authUrl.startsWith("https://accounts.google.com/o/oauth2/v2/auth?"));
+  assert.ok(
+    authUrl.includes(
+      encodeURIComponent("https://www.singviagens.com.br/api/auth/google/callback")
+    )
+  );
+  assert.ok(authUrl.includes("prompt=select_account"));
+  assert.ok(authUrl.includes("code_challenge_method=S256"));
+});

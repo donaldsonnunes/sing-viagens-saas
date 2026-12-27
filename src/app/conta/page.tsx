@@ -457,6 +457,33 @@ export default function ContaPage() {
       }
     }
 
+    // 1C-direto. Verifica se retornou do OAuth Google Direto no domínio singviagens.com.br (?oauth_ready=1)
+    if (
+      typeof window !== "undefined" &&
+      window.location.search.includes("oauth_ready=1")
+    ) {
+      const spReady = new URLSearchParams(window.location.search);
+      const redirAfter = spReady.get("redirect");
+      fetch("/api/account?mode=current_session", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.authenticated && data?.user) {
+            window.history.replaceState(null, "", window.location.pathname);
+            saveSessionAndNotify(data.user, redirAfter);
+          } else {
+            setAuthError(
+              "Não foi possível confirmar sua sessão Google. Tente novamente."
+            );
+            window.history.replaceState(null, "", window.location.pathname);
+          }
+        })
+        .catch(() => {
+          setAuthError("Erro de rede ao sincronizar login Google.");
+          window.history.replaceState(null, "", window.location.pathname);
+        });
+      return;
+    }
+
     // 1C. Verifica se retornou de um fluxo OAuth / Link de Confirmação do Supabase (#access_token=...)
     if (typeof window !== "undefined" && window.location.hash.includes("access_token=")) {
       const params = new URLSearchParams(window.location.hash.substring(1));
@@ -639,13 +666,28 @@ export default function ContaPage() {
   const handleRealOAuthRedirect = (provider: "google" | "apple") => {
     if (typeof window === "undefined") return;
     setAuthError("");
+    if (provider === "google") {
+      const currentRedir =
+        redirectTarget ||
+        new URLSearchParams(window.location.search).get("redirect") ||
+        "";
+      const qs = new URLSearchParams();
+      if (
+        currentRedir &&
+        currentRedir.startsWith("/") &&
+        !currentRedir.startsWith("//")
+      ) {
+        qs.set("redirect", currentRedir);
+      }
+      window.location.href = `/api/auth/google${
+        qs.toString() ? `?${qs.toString()}` : ""
+      }`;
+      return;
+    }
     const params = new URLSearchParams({
       provider,
       redirect_to: `${window.location.origin}/conta`,
     });
-    if (provider === "google") {
-      params.set("prompt", "select_account");
-    }
     window.location.href = `${SUPABASE_PROJECT_URL.replace(
       /\/+$/,
       ""
