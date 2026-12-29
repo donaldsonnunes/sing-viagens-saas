@@ -3824,30 +3824,64 @@ import {
   resolveHotelTownHintFromAirportSelection,
 } from "@/data/airports";
 
-test("Google Hotels Custo-Benefício Sing: CUZ busca Cusco (sem Machu Picchu), Gramado busca Gramado e outliers de R$ 100 mil vão para o fim", () => {
-  // 1. CUZ ("Cusco (Machu Picchu)") deve consultar hotéis em Cusco, Peru (sem "(Machu Picchu)")
+test("Google Hotels Universal (5.500+ aeroportos + destino real digitado + custo-benefício sem outliers)", () => {
+  // 1. Quando o usuário busca direto por CUZ / Cusco, consulta Cusco, Peru (sem "(Machu Picchu)")
   const qCuz = buildHotelSearchQueryForDestination("CUZ");
   assert.equal(qCuz.queryUsed, "Hotéis em Cusco, Peru");
   assert.equal(qCuz.resolvedCityLabel, "Cusco, Peru");
-  assert.ok(!qCuz.queryUsed.includes("Machu Picchu"));
 
-  // 2. EWR / LGA ("Nova York (Newark)") deve consultar Nova York, não Newark
+  // 2. Mas se o usuário digitou "Machu Picchu" no campo de destino, preserva "Machu Picchu" como destino sugerido do hotel!
+  const cuzAp = AIRPORTS.find((a) => a.iata === "CUZ")!;
+  const machuHint = resolveHotelTownHintFromAirportSelection(cuzAp, "Machu Picchu");
+  assert.equal(machuHint, "Machu Picchu");
+  const qMachu = buildHotelSearchQueryForDestination("CUZ", machuHint);
+  assert.equal(qMachu.queryUsed, "Hotéis em Machu Picchu, Peru");
+
+  // 3. Base global de 5.500+ aeroportos (ex.: LDB Londrina, RAO Ribeirão Preto + Barretos)
+  const qLdb = buildHotelSearchQueryForDestination("LDB");
+  assert.match(qLdb.queryUsed, /Hotéis em Londrina/i);
+
+  const barretosResults = searchAirports("Barretos");
+  assert.ok(barretosResults.length > 0);
+  const barretosHint = resolveHotelTownHintFromAirportSelection(
+    barretosResults[0],
+    "Barretos"
+  );
+  assert.equal(barretosHint, "Barretos");
+  const qBarretos = buildHotelSearchQueryForDestination("RAO", barretosHint);
+  assert.match(qBarretos.queryUsed, /Hotéis em Barretos/i);
+
+  // 4. Arenas/eventos dentro da cidade (ex.: Allianz Parque em SP -> "Hotéis Allianz Parque, São Paulo...")
+  const allianzResults = searchAirports("Allianz Parque");
+  const allianzHint = resolveHotelTownHintFromAirportSelection(
+    allianzResults[0],
+    "Allianz Parque"
+  );
+  assert.equal(allianzHint, "Allianz Parque");
+  const qAllianz = buildHotelSearchQueryForDestination("GRU", allianzHint);
+  assert.match(qAllianz.queryUsed, /Hotéis Allianz Parque, São Paulo/i);
+
+  // 5. EWR / LGA ("Nova York (Newark)") e CJC ("Calama (Atacama)")
   const qEwr = buildHotelSearchQueryForDestination("EWR");
   assert.equal(qEwr.queryUsed, "Hotéis em Nova York, Estados Unidos");
-
-  // 3. CJC ("Calama (Atacama)") deve consultar San Pedro de Atacama
   const qCjc = buildHotelSearchQueryForDestination("CJC");
   assert.equal(qCjc.queryUsed, "Hotéis em San Pedro de Atacama, Chile");
 
-  // 4. Quando o cliente digita "Gramado" -> aeroporto POA, o hint de cidade independente busca "Hotéis em Gramado, RS"
+  // 6. Gramado -> POA busca "Hotéis em Gramado, RS, Brasil"
   const poaResults = searchAirports("Gramado");
   assert.ok(poaResults.length > 0);
-  const gramadoHint = resolveHotelTownHintFromAirportSelection(poaResults[0]);
+  const gramadoHint = resolveHotelTownHintFromAirportSelection(
+    poaResults[0],
+    "Gramado"
+  );
   assert.equal(gramadoHint, "Gramado");
   const qGramado = buildHotelSearchQueryForDestination("POA", gramadoHint);
   assert.equal(qGramado.queryUsed, "Hotéis em Gramado, RS, Brasil");
 
-  // Já "Machu Picchu" não é cidade-base de 7 dias; mantém Cusco limpo
+  // 7. Cidade livre sem aeroporto editada pelo cliente (ex.: "Monte Verde, MG")
+  const qLivre = buildHotelSearchQueryForDestination("Monte Verde, MG");
+  assert.equal(qLivre.queryUsed, "Hotéis em Monte Verde, MG");
+
   assert.equal(cleanAirportCityNameForHotel("Cusco (Machu Picchu)"), "Cusco");
 
   // 5. rankHotelsBySmartValue: rebaixa lodges de ultra-luxo (R$ 14.375/noite = R$ 100.625) para o fim da lista

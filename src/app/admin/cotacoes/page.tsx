@@ -2,7 +2,11 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { findAirportByIata, isSameCityAirports } from "@/data/airports";
+import {
+  findAirportByIata,
+  isSameCityAirports,
+  resolveHotelTownHintFromAirportSelection,
+} from "@/data/airports";
 import { AirportCombobox } from "@/components/AirportCombobox";
 import {
   ALL_ASSISTED_QUOTE_STATUSES,
@@ -3312,8 +3316,14 @@ export default function AdminAssistedQuotesPage() {
                         }
                         placeholder="Ex.: Madri, Lisboa, Recife, Gramado, Orlando, MAD ou REC..."
                         value={destination}
-                        onChange={(iata) => {
+                        onChange={(iata, airportObj, typedQuery) => {
                           setDestination(iata);
+                          const suggestedHotelDest =
+                            resolveHotelTownHintFromAirportSelection(
+                              airportObj,
+                              typedQuery
+                            );
+                          setHotelLocationHint(suggestedHotelDest);
                           if (
                             quoteScopeMode !== "HOTEL_ONLY" &&
                             origin &&

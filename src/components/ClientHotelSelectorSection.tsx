@@ -83,7 +83,20 @@ export function ClientHotelSelectorSection({
   const [roomsCount, setRoomsCount] = useState<number>(
     selectedHotel?.roomsCount || 1
   );
-  const [locationHint, setLocationHint] = useState(initialLocationHint);
+  const resolveBaseCityText = useCallback(() => {
+    if (initialLocationHint.trim()) {
+      return initialLocationHint.trim();
+    }
+    return destinationCityLabel
+      .replace(/\s*\([A-Z]{3}\)\s*$/, "")
+      .trim();
+  }, [initialLocationHint, destinationCityLabel]);
+
+  const [hotelCityInput, setHotelCityInput] = useState(() =>
+    initialLocationHint.trim() ||
+    destinationCityLabel.replace(/\s*\([A-Z]{3}\)\s*$/, "").trim()
+  );
+  const [locationHint, setLocationHint] = useState("");
   const [sortBy, setSortBy] = useState<GoogleHotelsSortBy>("RELEVANCE");
   const [minStars, setMinStars] = useState<number>(0);
   const [onlyFreeCancel, setOnlyFreeCancel] = useState<boolean>(false);
@@ -125,11 +138,12 @@ export function ClientHotelSelectorSection({
   }, [defaultCheckInDate, defaultCheckOutDate]);
 
   useEffect(() => {
-    setLocationHint(initialLocationHint || "");
+    setHotelCityInput(resolveBaseCityText());
+    setLocationHint("");
     setHotels([]);
     setSearchMetaLabel("");
     setHotelError("");
-  }, [destinationIata, initialLocationHint]);
+  }, [destinationIata, initialLocationHint, resolveBaseCityText]);
 
   const formatBRL = (val: number) =>
     Number(val || 0).toLocaleString("pt-BR", {
@@ -138,9 +152,25 @@ export function ClientHotelSelectorSection({
     });
 
   const executeHotelSearch = useCallback(async () => {
-    const cleanDest = destinationIata.trim() || destinationCityLabel.trim();
-    if (!cleanDest && !locationHint.trim()) {
-      setHotelError("Selecione a cidade/destino para pesquisar hotéis.");
+    const defaultCityText = resolveBaseCityText();
+    const typedCity = hotelCityInput.trim();
+    const userEditedCity =
+      typedCity.length > 0 &&
+      typedCity.toLowerCase() !== defaultCityText.toLowerCase();
+
+    // Se o cliente editou livremente a cidade do hotel (ex.: "Monte Verde, MG", "Canela", "Cusco"),
+    // envia essa cidade diretamente; se manteve o destino sugerido pela busca do voo, usa IATA + hint do destino.
+    const effectiveDestination = userEditedCity
+      ? typedCity
+      : destinationIata.trim() || typedCity || destinationCityLabel.trim();
+    const effectiveLocationHint = userEditedCity
+      ? locationHint.trim()
+      : [initialLocationHint.trim(), locationHint.trim()]
+          .filter(Boolean)
+          .join(", ");
+
+    if (!effectiveDestination && !effectiveLocationHint) {
+      setHotelError("Informe a cidade ou destino para pesquisar hotéis.");
       return;
     }
     if (!checkInDate || !/^\d{4}-\d{2}-\d{2}$/.test(checkInDate)) {
@@ -165,8 +195,8 @@ export function ClientHotelSelectorSection({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          destination: cleanDest,
-          locationHint: locationHint.trim(),
+          destination: effectiveDestination,
+          locationHint: effectiveLocationHint,
           checkInDate,
           checkOutDate: effectiveOut,
           adults,
@@ -197,7 +227,7 @@ export function ClientHotelSelectorSection({
       if (list.length > 0) {
         setSearchMetaLabel(
           `${list.length} opções reais em ${
-            data.resolvedCityLabel || destinationCityLabel || cleanDest
+            data.resolvedCityLabel || typedCity || destinationCityLabel || effectiveDestination
           } • ${data.nightsCount} diária(s) • ${data.roomsCount} quarto(s)`
         );
       } else {
@@ -212,6 +242,9 @@ export function ClientHotelSelectorSection({
       setLoadingHotels(false);
     }
   }, [
+    resolveBaseCityText,
+    hotelCityInput,
+    initialLocationHint,
     destinationIata,
     destinationCityLabel,
     locationHint,
@@ -390,6 +423,20 @@ export function ClientHotelSelectorSection({
 
       {/* Filtros de Busca de Hotel */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+        <div className="lg:col-span-3">
+          <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 mb-1">
+            <Building2 className="w-3.5 h-3.5 text-[#2563EB]" />
+            <span>Cidade / Destino do Hotel</span>
+          </label>
+          <input
+            type="text"
+            value={hotelCityInput}
+            onChange={(e) => setHotelCityInput(e.target.value)}
+            placeholder="Qualquer cidade ou destino..."
+            className="w-full rounded-xl bg-[#F8FAFC] border border-slate-200 px-3 py-2 text-xs font-bold text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB]"
+          />
+        </div>
+
         <div className="lg:col-span-2">
           <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 mb-1">
             <Calendar className="w-3.5 h-3.5 text-[#2563EB]" />
@@ -405,52 +452,52 @@ export function ClientHotelSelectorSection({
                 setCheckOutDate(addDaysIso(next, 2));
               }
             }}
-            className="w-full rounded-xl bg-[#F8FAFC] border border-slate-200 px-3 py-2 font-mono text-xs font-bold text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+            className="w-full rounded-xl bg-[#F8FAFC] border border-slate-200 px-2.5 py-2 font-mono text-xs font-bold text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
           />
         </div>
 
         <div className="lg:col-span-2">
           <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 mb-1">
             <Calendar className="w-3.5 h-3.5 text-[#2563EB]" />
-            <span>Check-out ({computedNights} diária{computedNights > 1 ? "s" : ""})</span>
+            <span>Check-out ({computedNights}d)</span>
           </label>
           <input
             type="date"
             min={checkInDate ? addDaysIso(checkInDate, 1) : undefined}
             value={checkOutDate}
             onChange={(e) => setCheckOutDate(e.target.value)}
-            className="w-full rounded-xl bg-[#F8FAFC] border border-slate-200 px-3 py-2 font-mono text-xs font-bold text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+            className="w-full rounded-xl bg-[#F8FAFC] border border-slate-200 px-2.5 py-2 font-mono text-xs font-bold text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
           />
         </div>
 
-        <div className="lg:col-span-2">
-          <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 mb-1">
+        <div className="lg:col-span-1">
+          <label className="flex items-center gap-1 text-[11px] font-bold text-slate-600 mb-1">
             <BedDouble className="w-3.5 h-3.5 text-[#2563EB]" />
             <span>Quartos</span>
           </label>
           <select
             value={roomsCount}
             onChange={(e) => setRoomsCount(Math.max(1, Number(e.target.value)))}
-            className="w-full rounded-xl bg-[#F8FAFC] border border-slate-200 px-3 py-2 text-xs font-bold text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+            className="w-full rounded-xl bg-[#F8FAFC] border border-slate-200 px-2 py-2 text-xs font-bold text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
           >
             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
               <option key={num} value={num}>
-                {num} {num === 1 ? "Quarto" : "Quartos"}
+                {num}
               </option>
             ))}
           </select>
         </div>
 
-        <div className="lg:col-span-4">
+        <div className="lg:col-span-2">
           <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 mb-1">
             <MapPin className="w-3.5 h-3.5 text-[#2563EB]" />
-            <span>Bairro, Arena do Show ou Nome do Hotel (opcional)</span>
+            <span>Bairro / Hotel (opcional)</span>
           </label>
           <input
             type="text"
             value={locationHint}
             onChange={(e) => setLocationHint(e.target.value)}
-            placeholder="Ex.: Perto do Allianz Parque, Copacabana, Ibis..."
+            placeholder="Centro, Arena, Ibis..."
             className="w-full rounded-xl bg-[#F8FAFC] border border-slate-200 px-3 py-2 text-xs text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB]"
           />
         </div>

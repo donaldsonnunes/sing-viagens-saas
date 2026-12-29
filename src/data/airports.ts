@@ -2187,19 +2187,22 @@ export const METRO_CITY_GROUPS: Airport[] = [
  * mais próximos — igual aos buscadores de grandes Cias Aéreas e OTAs.
  */
 export const AIRPORT_TOURIST_ALIASES: Record<string, string[]> = {
-  SAO: ["Sampa", "SP", "The Town", "Lollapalooza", "Allianz Parque", "Interlagos", "MorumBIS", "Campos do Jordão"],
-  GRU: ["Cumbica", "Sampa", "SP", "The Town", "Lollapalooza", "Allianz Parque", "Interlagos"],
-  CGH: ["Sampa", "SP", "Vila Congonhas", "Allianz Parque"],
-  VCP: ["Campinas", "Interior SP", "Hopi Hari"],
+  SAO: ["Sampa", "SP", "The Town", "Lollapalooza", "Allianz Parque", "Interlagos", "MorumBIS", "Campos do Jordão", "Aparecida", "Guarujá", "Santos", "Ilhabela", "Ubatuba", "Maresias", "Monte Verde"],
+  GRU: ["Cumbica", "Sampa", "SP", "The Town", "Lollapalooza", "Allianz Parque", "Interlagos", "Aparecida", "Monte Verde", "Campos do Jordão", "Guarujá", "Santos", "Ilhabela", "Ubatuba", "Maresias"],
+  CGH: ["Sampa", "SP", "Vila Congonhas", "Allianz Parque", "Guarujá", "Santos"],
+  VCP: ["Campinas", "Interior SP", "Hopi Hari", "Brotas", "Holambra", "Águas de Lindóia", "Serra Negra"],
+  RAO: ["Barretos", "Festa do Peão de Barretos", "Franca"],
+  SJP: ["Olímpia", "Thermas dos Laranjais", "Barretos"],
+  SJK: ["Aparecida", "Campos do Jordão", "Ilhabela", "Ubatuba", "São Sebastião"],
   RIO: ["RJ", "Rock in Rio", "Copacabana", "Ipanema", "Barra da Tijuca", "Búzios", "Angra dos Reis", "Paraty"],
   GIG: ["Tom Jobim", "RJ", "Rock in Rio", "Búzios", "Arraial do Cabo"],
   SDU: ["Centro Rio", "RJ", "Copacabana", "Ipanema"],
   CFB: ["Búzios", "Arraial do Cabo", "Região dos Lagos"],
-  BHZ: ["BH", "Minas Gerais", "Ouro Preto", "Inhotim", "Tiradentes"],
-  CNF: ["BH", "Minas Gerais", "Ouro Preto", "Inhotim"],
+  BHZ: ["BH", "Minas Gerais", "Ouro Preto", "Inhotim", "Tiradentes", "Capitólio"],
+  CNF: ["BH", "Minas Gerais", "Ouro Preto", "Inhotim", "Tiradentes", "Capitólio"],
   POA: ["Gramado", "Canela", "Serra Gaúcha", "Bento Gonçalves", "Vale dos Vinhedos", "Rio Grande do Sul"],
   CXJ: ["Gramado", "Canela", "Serra Gaúcha", "Bento Gonçalves", "Vale dos Vinhedos"],
-  NVT: ["Balneário Camboriú", "Beto Carrero", "Penha", "Itajaí", "Blumenau", "Oktoberfest", "Bombinhas", "Itapema"],
+  NVT: ["Balneário Camboriú", "Beto Carrero", "Penha", "Itajaí", "Blumenau", "Oktoberfest", "Bombinhas", "Itapema", "Pomerode"],
   FLN: ["Floripa", "Jurerê", "Ilha da Magia", "Santa Catarina", "Praia do Rosa", "Guarda do Embaú"],
   REC: ["Porto de Galinhas", "Maragogi", "Praia dos Carneiros", "Olinda", "Pernambuco"],
   MCZ: ["Maragogi", "São Miguel dos Milagres", "Praia do Francês", "Alagoas", "Japaratinga"],
@@ -2228,7 +2231,7 @@ export const AIRPORT_TOURIST_ALIASES: Record<string, string[]> = {
   MIA: ["Miami Beach", "Fort Lauderdale", "Key West", "Flórida", "EUA"],
   NYC: ["New York", "Manhattan", "Times Square", "Brooklyn", "EUA"],
   JFK: ["New York", "Manhattan", "Times Square"],
-  LIS: ["Portugal", "Europa", "Rock in Rio Lisboa", "Sintra", "Cascais"],
+  LIS: ["Portugal", "Europa", "Rock in Rio Lisboa", "Sintra", "Cascais", "Fátima", "Óbidos", "Nazaré"],
   OPO: ["Portugal", "Douro", "Europa"],
   FAO: ["Algarve", "Sul de Portugal"],
   MAD: ["Espanha", "Europa", "Santiago Bernabéu"],
@@ -2238,7 +2241,9 @@ export const AIRPORT_TOURIST_ALIASES: Record<string, string[]> = {
   LON: ["Inglaterra", "Reino Unido", "Europa", "Wembley"],
   LHR: ["Inglaterra", "Reino Unido", "Europa"],
   ROM: ["Vaticano", "Coliseu", "Itália", "Europa"],
-  FLR: ["Toscana", "Itália"],
+  FLR: ["Toscana", "Itália", "Pisa", "Siena"],
+  NAP: ["Costa Amalfitana", "Positano", "Sorrento", "Capri", "Pompeia"],
+  ATH: ["Santorini", "Mykonos", "Grécia"],
   CUN: ["Riviera Maya", "Playa del Carmen", "Tulum", "Caribe", "México"],
   PUJ: ["Caribe", "República Dominicana"],
   AUA: ["Caribe", "Aruba"],
@@ -2460,50 +2465,78 @@ export function searchAirports(
   return finalList.slice(0, limit);
 }
 
-const STANDALONE_TOURIST_TOWNS_FOR_HOTELS = new Set([
-  "gramado",
-  "canela",
-  "bento goncalves",
-  "buzios",
-  "arraial do cabo",
-  "paraty",
-  "angra dos reis",
-  "campos do jordao",
-  "porto de galinhas",
-  "maragogi",
-  "sao miguel dos milagres",
-  "praia dos carneiros",
-  "trancoso",
-  "arraial d'ajuda",
-  "caraiva",
-  "morro de sao paulo",
-  "praia do forte",
-  "itacare",
-  "jericoacoara",
-  "pipa",
-  "praia da pipa",
-  "sao miguel do gostoso",
-  "barreirinhas",
-  "lencois maranhenses",
-  "balneario camboriu",
-  "bombinhas",
-  "penha",
-  "blumenau",
-  "praia do rosa",
-  "ouro preto",
-  "tiradentes",
-  "caldas novas",
-  "bonito",
-  "alter do chao",
-  "punta del este",
-  "playa del carmen",
-  "tulum",
-  "san pedro de atacama",
+/**
+ * Apelidos genéricos de estado, país, continente ou apelido do próprio aeroporto que NÃO devem
+ * sobrescrever a cidade-base do aeroporto na busca de hotéis. Qualquer outro destino específico
+ * digitado/selecionado pelo cliente (ex.: Gramado, Barretos, Machu Picchu, Búzios, Allianz Parque,
+ * Disney, Beto Carrero, Porto de Galinhas, Fátima, Positano) É preservado para sugerir hotéis lá!
+ */
+const GENERIC_REGION_OR_AIRPORT_NICKNAMES = new Set([
+  "sp",
+  "sampa",
+  "cumbica",
+  "vila congonhas",
+  "interior sp",
+  "rj",
+  "tom jobim",
+  "centro rio",
+  "bh",
+  "minas gerais",
+  "rio grande do sul",
+  "floripa",
+  "ilha da magia",
+  "santa catarina",
+  "pernambuco",
+  "alagoas",
+  "bahia",
+  "sul da bahia",
+  "ceara",
+  "rio grande do norte",
+  "paraiba",
+  "maranhao",
+  "tocantins",
+  "distrito federal",
+  "goias",
+  "mato grosso do sul",
+  "para",
+  "amazonas",
+  "brasil",
+  "florida",
+  "eua",
+  "estados unidos",
+  "new york",
+  "portugal",
+  "sul de portugal",
+  "espanha",
+  "catalunha",
+  "franca",
+  "inglaterra",
+  "reino unido",
+  "italia",
+  "grecia",
+  "europa",
+  "caribe",
+  "caribe colombiano",
+  "republica dominicana",
+  "mexico",
+  "argentina",
+  "chile",
+  "peru",
+  "uruguai",
+  "paraguai",
+  "emirados",
+  "oriente medio",
+  "tokyo",
+  "japao",
+  "asia",
+  "neve",
+  "esqui",
+  "fim do mundo",
 ]);
 
 /**
  * Remove observações entre parênteses do nome da cidade do aeroporto (ex.: "Cusco (Machu Picchu)" -> "Cusco")
- * para exibição limpa e busca precisa de hospedagem.
+ * para exibição limpa e busca precisa de hospedagem quando o cliente buscou a própria cidade do aeroporto.
  */
 export function cleanAirportCityNameForHotel(city?: string | null): string {
   return String(city || "")
@@ -2513,15 +2546,71 @@ export function cleanAirportCityNameForHotel(city?: string | null): string {
 }
 
 /**
- * Se o cliente digitou uma cidade turística independente no combobox (ex.: "Gramado" -> aeroporto POA,
- * "Porto de Galinhas" -> REC, "Búzios" -> GIG), retorna o nome dessa cidade turística para buscar hotéis lá.
- * Atrativos/monumentos (ex.: "Machu Picchu", "Allianz Parque", "Torre Eiffel") retornam "" para manter a cidade-base (ex.: Cusco).
+ * Descobre o destino real que o cliente/atendente procurou ao selecionar um aeroporto:
+ * - Se digitou/selecionou um destino específico diferente da cidade do aeroporto (ex.: "Gramado" -> POA,
+ *   "Barretos" -> RAO, "Machu Picchu" -> CUZ, "Búzios" -> GIG, "Porto de Galinhas" -> REC,
+ *   "Allianz Parque" -> GRU, "Disney" -> MCO), retorna esse destino exato para sugerir hotéis lá!
+ * - Se buscou direto a cidade do aeroporto ou código IATA (ex.: "Cusco", "CUZ", "Porto Alegre", "POA"),
+ *   retorna "" para usar a cidade-base do aeroporto.
  */
 export function resolveHotelTownHintFromAirportSelection(
-  airport?: Airport | null
+  airport?: Airport | null,
+  typedQuery?: string | null
 ): string {
-  const alias = String(airport?.matchedAlias || "").trim();
+  if (!airport) return "";
+  const baseCityClean = cleanAirportCityNameForHotel(airport.city);
+  const baseCityNorm = normalizeAirportText(baseCityClean);
+  const iataNorm = normalizeAirportText(airport.iata);
+
+  // 1. Verifica se o texto digitado bate com o conteúdo entre parênteses (ex.: digitou "Machu Picchu" em "Cusco (Machu Picchu)")
+  const cleanTyped = String(typedQuery || "").trim();
+  const typedNorm = normalizeAirportText(cleanTyped);
+  if (
+    typedNorm.length >= 3 &&
+    typedNorm !== iataNorm &&
+    typedNorm !== baseCityNorm &&
+    !baseCityNorm.startsWith(typedNorm)
+  ) {
+    const parenMatch = String(airport.city || "").match(/\(([^)]+)\)/);
+    if (parenMatch && parenMatch[1]) {
+      const parenLabel = parenMatch[1].trim();
+      const parenNorm = normalizeAirportText(parenLabel);
+      if (
+        (parenNorm === typedNorm || parenNorm.startsWith(typedNorm)) &&
+        !GENERIC_REGION_OR_AIRPORT_NICKNAMES.has(parenNorm) &&
+        !["newark", "laguardia", "denpasar"].includes(parenNorm)
+      ) {
+        return parenLabel;
+      }
+    }
+
+    // Verifica se o texto digitado bate com algum alias específico deste aeroporto
+    const aliases = getAirportAliases(airport.iata);
+    const matchedTypedAlias = aliases.find((al) => {
+      const alNorm = normalizeAirportText(al);
+      return alNorm === typedNorm || alNorm.startsWith(typedNorm);
+    });
+    if (matchedTypedAlias) {
+      const hitNorm = normalizeAirportText(matchedTypedAlias);
+      if (
+        !GENERIC_REGION_OR_AIRPORT_NICKNAMES.has(hitNorm) &&
+        hitNorm !== baseCityNorm
+      ) {
+        return matchedTypedAlias;
+      }
+    }
+  }
+
+  // 2. Caso o motor de busca já tenha anexado `airport.matchedAlias`
+  const alias = String(airport.matchedAlias || "").trim();
   if (!alias) return "";
-  const norm = normalizeAirportText(alias);
-  return STANDALONE_TOURIST_TOWNS_FOR_HOTELS.has(norm) ? alias : "";
+  const aliasNorm = normalizeAirportText(alias);
+  if (
+    GENERIC_REGION_OR_AIRPORT_NICKNAMES.has(aliasNorm) ||
+    aliasNorm === baseCityNorm ||
+    aliasNorm === iataNorm
+  ) {
+    return "";
+  }
+  return alias;
 }

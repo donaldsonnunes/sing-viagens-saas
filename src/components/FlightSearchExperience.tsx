@@ -194,11 +194,15 @@ export function FlightSearchExperience({
     setSearchError("");
   };
 
-  const handleSelectDestination = (iata: string, airportObj?: Airport | null) => {
+  const handleSelectDestination = (
+    iata: string,
+    airportObj?: Airport | null,
+    typedQuery?: string
+  ) => {
     const code = iata.trim().toUpperCase();
     setDestinationIata(code);
     setDestinationHotelTownHint(
-      resolveHotelTownHintFromAirportSelection(airportObj)
+      resolveHotelTownHintFromAirportSelection(airportObj, typedQuery)
     );
     if (originIata && isSameCityAirports(code, originIata)) {
       setOriginIata("");
@@ -1190,15 +1194,18 @@ export function FlightSearchExperience({
               }
               placeholder="Cidade, show, destino ou código..."
               value={destinationIata}
-              onChange={(iata, airportObj) => {
+              onChange={(iata, airportObj, typedQuery) => {
                 if (searchScope === "HOTEL_ONLY") {
                   setDestinationIata(iata.trim().toUpperCase());
                   setDestinationHotelTownHint(
-                    resolveHotelTownHintFromAirportSelection(airportObj)
+                    resolveHotelTownHintFromAirportSelection(
+                      airportObj,
+                      typedQuery
+                    )
                   );
                   setSearchError("");
                 } else {
-                  handleSelectDestination(iata, airportObj);
+                  handleSelectDestination(iata, airportObj, typedQuery);
                 }
               }}
               excludeSameCityAs={searchScope === "HOTEL_ONLY" ? "" : originIata}

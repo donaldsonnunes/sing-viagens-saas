@@ -13,7 +13,11 @@ export interface AirportComboboxProps {
   label: string;
   placeholder?: string;
   value: string;
-  onChange: (iata: string, airport?: Airport | null) => void;
+  onChange: (
+    iata: string,
+    airport?: Airport | null,
+    typedQuery?: string
+  ) => void;
   excludeSameCityAs?: string;
   includeMetroGroups?: boolean;
   variant?: "hero" | "radar" | "admin" | "dark" | "compact";
@@ -181,13 +185,15 @@ export function AirportCombobox({
   }, [displayedResults.length, query, isOpen]);
 
   const handleSelect = (airport: Airport) => {
+    const rawTyped = query.trim();
     setResolvedExternalAirport(airport);
-    onChange(airport.iata, airport);
+    onChange(airport.iata, airport, rawTyped);
     setIsOpen(false);
     setQuery("");
   };
 
   const handleSelectCustomCode = (code: string) => {
+    const rawTyped = query.trim();
     const customAirport: Airport = {
       iata: code,
       city: `Aeroporto ${code}`,
@@ -197,7 +203,7 @@ export function AirportCombobox({
       isInternational: true,
     };
     setResolvedExternalAirport(customAirport);
-    onChange(code, customAirport);
+    onChange(code, customAirport, rawTyped);
     setIsOpen(false);
     setQuery("");
   };

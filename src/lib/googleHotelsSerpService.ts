@@ -1,4 +1,4 @@
-import { findAirportByIata } from "@/data/airports";
+import { findGlobalAirportByIata } from "@/lib/worldAirportsSearch";
 import { logExternalApiTestToSupabase } from "@/lib/db";
 import { getSerpApiCredentials } from "@/lib/googleFlightsSerpService";
 
@@ -165,46 +165,131 @@ const IATA_HOTEL_DESTINATION_OVERRIDES: Record<string, string> = {
 const STANDALONE_TOURIST_TOWN_SET = new Set([
   "gramado",
   "canela",
+  "serra gaucha",
   "bento goncalves",
+  "vale dos vinhedos",
   "buzios",
   "armacao dos buzios",
   "arraial do cabo",
   "cabo frio",
+  "regiao dos lagos",
   "paraty",
   "angra dos reis",
   "campos do jordao",
+  "aparecida",
+  "barretos",
+  "festa do peao de barretos",
+  "franca",
+  "olimpia",
+  "thermas dos laranjais",
+  "ubatuba",
+  "ilhabela",
+  "sao sebastiao",
+  "maresias",
+  "guaruja",
+  "santos",
+  "monte verde",
+  "capitolio",
+  "brotas",
+  "holambra",
+  "aguas de lindoia",
+  "serra negra",
   "porto de galinhas",
   "maragogi",
   "sao miguel dos milagres",
+  "japaratinga",
+  "praia do frances",
   "praia dos carneiros",
+  "olinda",
   "trancoso",
   "arraial d'ajuda",
   "arraial dajuda",
   "caraiva",
   "morro de sao paulo",
+  "costa do sauipe",
+  "imbassai",
   "praia do forte",
   "itacare",
+  "peninsula de marau",
+  "barra grande",
+  "comandatuba",
+  "chapada diamantina",
+  "lencois",
+  "vale do capao",
+  "cumbuco",
+  "aquiraz",
+  "canoa quebrada",
   "jericoacoara",
+  "jeri",
+  "prea",
   "pipa",
   "praia da pipa",
   "sao miguel do gostoso",
+  "genipabu",
+  "tambaba",
+  "conde",
   "barreirinhas",
+  "atins",
   "lencois maranhenses",
+  "delta do parnaiba",
+  "barra grande pi",
+  "jalapao",
+  "chapada dos veadeiros",
+  "alto paraiso",
+  "pirenopolis",
+  "caldas novas",
+  "rio quente",
+  "hot park",
+  "bonito",
+  "pantanal",
+  "chapada dos guimaraes",
+  "nobres",
+  "alter do chao",
   "balneario camboriu",
+  "beto carrero",
   "bombinhas",
+  "itapema",
+  "itajai",
   "penha",
   "blumenau",
+  "oktoberfest",
+  "pomerode",
   "praia do rosa",
+  "guarda do embau",
   "ouro preto",
   "tiradentes",
-  "caldas novas",
-  "bonito",
-  "alter do chao",
-  "punta del este",
+  "inhotim",
+  "kissimmee",
+  "fort lauderdale",
+  "key west",
+  "sintra",
+  "cascais",
+  "fatima",
+  "obidos",
+  "nazare",
+  "douro",
+  "algarve",
+  "toscana",
+  "pisa",
+  "siena",
+  "costa amalfitana",
+  "positano",
+  "sorrento",
+  "capri",
+  "pompeia",
+  "santorini",
+  "mykonos",
+  "riviera maya",
   "playa del carmen",
   "tulum",
+  "valle nevado",
+  "punta del este",
+  "colonia del sacramento",
   "san pedro de atacama",
+  "deserto do atacama",
+  "machu picchu",
   "aguas calientes",
+  "vale sagrado",
 ]);
 
 function normalizeTownKey(text: string): string {
@@ -231,7 +316,8 @@ export function buildHotelSearchQueryForDestination(
   let countryOrStateSuffix = "";
   if (/^[A-Za-z]{3}$/.test(rawDest)) {
     const upperIata = rawDest.toUpperCase();
-    const ap = findAirportByIata(upperIata);
+    // Consulta na base mundial completa (5.500+ aeroportos IATA comerciais do mundo)
+    const ap = findGlobalAirportByIata(upperIata);
     countryOrStateSuffix = ap?.stateOrCountry || ap?.country || "";
 
     if (IATA_HOTEL_DESTINATION_OVERRIDES[upperIata]) {
@@ -573,7 +659,13 @@ export function rankHotelsBySmartValue(
   const luxuryOutliers: LiveHotelOffer[] = [];
 
   offers.forEach((offer, originalIdx) => {
-    if (offer.nightlyRatePerRoomBrl > outlierNightlyThreshold) {
+    const isVacationRental = /vacation|rental|aluguel|temporada|villa/i.test(
+      offer.propertyType
+    );
+    if (
+      offer.nightlyRatePerRoomBrl > outlierNightlyThreshold ||
+      (isVacationRental && offer.nightlyRatePerRoomBrl > referenceNightly * 2.2)
+    ) {
       luxuryOutliers.push(offer);
       return;
     }
