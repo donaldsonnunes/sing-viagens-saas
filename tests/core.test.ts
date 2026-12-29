@@ -3945,3 +3945,101 @@ test("Google Hotels Universal (5.500+ aeroportos + destino real digitado + custo
   assert.equal(ranked[3].name, "Sumaq Luxury Hotel");
   assert.equal(ranked[4].name, "Belmond Sanctuary Lodge");
 });
+
+import {
+  computeFilteredAnalyticsView,
+  type AnalyticsActivityRecord,
+} from "@/lib/leadAnalyticsFilter";
+
+test("Gráficos Interativos de Leads & Cotações: clicar em um dia ou tipo filtra Cidades, UTMs, Rotas e Visitantes abaixo", () => {
+  const sampleRecords: AnalyticsActivityRecord[] = [
+    {
+      id: "ev-1",
+      date: "2026-12-27",
+      dateLabel: "27/12",
+      timeLabel: "14:20",
+      category: "SEARCH",
+      cityLabel: "Belo Horizonte (MG)",
+      sourceLabel: "Direto / Orgânico",
+      routeKey: "CNF-MAD",
+      actorLabel: "Delcimar",
+      visitorId: "vis-bh-1",
+    },
+    {
+      id: "ev-2",
+      date: "2026-12-28",
+      dateLabel: "28/12",
+      timeLabel: "19:35",
+      category: "SEARCH",
+      cityLabel: "Florianópolis (SC)",
+      sourceLabel: "google_ads",
+      routeKey: "FLN-CUZ",
+      actorLabel: "Donaldson",
+      visitorId: "vis-fln-1",
+    },
+    {
+      id: "ev-3",
+      date: "2026-12-28",
+      dateLabel: "28/12",
+      timeLabel: "19:38",
+      category: "CHECKOUT",
+      cityLabel: "Florianópolis (SC)",
+      sourceLabel: "google_ads",
+      routeKey: "FLN-CUZ",
+      actorLabel: "Donaldson",
+      visitorId: "vis-fln-1",
+    },
+    {
+      id: "aq-1",
+      date: "2026-12-28",
+      dateLabel: "28/12",
+      timeLabel: "20:10",
+      category: "ASSISTED_QUOTE",
+      cityLabel: "",
+      sourceLabel: "Atendente (WHATSAPP)",
+      routeKey: "GRU-LIS",
+      actorLabel: "Cliente VIP • COT-123",
+      quoteId: "COT-123",
+    },
+  ];
+
+  const fallbackOverall = {
+    topCities: [
+      { label: "Belo Horizonte (MG)", count: 6 },
+      { label: "Florianópolis (SC)", count: 2 },
+    ],
+    topSources: [{ label: "Direto / Orgânico", count: 7 }],
+    topRoutes: [{ label: "FLN-CUZ", count: 3 }],
+  };
+
+  // Sem filtro: retorna exatamente os totais gerais de 14 dias
+  const allView = computeFilteredAnalyticsView(sampleRecords, {}, fallbackOverall);
+  assert.equal(allView.hasActiveFilter, false);
+  assert.equal(allView.topCities[0].label, "Belo Horizonte (MG)");
+
+  // Clicando no dia 28/12: filtra cidades (só Florianópolis, deduplicada por visitante = 1), UTMs e rotas do dia 28/12!
+  const day28 = computeFilteredAnalyticsView(
+    sampleRecords,
+    { date: "2026-12-28" },
+    fallbackOverall
+  );
+  assert.equal(day28.hasActiveFilter, true);
+  assert.equal(day28.topCities.length, 1);
+  assert.equal(day28.topCities[0].label, "Florianópolis (SC)");
+  assert.equal(day28.topCities[0].count, 1); // mesmo visitante fez busca + checkout
+  assert.equal(day28.topRoutes[0].label, "FLN-CUZ");
+  assert.equal(day28.topRoutes[0].count, 2);
+  assert.equal(day28.topRoutes[1].label, "GRU-LIS");
+  assert.deepEqual(day28.matchingVisitorIds, ["vis-fln-1"]);
+
+  // Cruzando dia 28/12 + Cotações Atendente: mostra somente GRU-LIS / COT-123
+  const day28Quotes = computeFilteredAnalyticsView(
+    sampleRecords,
+    { date: "2026-12-28", category: "ASSISTED_QUOTE" },
+    fallbackOverall
+  );
+  assert.equal(day28Quotes.topRoutes.length, 1);
+  assert.equal(day28Quotes.topRoutes[0].label, "GRU-LIS");
+  assert.equal(day28Quotes.matchingRecords.length, 1);
+  assert.equal(day28Quotes.matchingRecords[0].quoteId, "COT-123");
+});

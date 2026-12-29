@@ -1,11 +1,20 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import {
+  ANALYTICS_CATEGORY_META,
+  computeFilteredAnalyticsView,
+  type AnalyticsActiveFilter,
+  type AnalyticsActivityCategory,
+  type AnalyticsActivityRecord,
+} from "@/lib/leadAnalyticsFilter";
+import { buildAssistedQuotePrefillUrl } from "@/lib/assistedQuotes";
 import {
   Activity,
   ArrowRight,
   BellRing,
+  Filter,
   Globe,
   MapPin,
   Plane,
@@ -14,6 +23,7 @@ import {
   Smartphone,
   Sparkles,
   TrendingUp,
+  X,
 } from "lucide-react";
 
 export interface LeadAnalyticsSummary {
@@ -48,6 +58,7 @@ export interface LeadAnalyticsSummary {
   topCities: Array<{ label: string; count: number }>;
   topSources: Array<{ label: string; count: number }>;
   topRoutes: Array<{ label: string; count: number }>;
+  activityRecords?: AnalyticsActivityRecord[];
 }
 
 /**
@@ -206,44 +217,66 @@ function LeadTierDonut({
 }
 
 /**
- * Barra horizontal proporcional para rankings (GeoIP Cidades, UTMs, Rotas).
+ * Barra horizontal proporcional e clicável para rankings (GeoIP Cidades, UTMs, Rotas).
  */
 function HorizontalRankingBars({
   items,
   emptyLabel,
   barColorClass,
   formatLabel,
+  selectedItem,
+  onSelectItem,
 }: {
   items: Array<{ label: string; count: number }>;
   emptyLabel: string;
   barColorClass: string;
   formatLabel?: (label: string) => string;
+  selectedItem?: string | null;
+  onSelectItem?: (label: string) => void;
 }) {
   if (!items || items.length === 0) {
     return <div className="text-xs text-slate-400 py-4 text-center">{emptyLabel}</div>;
   }
   const maxVal = Math.max(1, ...items.map((i) => i.count));
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       {items.map((item) => {
         const pct = Math.max(6, Math.round((item.count / maxVal) * 100));
+        const isSelected = selectedItem === item.label;
+        const isDimmed = Boolean(selectedItem && !isSelected);
         return (
-          <div key={item.label} className="space-y-1">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-700 truncate">
-                {formatLabel ? formatLabel(item.label) : item.label}
-              </span>
-              <span className="font-mono font-bold text-[#0B0F19] tabular-nums shrink-0">
-                {item.count}
-              </span>
+          <button
+            key={item.label}
+            type="button"
+            onClick={() => onSelectItem?.(item.label)}
+            title="Clique para filtrar por este item"
+            className={`w-full text-left rounded-xl px-2 py-1.5 -mx-2 transition ${
+              isSelected
+                ? "bg-blue-50/90 ring-1 ring-[#2563EB]/40"
+                : "hover:bg-slate-50"
+            } ${isDimmed ? "opacity-50 hover:opacity-85" : ""}`}
+          >
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span
+                  className={`font-semibold truncate ${
+                    isSelected ? "text-[#2563EB] font-extrabold" : "text-slate-700"
+                  }`}
+                >
+                  {formatLabel ? formatLabel(item.label) : item.label}
+                </span>
+                <span className="font-mono font-bold text-[#0B0F19] tabular-nums shrink-0">
+                  {item.count}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${barColorClass}`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
             </div>
-            <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ${barColorClass}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          </div>
+          </button>
         );
       })}
     </div>
@@ -257,18 +290,25 @@ interface LeadIntelligenceChartsProps {
   showCrmShortcut?: boolean;
   /** Título customizado */
   title?: string;
+  /** Callback opcional quando o admin clica em um dia, tipo, cidade, origem ou rota */
+  onFilterChange?: (
+    filter: AnalyticsActiveFilter,
+    matchingVisitorIds: string[]
+  ) => void;
 }
 
 export function LeadIntelligenceCharts({
   summaryProp,
   showCrmShortcut = false,
   title = "Radar Visual de Leads, GeoIP & Conversão (v4.7)",
+  onFilterChange,
 }: LeadIntelligenceChartsProps) {
   const [internalSummary, setInternalSummary] = useState<LeadAnalyticsSummary | null>(
     summaryProp || null
   );
   const [loading, setLoading] = useState(!summaryProp);
   const [error, setError] = useState("");
+  const [activeFilter, setActiveFilter] = useState<AnalyticsActiveFilter>({});
 
   const fetchSummary = async () => {
     setLoading(true);
@@ -298,6 +338,54 @@ export function LeadIntelligenceCharts({
   }, [summaryProp]);
 
   const summary = summaryProp || internalSummary;
+
+  const filteredView = useMemo(() => {
+    if (!summary) {
+      return {
+        hasActiveFilter: false,
+        topCities: [],
+        topSources: [],
+        topRoutes: [],
+        matchingRecords: [],
+        matchingVisitorIds: [],
+        countsByCategory: {
+          SEARCH: 0,
+          ASSISTED_QUOTE: 0,
+          ALERT: 0,
+          WHATSAPP: 0,
+          CHECKOUT: 0,
+          PAGEVIEW: 0,
+        },
+      };
+    }
+    return computeFilteredAnalyticsView(
+      Array.isArray(summary.activityRecords) ? summary.activityRecords : [],
+      activeFilter,
+      {
+        topCities: summary.topCities || [],
+        topSources: summary.topSources || [],
+        topRoutes: summary.topRoutes || [],
+      }
+    );
+  }, [summary, activeFilter]);
+
+  useEffect(() => {
+    onFilterChange?.(activeFilter, filteredView.matchingVisitorIds);
+  }, [activeFilter, filteredView.matchingVisitorIds, onFilterChange]);
+
+  const toggleFilterField = <K extends keyof AnalyticsActiveFilter>(
+    key: K,
+    value: NonNullable<AnalyticsActiveFilter[K]>
+  ) => {
+    setActiveFilter((prev) => ({
+      ...prev,
+      [key]: prev[key] === value ? null : value,
+    }));
+  };
+
+  const clearAllFilters = () => {
+    setActiveFilter({});
+  };
 
   if (loading && !summary) {
     return (
@@ -525,56 +613,95 @@ export function LeadIntelligenceCharts({
         </div>
       </div>
 
-      {/* 3. GRÁFICO DE EVOLUÇÃO DIÁRIA (ÚLTIMOS 14 DIAS) */}
+      {/* 3. GRÁFICO DE EVOLUÇÃO DIÁRIA INTERATIVO (ÚLTIMOS 14 DIAS) */}
       <div className="rounded-2xl bg-white border border-slate-200/90 p-5 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Activity className="w-4 h-4 text-[#2563EB]" />
-            <h4 className="text-sm font-extrabold text-[#0B0F19]">
-              Atividade Diária de Intenções &amp; Cotações (Últimos 14 Dias)
-            </h4>
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-[#2563EB]" />
+              <h4 className="text-sm font-extrabold text-[#0B0F19]">
+                Atividade Diária de Intenções &amp; Cotações (Últimos 14 Dias)
+              </h4>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Clique em um <strong>dia</strong>, <strong>tipo de ação</strong> ou nas barras abaixo para cruzar e filtrar os dados.
+            </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-600">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#2563EB]" /> Buscas (Site)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#06B6D4]" /> Cotações Atendente
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#10B981]" /> Alertas WhatsApp
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#F59E0B]" /> Cliques WhatsApp
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#A855F7]" /> Oferta / Checkout
-            </span>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+            {(
+              Object.keys(ANALYTICS_CATEGORY_META) as Array<
+                Exclude<AnalyticsActivityCategory, "PAGEVIEW">
+              >
+            ).map((catKey) => {
+              const meta = ANALYTICS_CATEGORY_META[catKey];
+              const isCatSelected = activeFilter.category === catKey;
+              return (
+                <button
+                  key={catKey}
+                  type="button"
+                  onClick={() => toggleFilterField("category", catKey)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition ${
+                    isCatSelected
+                      ? "bg-[#0B0F19] text-white border-[#0B0F19] shadow-2xs"
+                      : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
+                  }`}
+                  title={`Filtrar apenas ${meta.label}`}
+                >
+                  <span className={`w-2.5 h-2.5 rounded-sm ${meta.dotClass}`} />
+                  <span>{meta.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <div className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-1 sm:gap-2 items-end h-36 pt-2">
+        <div className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-1 sm:gap-2 items-end h-40 pt-2">
           {daily.map((d) => {
             const quotesDay = d.assistedQuotes || 0;
             const totalDay =
-              d.searches + quotesDay + d.alerts + d.whatsappClicks + d.checkoutStarts;
+              d.searches +
+              quotesDay +
+              d.alerts +
+              d.whatsappClicks +
+              d.checkoutStarts;
             const totalPct =
-              totalDay > 0 ? Math.max(8, Math.round((totalDay / maxDailyTotal) * 100)) : 3;
+              totalDay > 0
+                ? Math.max(8, Math.round((totalDay / maxDailyTotal) * 100))
+                : 3;
             const segPct = (v: number) =>
               totalDay > 0 ? `${Math.round((v / totalDay) * 100)}%` : "0%";
+            const isDaySelected = activeFilter.date === d.date;
+            const isDayDimmed = Boolean(activeFilter.date && !isDaySelected);
 
             return (
-              <div
+              <button
                 key={d.date}
-                title={`${d.label}: ${d.searches} buscas no site, ${quotesDay} cotações atendente, ${d.alerts} alertas, ${d.whatsappClicks} cliques WhatsApp, ${d.checkoutStarts} checkouts (${d.pageviews} views)`}
-                className="flex flex-col items-center justify-end h-full gap-1 group"
+                type="button"
+                onClick={() => toggleFilterField("date", d.date)}
+                title={`${d.label} (clique para filtrar): ${d.searches} buscas no site, ${quotesDay} cotações atendente, ${d.alerts} alertas, ${d.whatsappClicks} cliques WhatsApp, ${d.checkoutStarts} checkouts (${d.pageviews} views)`}
+                className={`flex flex-col items-center justify-end h-full gap-1 group rounded-xl px-0.5 py-1 transition cursor-pointer ${
+                  isDaySelected
+                    ? "bg-blue-50/90 ring-2 ring-[#2563EB]"
+                    : "hover:bg-slate-50"
+                } ${isDayDimmed ? "opacity-40 hover:opacity-80" : ""}`}
               >
-                <span className="text-[10px] font-mono font-bold text-slate-500 opacity-0 group-hover:opacity-100 transition tabular-nums">
+                <span
+                  className={`text-[10px] font-mono font-bold transition tabular-nums ${
+                    isDaySelected
+                      ? "text-[#2563EB] opacity-100"
+                      : totalDay > 0
+                      ? "text-slate-600 opacity-80 group-hover:opacity-100"
+                      : "text-slate-300 opacity-0 group-hover:opacity-100"
+                  }`}
+                >
                   {totalDay}
                 </span>
                 <div className="w-full flex-1 flex items-end justify-center">
                   <div
-                    className="w-full max-w-[26px] rounded-t-md overflow-hidden flex flex-col-reverse bg-slate-100 transition-all duration-300"
+                    className={`w-full max-w-[26px] rounded-t-md overflow-hidden flex flex-col-reverse bg-slate-100 transition-all duration-300 ${
+                      isDaySelected ? "shadow-md" : ""
+                    }`}
                     style={{ height: `${totalPct}%` }}
                   >
                     {d.searches > 0 && (
@@ -609,54 +736,287 @@ export function LeadIntelligenceCharts({
                     )}
                   </div>
                 </div>
-                <span className="text-[9px] sm:text-[10px] font-mono text-slate-500 tabular-nums">
+                <span
+                  className={`text-[9px] sm:text-[10px] font-mono tabular-nums px-1 py-0.5 rounded ${
+                    isDaySelected
+                      ? "bg-[#2563EB] text-white font-extrabold"
+                      : "text-slate-500"
+                  }`}
+                >
                   {d.label}
                 </span>
-              </div>
+              </button>
             );
           })}
         </div>
+
+        {/* Barra de Filtros Ativos */}
+        {filteredView.hasActiveFilter && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="inline-flex items-center gap-1 font-bold text-[#172C3B] mr-1">
+                <Filter className="w-3.5 h-3.5 text-[#2563EB]" />
+                <span>Filtro ativo:</span>
+              </span>
+
+              {activeFilter.date && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveFilter((prev) => ({ ...prev, date: null }))
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-bold hover:bg-blue-100 transition"
+                >
+                  <span>
+                    Dia{" "}
+                    {daily.find((d) => d.date === activeFilter.date)?.label ||
+                      activeFilter.date}
+                  </span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+
+              {activeFilter.category &&
+                activeFilter.category !== "PAGEVIEW" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveFilter((prev) => ({ ...prev, category: null }))
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold hover:bg-indigo-100 transition"
+                  >
+                    <span>
+                      {ANALYTICS_CATEGORY_META[activeFilter.category].label}
+                    </span>
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+
+              {activeFilter.city && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveFilter((prev) => ({ ...prev, city: null }))
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-bold hover:bg-sky-100 transition"
+                >
+                  <span>Cidade: {activeFilter.city}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+
+              {activeFilter.source && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveFilter((prev) => ({ ...prev, source: null }))
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold hover:bg-emerald-100 transition"
+                >
+                  <span>Origem: {activeFilter.source}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+
+              {activeFilter.route && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveFilter((prev) => ({ ...prev, route: null }))
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-50 border border-purple-200 text-purple-800 text-[11px] font-bold hover:bg-purple-100 transition"
+                >
+                  <span>
+                    Rota: {activeFilter.route.replace("-", " → ")}
+                  </span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="text-xs font-extrabold text-rose-600 hover:text-rose-700 underline"
+            >
+              Limpar todos os filtros
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* 4. GRÁFICOS DE BARRAS HORIZONTAIS: GEOIP CIDADES, UTMs E ROTAS */}
+      {/* 4. GRÁFICOS DE BARRAS HORIZONTAIS (FILTRADOS DINAMICAMENTE AO CLICAR NO DIA): GEOIP CIDADES, UTMs E ROTAS */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="rounded-2xl bg-white border border-slate-200/90 p-5 space-y-3.5 shadow-xs">
-          <div className="text-xs font-extrabold text-[#0B0F19] flex items-center gap-1.5">
-            <MapPin className="w-4 h-4 text-[#2563EB]" />
-            <span>Top Cidades (GeoIP Vercel)</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-extrabold text-[#0B0F19] flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-[#2563EB]" />
+              <span>Top Cidades (GeoIP Vercel)</span>
+            </div>
+            {filteredView.hasActiveFilter && (
+              <span className="text-[10px] font-bold text-[#2563EB] bg-blue-50 px-2 py-0.5 rounded-full">
+                Filtrado
+              </span>
+            )}
           </div>
           <HorizontalRankingBars
-            items={summary.topCities}
-            emptyLabel="Sem acessos geolocalizados ainda."
+            items={filteredView.topCities}
+            emptyLabel={
+              filteredView.hasActiveFilter
+                ? "Nenhuma cidade geolocalizada neste filtro."
+                : "Sem acessos geolocalizados ainda."
+            }
             barColorClass="bg-gradient-to-r from-[#2563EB] to-[#60A5FA]"
+            selectedItem={activeFilter.city}
+            onSelectItem={(city) => toggleFilterField("city", city)}
           />
         </div>
 
         <div className="rounded-2xl bg-white border border-slate-200/90 p-5 space-y-3.5 shadow-xs">
-          <div className="text-xs font-extrabold text-[#0B0F19] flex items-center gap-1.5">
-            <Globe className="w-4 h-4 text-[#10B981]" />
-            <span>Origens de Aquisição (UTM)</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-extrabold text-[#0B0F19] flex items-center gap-1.5">
+              <Globe className="w-4 h-4 text-[#10B981]" />
+              <span>Origens de Aquisição (UTM)</span>
+            </div>
+            {filteredView.hasActiveFilter && (
+              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                Filtrado
+              </span>
+            )}
           </div>
           <HorizontalRankingBars
-            items={summary.topSources}
-            emptyLabel="Sem origens registradas ainda."
+            items={filteredView.topSources}
+            emptyLabel={
+              filteredView.hasActiveFilter
+                ? "Nenhuma origem neste filtro."
+                : "Sem origens registradas ainda."
+            }
             barColorClass="bg-gradient-to-r from-[#10B981] to-[#34D399]"
+            selectedItem={activeFilter.source}
+            onSelectItem={(src) => toggleFilterField("source", src)}
           />
         </div>
 
         <div className="rounded-2xl bg-white border border-slate-200/90 p-5 space-y-3.5 shadow-xs">
-          <div className="text-xs font-extrabold text-[#0B0F19] flex items-center gap-1.5">
-            <Plane className="w-4 h-4 text-[#4F46E5]" />
-            <span>Rotas Mais Buscadas &amp; Cotadas</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-extrabold text-[#0B0F19] flex items-center gap-1.5">
+              <Plane className="w-4 h-4 text-[#4F46E5]" />
+              <span>Rotas Mais Buscadas &amp; Cotadas</span>
+            </div>
+            {filteredView.hasActiveFilter && (
+              <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full">
+                Filtrado
+              </span>
+            )}
           </div>
           <HorizontalRankingBars
-            items={summary.topRoutes}
-            emptyLabel="Nenhuma rota buscada ainda."
+            items={filteredView.topRoutes}
+            emptyLabel={
+              filteredView.hasActiveFilter
+                ? "Nenhuma rota buscada/cotada neste filtro."
+                : "Nenhuma rota buscada ainda."
+            }
             barColorClass="bg-gradient-to-r from-[#4F46E5] to-[#A855F7]"
             formatLabel={(r) => r.replace("-", " → ")}
+            selectedItem={activeFilter.route}
+            onSelectItem={(route) => toggleFilterField("route", route)}
           />
         </div>
       </div>
+
+      {/* 5. PAINEL DE DETALHAMENTO DAS ATIVIDADES QUANDO UM DIA / FILTRO É CLICADO */}
+      {filteredView.hasActiveFilter && (
+        <div className="rounded-2xl bg-white border-2 border-[#2563EB]/25 p-5 space-y-3.5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <Filter className="w-4 h-4 text-[#2563EB]" />
+              <h4 className="text-sm font-extrabold text-[#0B0F19]">
+                Registros do Filtro Selecionado (
+                {filteredView.matchingRecords.length})
+              </h4>
+            </div>
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-slate-800"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Fechar filtro</span>
+            </button>
+          </div>
+
+          {filteredView.matchingRecords.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400">
+              Nenhuma intenção ou cotação encontrada para a combinação selecionada.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto pr-1">
+              {filteredView.matchingRecords.map((rec) => {
+                const catMeta =
+                  rec.category !== "PAGEVIEW"
+                    ? ANALYTICS_CATEGORY_META[rec.category]
+                    : {
+                        shortLabel: "Visita Página",
+                        badgeClass:
+                          "bg-slate-100 text-slate-700 border-slate-200",
+                      };
+                const [origIata, destIata] = rec.routeKey
+                  ? rec.routeKey.split("-")
+                  : ["", ""];
+                const quoteHref = rec.quoteId
+                  ? "/admin/cotacoes"
+                  : origIata && destIata
+                  ? buildAssistedQuotePrefillUrl({
+                      origin: origIata,
+                      destination: destIata,
+                      sourceLabel: "Radar Analytics",
+                    })
+                  : "";
+
+                return (
+                  <div
+                    key={rec.id}
+                    className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="font-mono text-[11px] font-bold text-slate-500 tabular-nums">
+                        {rec.dateLabel}
+                        {rec.timeLabel ? ` ${rec.timeLabel}` : ""}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${catMeta.badgeClass}`}
+                      >
+                        {catMeta.shortLabel}
+                      </span>
+                      {rec.routeKey && (
+                        <span className="font-mono font-extrabold text-[#172C3B] bg-slate-100 px-2 py-0.5 rounded-md">
+                          {rec.routeKey.replace("-", " → ")}
+                        </span>
+                      )}
+                      <span className="font-semibold text-slate-700 truncate">
+                        {rec.actorLabel}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      {rec.cityLabel && <span>📍 {rec.cityLabel}</span>}
+                      {rec.sourceLabel && <span>• {rec.sourceLabel}</span>}
+                      {quoteHref && (
+                        <Link
+                          href={quoteHref}
+                          className="ml-1 px-2.5 py-1 rounded-lg bg-[#172C3B] hover:bg-[#BD9472] text-white hover:text-[#0E1B24] text-[10px] font-extrabold transition"
+                        >
+                          {rec.quoteId ? "Ver Cotações" : "Cotar Rota"}
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

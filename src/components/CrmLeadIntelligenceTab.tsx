@@ -1,8 +1,12 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { buildAssistedQuotePrefillUrl } from "@/lib/assistedQuotes";
+import {
+  hasAnyAnalyticsFilter,
+  type AnalyticsActiveFilter,
+} from "@/lib/leadAnalyticsFilter";
 import {
   BellRing,
   ChevronDown,
@@ -138,6 +142,19 @@ export function CrmLeadIntelligenceTab() {
   >("ALL");
   const [query, setQuery] = useState("");
   const [expandedVisitorId, setExpandedVisitorId] = useState<string | null>(null);
+  const [chartActiveFilter, setChartActiveFilter] =
+    useState<AnalyticsActiveFilter>({});
+  const [chartMatchingVisitors, setChartMatchingVisitors] = useState<string[]>(
+    []
+  );
+
+  const handleChartFilterChange = useCallback(
+    (nextFilter: AnalyticsActiveFilter, matchingVisitorIds: string[]) => {
+      setChartActiveFilter(nextFilter);
+      setChartMatchingVisitors(matchingVisitorIds);
+    },
+    []
+  );
 
   const loadLeads = async () => {
     setLoading(true);
@@ -164,7 +181,15 @@ export function CrmLeadIntelligenceTab() {
 
   const filteredProfiles = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const chartFiltering = hasAnyAnalyticsFilter(chartActiveFilter);
+    const visitorAllowSet = chartFiltering
+      ? new Set(chartMatchingVisitors)
+      : null;
+
     return profiles.filter((p) => {
+      if (visitorAllowSet && !visitorAllowSet.has(p.visitorId)) {
+        return false;
+      }
       if (filterMode === "IDENTIFIED" && !p.customerWhatsapp && !p.userEmail) {
         return false;
       }
@@ -293,6 +318,7 @@ export function CrmLeadIntelligenceTab() {
         <LeadIntelligenceCharts
           summaryProp={summary}
           title="Gauges & Gráficos de Inteligência de Leads (CRM)"
+          onFilterChange={handleChartFilterChange}
         />
       )}
 

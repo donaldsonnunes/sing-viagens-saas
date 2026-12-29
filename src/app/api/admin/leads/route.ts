@@ -5,6 +5,10 @@ import {
   isKnownDatacenterBotCity,
   isLikelyBotVisitorProfile,
 } from "@/lib/leadIntelligence";
+import type {
+  AnalyticsActivityCategory,
+  AnalyticsActivityRecord,
+} from "@/lib/leadAnalyticsFilter";
 
 function toBrazilDateIso(rawIsoOrDate?: string | Date | null): string {
   if (!rawIsoOrDate) return "";
@@ -16,6 +20,15 @@ function toBrazilDateIso(rawIsoOrDate?: string | Date | null): string {
   // Converte para horário de Brasília (UTC-3) para evitar virar o dia após 21h BRT
   const brtMs = d.getTime() - 3 * 60 * 60 * 1000;
   return new Date(brtMs).toISOString().slice(0, 10);
+}
+
+function toBrazilTimeLabel(rawIsoOrDate?: string | Date | null): string {
+  if (!rawIsoOrDate) return "";
+  const d =
+    rawIsoOrDate instanceof Date ? rawIsoOrDate : new Date(String(rawIsoOrDate));
+  if (Number.isNaN(d.getTime())) return "";
+  const brtMs = d.getTime() - 3 * 60 * 60 * 1000;
+  return new Date(brtMs).toISOString().slice(11, 16);
 }
 
 /**
@@ -53,7 +66,7 @@ export async function GET(request: Request) {
         { headers, cache: "no-store" }
       ),
       fetch(
-        `${SUPABASE_URL}/rest/v1/assisted_quotes?select=id,origin,destination,created_at,status&order=created_at.desc&limit=400`,
+        `${SUPABASE_URL}/rest/v1/assisted_quotes?select=id,origin,destination,customer_name,contact_channel,created_at,status&order=created_at.desc&limit=400`,
         { headers, cache: "no-store" }
       ),
       fetch(
@@ -250,28 +263,98 @@ export async function GET(request: Request) {
         checkoutStarts: 0,
       });
     }
+    const profileByVisitorId = new Map(
+      profiles.map((p) => [String(p.visitorId || ""), p])
+    );
+    const activityRecords: AnalyticsActivityRecord[] = [];
+
     for (const ev of Array.isArray(eventRows) ? eventRows : []) {
       const iso = toBrazilDateIso(ev.created_at);
+      const vid = String(ev?.visitor_id || "");
+      const prof = vid ? profileByVisitorId.get(vid) : undefined;
+      let evRouteKey = "";
+
       if (ev.event_type === "FLIGHT_SEARCH") {
         const orig = String(ev?.metadata?.origin || "").trim().toUpperCase();
         const dest = String(ev?.metadata?.destination || "").trim().toUpperCase();
         if (orig && dest) {
-          const rKey = `${orig}-${dest}`;
-          routeCounter.set(rKey, (routeCounter.get(rKey) || 0) + 1);
+          evRouteKey = `${orig}-${dest}`;
+          routeCounter.set(evRouteKey, (routeCounter.get(evRouteKey) || 0) + 1);
+        }
+      } else {
+        const orig = String(
+          ev?.metadata?.origin || ev?.metadata?.originIata || ""
+        )
+          .trim()
+          .toUpperCase();
+        const dest = String(
+          ev?.metadata?.destination || ev?.metadata?.destinationIata || ""
+        )
+          .trim()
+          .toUpperCase();
+        if (orig && dest) {
+          evRouteKey = `${orig}-${dest}`;
+        } else if (prof?.lastRouteSearched) {
+          evRouteKey = prof.lastRouteSearched;
         }
       }
+
       const bucket = dailyMap.get(iso);
       if (!bucket) continue;
+
+      let category: AnalyticsActivityCategory | null = null;
       if (ev.event_type === "PAGE_VIEW" || ev.event_type === "SHOW_VIEW") {
         bucket.pageviews += 1;
+        category = "PAGEVIEW";
       } else if (ev.event_type === "FLIGHT_SEARCH") {
         bucket.searches += 1;
+        category = "SEARCH";
       } else if (ev.event_type === "PRICE_ALERT_CREATED") {
         bucket.alerts += 1;
+        category = "ALERT";
       } else if (ev.event_type === "WHATSAPP_CLICK") {
         bucket.whatsappClicks += 1;
-      } else if (ev.event_type === "CHECKOUT_START" || ev.event_type === "OFFER_CLICK") {
+        category = "WHATSAPP";
+      } else if (
+        ev.event_type === "CHECKOUT_START" ||
+        ev.event_type === "OFFER_CLICK"
+      ) {
         bucket.checkoutStarts += 1;
+        category = "CHECKOUT";
+      }
+
+      if (category) {
+        const evCity =
+          ev.geo_city && ev.geo_region
+            ? `${ev.geo_city} (${ev.geo_region})`
+            : ev.geo_city ||
+              (prof?.geoCity && prof?.geoRegion
+                ? `${prof.geoCity} (${prof.geoRegion})`
+                : prof?.geoCity || "");
+        const evSource =
+          ev.utm_source ||
+          prof?.firstUtmSource ||
+          prof?.lastUtmSource ||
+          prof?.firstReferrer ||
+          "Direto / Orgânico";
+        const actor =
+          prof?.customerName ||
+          prof?.userEmail ||
+          prof?.customerWhatsapp ||
+          "Visitante do Site";
+
+        activityRecords.push({
+          id: `ev-${ev.id}`,
+          date: iso,
+          dateLabel: bucket.label,
+          timeLabel: toBrazilTimeLabel(ev.created_at),
+          category,
+          cityLabel: evCity,
+          sourceLabel: evSource,
+          routeKey: evRouteKey,
+          actorLabel: actor,
+          visitorId: vid || undefined,
+        });
       }
     }
 
@@ -283,9 +366,9 @@ export async function GET(request: Request) {
       const iso = toBrazilDateIso(aq?.created_at);
       const orig = String(aq?.origin || "").trim().toUpperCase();
       const dest = String(aq?.destination || "").trim().toUpperCase();
+      const rKey = orig && dest ? `${orig}-${dest}` : "";
       totalAssistedQuotesCount += 1;
-      if (orig && dest) {
-        const rKey = `${orig}-${dest}`;
+      if (rKey) {
         routeCounter.set(rKey, (routeCounter.get(rKey) || 0) + 1);
         if (iso) {
           registeredQuoteDayRouteKeys.add(`${iso}:${rKey}`);
@@ -294,6 +377,20 @@ export async function GET(request: Request) {
       const bucket = dailyMap.get(iso);
       if (bucket) {
         bucket.assistedQuotes += 1;
+        const channel = String(aq?.contact_channel || "WHATSAPP").toUpperCase();
+        const custName = String(aq?.customer_name || "").trim();
+        activityRecords.push({
+          id: `aq-${aq.id}`,
+          date: iso,
+          dateLabel: bucket.label,
+          timeLabel: toBrazilTimeLabel(aq.created_at),
+          category: "ASSISTED_QUOTE",
+          cityLabel: "",
+          sourceLabel: `Atendente (${channel})`,
+          routeKey: rKey,
+          actorLabel: custName ? `${custName} • ${aq.id}` : String(aq.id),
+          quoteId: String(aq.id),
+        });
       }
     }
 
@@ -318,8 +415,23 @@ export async function GET(request: Request) {
       const bucket = dailyMap.get(iso);
       if (bucket) {
         bucket.assistedQuotes += 1;
+        activityRecords.push({
+          id: `ash-${sh.id}`,
+          date: iso,
+          dateLabel: bucket.label,
+          timeLabel: toBrazilTimeLabel(sh.created_at),
+          category: "ASSISTED_QUOTE",
+          cityLabel: "",
+          sourceLabel: "Pesquisa Atendente",
+          routeKey: rKey,
+          actorLabel: "Simulação em Cotações Atendente",
+        });
       }
     }
+
+    activityRecords.sort((a, b) =>
+      `${b.date}T${b.timeLabel}`.localeCompare(`${a.date}T${a.timeLabel}`)
+    );
 
     const totalVisitors = profiles.length;
     const identifiedLeads = profiles.filter(
@@ -412,6 +524,7 @@ export async function GET(request: Request) {
       topCities: topOf(cityCounter),
       topSources: topOf(sourceCounter),
       topRoutes: topOf(routeCounter),
+      activityRecords,
     };
 
     const alerts = (Array.isArray(alertRows) ? alertRows : []).map((a) => ({
