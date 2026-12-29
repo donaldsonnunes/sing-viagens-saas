@@ -2459,3 +2459,69 @@ export function searchAirports(
 
   return finalList.slice(0, limit);
 }
+
+const STANDALONE_TOURIST_TOWNS_FOR_HOTELS = new Set([
+  "gramado",
+  "canela",
+  "bento goncalves",
+  "buzios",
+  "arraial do cabo",
+  "paraty",
+  "angra dos reis",
+  "campos do jordao",
+  "porto de galinhas",
+  "maragogi",
+  "sao miguel dos milagres",
+  "praia dos carneiros",
+  "trancoso",
+  "arraial d'ajuda",
+  "caraiva",
+  "morro de sao paulo",
+  "praia do forte",
+  "itacare",
+  "jericoacoara",
+  "pipa",
+  "praia da pipa",
+  "sao miguel do gostoso",
+  "barreirinhas",
+  "lencois maranhenses",
+  "balneario camboriu",
+  "bombinhas",
+  "penha",
+  "blumenau",
+  "praia do rosa",
+  "ouro preto",
+  "tiradentes",
+  "caldas novas",
+  "bonito",
+  "alter do chao",
+  "punta del este",
+  "playa del carmen",
+  "tulum",
+  "san pedro de atacama",
+]);
+
+/**
+ * Remove observações entre parênteses do nome da cidade do aeroporto (ex.: "Cusco (Machu Picchu)" -> "Cusco")
+ * para exibição limpa e busca precisa de hospedagem.
+ */
+export function cleanAirportCityNameForHotel(city?: string | null): string {
+  return String(city || "")
+    .replace(/\s*\([^)]*\)/g, "")
+    .split("/")[0]
+    .trim();
+}
+
+/**
+ * Se o cliente digitou uma cidade turística independente no combobox (ex.: "Gramado" -> aeroporto POA,
+ * "Porto de Galinhas" -> REC, "Búzios" -> GIG), retorna o nome dessa cidade turística para buscar hotéis lá.
+ * Atrativos/monumentos (ex.: "Machu Picchu", "Allianz Parque", "Torre Eiffel") retornam "" para manter a cidade-base (ex.: Cusco).
+ */
+export function resolveHotelTownHintFromAirportSelection(
+  airport?: Airport | null
+): string {
+  const alias = String(airport?.matchedAlias || "").trim();
+  if (!alias) return "";
+  const norm = normalizeAirportText(alias);
+  return STANDALONE_TOURIST_TOWNS_FOR_HOTELS.has(norm) ? alias : "";
+}

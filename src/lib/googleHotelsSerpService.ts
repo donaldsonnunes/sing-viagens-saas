@@ -135,8 +135,90 @@ export function computeDefaultCheckOutDate(
 }
 
 /**
- * Converte código IATA (ex.: MAD, LIS, GRU, MCO) ou texto de cidade/evento
- * em uma consulta precisa para o Google Hotels em português.
+ * Cidades-base reais de hospedagem quando o rótulo do aeroporto contém parênteses
+ * turísticos/regionais ou quando o aeroporto fica em cidade vizinha ao polo hoteleiro.
+ * Ex.: quem voa para CUZ (Cusco / Machu Picchu) hospeda-se na cidade de Cusco (e não
+ * 7 noites dentro do santuário de Machu Picchu); quem voa para CJC (Calama) hospeda-se
+ * em San Pedro de Atacama; quem voa para EWR/LGA hospeda-se em Nova York.
+ */
+const IATA_HOTEL_DESTINATION_OVERRIDES: Record<string, string> = {
+  CUZ: "Cusco, Peru",
+  EWR: "Nova York, Estados Unidos",
+  LGA: "Nova York, Estados Unidos",
+  JFK: "Nova York, Estados Unidos",
+  NYC: "Nova York, Estados Unidos",
+  CJC: "San Pedro de Atacama, Chile",
+  FAO: "Algarve, Portugal",
+  FNC: "Funchal, Ilha da Madeira, Portugal",
+  PDL: "Ponta Delgada, Açores, Portugal",
+  HNL: "Honolulu, Havaí, Estados Unidos",
+  DPS: "Bali, Indonésia",
+  MLE: "Maldivas",
+};
+
+/**
+ * Cidades/vilas turísticas independentes (distantes da capital do aeroporto) que, quando
+ * informadas como locationHint (ex.: cliente buscou "Gramado" -> aeroporto POA), devem
+ * substituir o nome da capital na busca do Google Hotels ("Hotéis em Gramado, RS" em vez
+ * de "Hotéis Gramado, Porto Alegre, RS").
+ */
+const STANDALONE_TOURIST_TOWN_SET = new Set([
+  "gramado",
+  "canela",
+  "bento goncalves",
+  "buzios",
+  "armacao dos buzios",
+  "arraial do cabo",
+  "cabo frio",
+  "paraty",
+  "angra dos reis",
+  "campos do jordao",
+  "porto de galinhas",
+  "maragogi",
+  "sao miguel dos milagres",
+  "praia dos carneiros",
+  "trancoso",
+  "arraial d'ajuda",
+  "arraial dajuda",
+  "caraiva",
+  "morro de sao paulo",
+  "praia do forte",
+  "itacare",
+  "jericoacoara",
+  "pipa",
+  "praia da pipa",
+  "sao miguel do gostoso",
+  "barreirinhas",
+  "lencois maranhenses",
+  "balneario camboriu",
+  "bombinhas",
+  "penha",
+  "blumenau",
+  "praia do rosa",
+  "ouro preto",
+  "tiradentes",
+  "caldas novas",
+  "bonito",
+  "alter do chao",
+  "punta del este",
+  "playa del carmen",
+  "tulum",
+  "san pedro de atacama",
+  "aguas calientes",
+]);
+
+function normalizeTownKey(text: string): string {
+  return String(text || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Converte código IATA (ex.: MAD, LIS, GRU, MCO, CUZ) ou texto de cidade/evento
+ * em uma consulta precisa para o Google Hotels em português, sem poluir a busca
+ * com apelidos entre parênteses como "(Machu Picchu)" ou "(Newark)".
  */
 export function buildHotelSearchQueryForDestination(
   destinationIataOrCity: string,
@@ -146,18 +228,41 @@ export function buildHotelSearchQueryForDestination(
   const rawHint = String(locationHint || "").trim();
 
   let cityLabel = rawDest;
+  let countryOrStateSuffix = "";
   if (/^[A-Za-z]{3}$/.test(rawDest)) {
-    const ap = findAirportByIata(rawDest.toUpperCase());
-    if (ap) {
-      const cleanCity = ap.city.split("/")[0].trim();
-      const countryOrState = ap.stateOrCountry || ap.country || "";
-      cityLabel = countryOrState ? `${cleanCity}, ${countryOrState}` : cleanCity;
+    const upperIata = rawDest.toUpperCase();
+    const ap = findAirportByIata(upperIata);
+    countryOrStateSuffix = ap?.stateOrCountry || ap?.country || "";
+
+    if (IATA_HOTEL_DESTINATION_OVERRIDES[upperIata]) {
+      cityLabel = IATA_HOTEL_DESTINATION_OVERRIDES[upperIata];
+    } else if (ap) {
+      const cleanCity = ap.city
+        .replace(/\s*\([^)]*\)/g, "")
+        .split("/")[0]
+        .trim();
+      cityLabel = countryOrStateSuffix
+        ? `${cleanCity}, ${countryOrStateSuffix}`
+        : cleanCity;
     } else {
-      cityLabel = rawDest.toUpperCase();
+      cityLabel = upperIata;
     }
+  } else if (cityLabel) {
+    cityLabel = cityLabel.replace(/\s*\([^)]*\)/g, "").trim();
   }
 
   if (rawHint) {
+    const normHint = normalizeTownKey(rawHint);
+    if (STANDALONE_TOURIST_TOWN_SET.has(normHint)) {
+      const standaloneLabel = countryOrStateSuffix
+        ? `${rawHint}, ${countryOrStateSuffix}`
+        : rawHint;
+      return {
+        queryUsed: `Hotéis em ${standaloneLabel}`,
+        resolvedCityLabel: standaloneLabel,
+      };
+    }
+
     const hintHasHotelWord = /\b(hotel|hotéis|hoteis|resort|pousada|hostel)\b/i.test(
       rawHint
     );
@@ -438,6 +543,81 @@ export function normalizeSerpGoogleHotelsPayload(
   return offers;
 }
 
+/**
+ * Ordenação inteligente "Custo-Benefício Sing" para o modo padrão (RELEVANCE):
+ * Evita que resorts/palácios de ultra-luxo (ex.: R$ 7.000 a R$ 14.000/diária, R$ 50k-100k na semana)
+ * apareçam logo nos primeiros cards ao lado de hotéis normais, rebaixando outliers extremos para o fim
+ * da lista e priorizando hotéis bem avaliados com diárias realistas.
+ */
+export function rankHotelsBySmartValue(
+  offers: LiveHotelOffer[]
+): LiveHotelOffer[] {
+  if (offers.length <= 2) return offers;
+
+  const sortedNightly = offers
+    .map((o) => o.nightlyRatePerRoomBrl)
+    .filter((v) => v > 0)
+    .sort((a, b) => a - b);
+
+  if (sortedNightly.length === 0) return offers;
+
+  // Referência robusta (percentil 40 das diárias retornadas)
+  const p40Idx = Math.min(
+    sortedNightly.length - 1,
+    Math.floor(sortedNightly.length * 0.4)
+  );
+  const referenceNightly = Math.max(180, sortedNightly[p40Idx]);
+  const outlierNightlyThreshold = Math.max(2200, referenceNightly * 3.2);
+
+  const regularTier: Array<{ offer: LiveHotelOffer; score: number }> = [];
+  const luxuryOutliers: LiveHotelOffer[] = [];
+
+  offers.forEach((offer, originalIdx) => {
+    if (offer.nightlyRatePerRoomBrl > outlierNightlyThreshold) {
+      luxuryOutliers.push(offer);
+      return;
+    }
+
+    // Score equilibrado: nota alta + proximidade da diária realista + bônus café/cancelamento
+    const ratingVal = offer.overallRating > 0 ? offer.overallRating : 3.9;
+    const priceRatio = offer.nightlyRatePerRoomBrl / referenceNightly;
+    const ratingBonus = ratingVal * 22; // até 110 pts
+    const reviewsConfidence =
+      offer.reviewsCount >= 200 ? 8 : offer.reviewsCount >= 40 ? 4 : 0;
+    const perksBonus =
+      (offer.breakfastIncluded ? 5 : 0) + (offer.freeCancellation ? 4 : 0);
+    const pricePenalty = priceRatio * 26;
+    const googleRelevanceBonus = Math.max(0, 12 - originalIdx * 0.6);
+
+    regularTier.push({
+      offer,
+      score:
+        ratingBonus +
+        reviewsConfidence +
+        perksBonus +
+        googleRelevanceBonus -
+        pricePenalty,
+    });
+  });
+
+  // Caso todos os hotéis do destino sejam acima do corte (ex.: filtro exclusivo Maldivas 5★), mantém todos
+  if (regularTier.length === 0) {
+    return [...offers].sort(
+      (a, b) => a.totalStayAllRoomsBrl - b.totalStayAllRoomsBrl
+    );
+  }
+
+  regularTier.sort((a, b) => b.score - a.score);
+  luxuryOutliers.sort(
+    (a, b) => a.totalStayAllRoomsBrl - b.totalStayAllRoomsBrl
+  );
+
+  return [
+    ...regularTier.map((entry) => entry.offer),
+    ...luxuryOutliers,
+  ];
+}
+
 function resolveSerpSortParam(sortBy?: GoogleHotelsSortBy): string | null {
   if (sortBy === "LOWEST_PRICE") return "3";
   if (sortBy === "HIGHEST_RATING") return "8";
@@ -499,6 +679,7 @@ export async function searchHotelsOnGoogleHotelsSerp(
   }
 
   const cacheKey = JSON.stringify({
+    v: 2,
     q: queryUsed.toLowerCase(),
     in: checkInDate,
     out: checkOutDate,
@@ -606,10 +787,15 @@ export async function searchHotelsOnGoogleHotelsSerp(
       };
     }
 
-    const normalized = normalizeSerpGoogleHotelsPayload(payload, {
+    const rawNormalized = normalizeSerpGoogleHotelsPayload(payload, {
       nightsCount,
       roomsCount,
     });
+    const effectiveSort = params.sortBy || "RELEVANCE";
+    const normalized =
+      effectiveSort === "RELEVANCE" && (params.minStars || 0) < 5
+        ? rankHotelsBySmartValue(rawNormalized)
+        : rawNormalized;
 
     logExternalApiTestToSupabase({
       providerName: "SERPAPI_GOOGLE_HOTELS_LIVE",

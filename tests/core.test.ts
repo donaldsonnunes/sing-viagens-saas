@@ -3817,3 +3817,97 @@ test("Google OAuth 2.0 Direto (singviagens.com.br): PKCE S256, state assinado an
   assert.ok(authUrl.includes("prompt=select_account"));
   assert.ok(authUrl.includes("code_challenge_method=S256"));
 });
+
+import { rankHotelsBySmartValue } from "@/lib/googleHotelsSerpService";
+import {
+  cleanAirportCityNameForHotel,
+  resolveHotelTownHintFromAirportSelection,
+} from "@/data/airports";
+
+test("Google Hotels Custo-Benefício Sing: CUZ busca Cusco (sem Machu Picchu), Gramado busca Gramado e outliers de R$ 100 mil vão para o fim", () => {
+  // 1. CUZ ("Cusco (Machu Picchu)") deve consultar hotéis em Cusco, Peru (sem "(Machu Picchu)")
+  const qCuz = buildHotelSearchQueryForDestination("CUZ");
+  assert.equal(qCuz.queryUsed, "Hotéis em Cusco, Peru");
+  assert.equal(qCuz.resolvedCityLabel, "Cusco, Peru");
+  assert.ok(!qCuz.queryUsed.includes("Machu Picchu"));
+
+  // 2. EWR / LGA ("Nova York (Newark)") deve consultar Nova York, não Newark
+  const qEwr = buildHotelSearchQueryForDestination("EWR");
+  assert.equal(qEwr.queryUsed, "Hotéis em Nova York, Estados Unidos");
+
+  // 3. CJC ("Calama (Atacama)") deve consultar San Pedro de Atacama
+  const qCjc = buildHotelSearchQueryForDestination("CJC");
+  assert.equal(qCjc.queryUsed, "Hotéis em San Pedro de Atacama, Chile");
+
+  // 4. Quando o cliente digita "Gramado" -> aeroporto POA, o hint de cidade independente busca "Hotéis em Gramado, RS"
+  const poaResults = searchAirports("Gramado");
+  assert.ok(poaResults.length > 0);
+  const gramadoHint = resolveHotelTownHintFromAirportSelection(poaResults[0]);
+  assert.equal(gramadoHint, "Gramado");
+  const qGramado = buildHotelSearchQueryForDestination("POA", gramadoHint);
+  assert.equal(qGramado.queryUsed, "Hotéis em Gramado, RS, Brasil");
+
+  // Já "Machu Picchu" não é cidade-base de 7 dias; mantém Cusco limpo
+  assert.equal(cleanAirportCityNameForHotel("Cusco (Machu Picchu)"), "Cusco");
+
+  // 5. rankHotelsBySmartValue: rebaixa lodges de ultra-luxo (R$ 14.375/noite = R$ 100.625) para o fim da lista
+  const sampleOffers = normalizeSerpGoogleHotelsPayload(
+    {
+      properties: [
+        {
+          name: "Hotel Vista Cusco",
+          extracted_hotel_class: 3,
+          overall_rating: 4.1,
+          reviews: 451,
+          rate_per_night: { extracted_lowest: 241 },
+          total_rate: { extracted_lowest: 1690 },
+        },
+        {
+          name: "Belmond Sanctuary Lodge",
+          extracted_hotel_class: 5,
+          overall_rating: 4.6,
+          reviews: 1056,
+          rate_per_night: { extracted_lowest: 14375 },
+          total_rate: { extracted_lowest: 100627 },
+        },
+        {
+          name: "Sumaq Luxury Hotel",
+          extracted_hotel_class: 5,
+          overall_rating: 4.6,
+          reviews: 977,
+          rate_per_night: { extracted_lowest: 7217 },
+          total_rate: { extracted_lowest: 50518 },
+        },
+        {
+          name: "Novotel Cusco Centro Histórico",
+          extracted_hotel_class: 4,
+          overall_rating: 4.6,
+          reviews: 2150,
+          free_cancellation: true,
+          amenities: ["Café da manhã gratuito"],
+          rate_per_night: { extracted_lowest: 520 },
+          total_rate: { extracted_lowest: 3640 },
+        },
+        {
+          name: "Costa del Sol Wyndham Cusco",
+          extracted_hotel_class: 4,
+          overall_rating: 4.5,
+          reviews: 1640,
+          rate_per_night: { extracted_lowest: 460 },
+          total_rate: { extracted_lowest: 3220 },
+        },
+      ],
+    },
+    { nightsCount: 7, roomsCount: 1 }
+  );
+
+  const ranked = rankHotelsBySmartValue(sampleOffers);
+  assert.equal(ranked.length, 5);
+  // Os 3 primeiros cards DEVEM ser os hotéis realistas (R$ 241 a R$ 520/noite), nunca os de R$ 50k/100k!
+  assert.ok(ranked[0].nightlyRatePerRoomBrl <= 600);
+  assert.ok(ranked[1].nightlyRatePerRoomBrl <= 600);
+  assert.ok(ranked[2].nightlyRatePerRoomBrl <= 600);
+  // Os 2 outliers de ultra-luxo ficam nas últimas posições
+  assert.equal(ranked[3].name, "Sumaq Luxury Hotel");
+  assert.equal(ranked[4].name, "Belmond Sanctuary Lodge");
+});

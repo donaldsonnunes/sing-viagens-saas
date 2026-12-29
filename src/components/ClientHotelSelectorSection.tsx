@@ -125,10 +125,11 @@ export function ClientHotelSelectorSection({
   }, [defaultCheckInDate, defaultCheckOutDate]);
 
   useEffect(() => {
-    if (initialLocationHint) {
-      setLocationHint(initialLocationHint);
-    }
-  }, [initialLocationHint]);
+    setLocationHint(initialLocationHint || "");
+    setHotels([]);
+    setSearchMetaLabel("");
+    setHotelError("");
+  }, [destinationIata, initialLocationHint]);
 
   const formatBRL = (val: number) =>
     Number(val || 0).toLocaleString("pt-BR", {
@@ -479,7 +480,7 @@ export function ClientHotelSelectorSection({
             onChange={(e) => setSortBy(e.target.value as GoogleHotelsSortBy)}
             className="rounded-lg bg-slate-100 border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700"
           >
-            <option value="RELEVANCE">Ordenar: Mais Relevantes</option>
+            <option value="RELEVANCE">Ordenar: Melhor Custo-Benefício</option>
             <option value="LOWEST_PRICE">Ordenar: Menor Preço</option>
             <option value="HIGHEST_RATING">Ordenar: Melhor Avaliação</option>
           </select>

@@ -2,7 +2,13 @@
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { findAirportByIata, isSameCityAirports } from "@/data/airports";
+import {
+  type Airport,
+  cleanAirportCityNameForHotel,
+  findAirportByIata,
+  isSameCityAirports,
+  resolveHotelTownHintFromAirportSelection,
+} from "@/data/airports";
 import { AirportCombobox } from "@/components/AirportCombobox";
 import { QuickSearchPriceAlertBanner } from "@/components/QuickSearchPriceAlertBanner";
 import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
@@ -107,6 +113,7 @@ export function FlightSearchExperience({
   const [selectedHotelInclusion, setSelectedHotelInclusion] =
     useState<AssistedQuoteHotelInclusion | null>(null);
   const [hotelAutoSearchTrigger, setHotelAutoSearchTrigger] = useState(0);
+  const [destinationHotelTownHint, setDestinationHotelTownHint] = useState("");
   const [searchStrategy, setSearchStrategy] = useState<
     "SMART_ECONOMY" | "CASH_FIRST" | "ALL_ELIGIBLE"
   >("SMART_ECONOMY");
@@ -187,9 +194,12 @@ export function FlightSearchExperience({
     setSearchError("");
   };
 
-  const handleSelectDestination = (iata: string) => {
+  const handleSelectDestination = (iata: string, airportObj?: Airport | null) => {
     const code = iata.trim().toUpperCase();
     setDestinationIata(code);
+    setDestinationHotelTownHint(
+      resolveHotelTownHintFromAirportSelection(airportObj)
+    );
     if (originIata && isSameCityAirports(code, originIata)) {
       setOriginIata("");
     }
@@ -1180,12 +1190,15 @@ export function FlightSearchExperience({
               }
               placeholder="Cidade, show, destino ou código..."
               value={destinationIata}
-              onChange={(iata) => {
+              onChange={(iata, airportObj) => {
                 if (searchScope === "HOTEL_ONLY") {
                   setDestinationIata(iata.trim().toUpperCase());
+                  setDestinationHotelTownHint(
+                    resolveHotelTownHintFromAirportSelection(airportObj)
+                  );
                   setSearchError("");
                 } else {
-                  handleSelectDestination(iata);
+                  handleSelectDestination(iata, airportObj);
                 }
               }}
               excludeSameCityAs={searchScope === "HOTEL_ONLY" ? "" : originIata}
@@ -1529,10 +1542,15 @@ export function FlightSearchExperience({
           <ClientHotelSelectorSection
             destinationIata={destinationIata}
             destinationCityLabel={
-              selectedDestinationAirport
-                ? `${selectedDestinationAirport.city} (${selectedDestinationAirport.iata})`
+              destinationHotelTownHint
+                ? destinationHotelTownHint
+                : selectedDestinationAirport
+                ? `${cleanAirportCityNameForHotel(
+                    selectedDestinationAirport.city
+                  )} (${selectedDestinationAirport.iata})`
                 : destinationIata
             }
+            initialLocationHint={destinationHotelTownHint}
             defaultCheckInDate={departureDate}
             defaultCheckOutDate={returnDate}
             adults={adults}
@@ -1760,18 +1778,22 @@ export function FlightSearchExperience({
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono">
-                <span className="text-zinc-300">
-                  Menor histórico:{" "}
-                  <strong className="text-emerald-400">
-                    {formatBRL(priceHistory.lowestBrl)}
-                  </strong>
-                </span>
-                <span className="text-zinc-300">
-                  Média do trecho:{" "}
-                  <strong className="text-[#E8E2D9]">
-                    {formatBRL(priceHistory.averageBrl)}
-                  </strong>
-                </span>
+                {Number(priceHistory.lowestBrl) > 0 && (
+                  <>
+                    <span className="text-zinc-300">
+                      Menor histórico:{" "}
+                      <strong className="text-emerald-400">
+                        {formatBRL(priceHistory.lowestBrl)}
+                      </strong>
+                    </span>
+                    <span className="text-zinc-300">
+                      Média do trecho:{" "}
+                      <strong className="text-[#E8E2D9]">
+                        {formatBRL(priceHistory.averageBrl)}
+                      </strong>
+                    </span>
+                  </>
+                )}
                 <span
                   className={`px-2 py-0.5 rounded-md font-bold ${
                     priceHistory.trend === "down"
@@ -3314,10 +3336,15 @@ export function FlightSearchExperience({
           <ClientHotelSelectorSection
             destinationIata={destinationIata}
             destinationCityLabel={
-              selectedDestinationAirport
-                ? `${selectedDestinationAirport.city} (${selectedDestinationAirport.iata})`
+              destinationHotelTownHint
+                ? destinationHotelTownHint
+                : selectedDestinationAirport
+                ? `${cleanAirportCityNameForHotel(
+                    selectedDestinationAirport.city
+                  )} (${selectedDestinationAirport.iata})`
                 : destinationIata
             }
+            initialLocationHint={destinationHotelTownHint}
             defaultCheckInDate={departureDate}
             defaultCheckOutDate={returnDate}
             adults={adults}
