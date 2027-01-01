@@ -24,6 +24,30 @@ export interface ProviderRouteStat {
   misses: number;
   lastFlightsCount: number;
   lastSeenAt: string;
+  // Memória Econômica Aprendida (Caminhos Mais Baratos de Emissão no Trecho)
+  priceSamplesCount?: number;
+  winsAsCheapestCount?: number;
+  lowestCostPerPaxBrl?: number;
+  avgCostPerPaxBrl?: number;
+  lowestMilesPerPax?: number;
+  avgSavingsVsCashPct?: number;
+  bestOperatingCarrier?: string;
+  bestFlightNumber?: string;
+  sharedCurrencyGroup?: string;
+}
+
+export interface LearnedRoutePathRanking {
+  program: string;
+  gateway: "ECONOMILHA" | "APIVIAGENS";
+  winsAsCheapestCount: number;
+  priceSamplesCount: number;
+  lowestCostPerPaxBrl: number;
+  avgCostPerPaxBrl: number;
+  lowestMilesPerPax: number;
+  avgSavingsVsCashPct: number;
+  bestOperatingCarrier?: string;
+  bestFlightNumber?: string;
+  sharedCurrencyGroup?: string;
 }
 
 export interface RouteIntelligenceRecord {
@@ -35,6 +59,7 @@ export interface RouteIntelligenceRecord {
   activeEconomilhaPrograms: string[];
   emptyProviders: string[];
   providerStats: Record<string, ProviderRouteStat>;
+  learnedBestPaths?: LearnedRoutePathRanking[];
   totalSearches: number;
   confidence: "LEARNING" | "LEARNED";
   lastTrainedAt: string;
@@ -94,7 +119,67 @@ function supabaseHeaders(extra?: Record<string, string>): Record<string, string>
   return buildSupabaseServerHeaders(extra);
 }
 
+const AVIOS_SHARED_PROGRAMS = new Set(["IBERIA", "BRITISH", "QATAR", "FINNAIR"]);
+
+export function extractLearnedPathsFromProviderStats(
+  providerStats?: Record<string, ProviderRouteStat> | null
+): LearnedRoutePathRanking[] {
+  if (!providerStats || typeof providerStats !== "object") return [];
+  const list: LearnedRoutePathRanking[] = [];
+
+  for (const [statKey, stat] of Object.entries(providerStats)) {
+    if (!stat || !stat.avgCostPerPaxBrl || stat.avgCostPerPaxBrl <= 0) continue;
+    const [gwRaw, progRaw] = statKey.includes(":")
+      ? statKey.split(":")
+      : ["ECONOMILHA", statKey];
+    const program = String(progRaw || "").trim().toUpperCase();
+    if (!program || program === "TARIFADO" || program === "GOL") continue;
+    const gateway: "ECONOMILHA" | "APIVIAGENS" =
+      gwRaw === "APIVIAGENS" ? "APIVIAGENS" : "ECONOMILHA";
+
+    list.push({
+      program,
+      gateway,
+      winsAsCheapestCount: Number(stat.winsAsCheapestCount || 0),
+      priceSamplesCount: Number(stat.priceSamplesCount || 1),
+      lowestCostPerPaxBrl: Math.round(Number(stat.lowestCostPerPaxBrl || stat.avgCostPerPaxBrl)),
+      avgCostPerPaxBrl: Math.round(Number(stat.avgCostPerPaxBrl)),
+      lowestMilesPerPax: Math.round(Number(stat.lowestMilesPerPax || 0)),
+      avgSavingsVsCashPct: Math.round(Number(stat.avgSavingsVsCashPct || 0)),
+      ...(stat.bestOperatingCarrier
+        ? { bestOperatingCarrier: stat.bestOperatingCarrier }
+        : {}),
+      ...(stat.bestFlightNumber ? { bestFlightNumber: stat.bestFlightNumber } : {}),
+      ...(stat.sharedCurrencyGroup || AVIOS_SHARED_PROGRAMS.has(program)
+        ? {
+            sharedCurrencyGroup:
+              stat.sharedCurrencyGroup ||
+              (AVIOS_SHARED_PROGRAMS.has(program) ? "AVIOS_1_TO_1" : undefined),
+          }
+        : {}),
+    });
+  }
+
+  return list.sort((a, b) => {
+    // Prioriza menor custo médio por passageiro; em empate próximo (<4%), prioriza quem venceu mais vezes
+    const costDiffPct =
+      Math.abs(a.avgCostPerPaxBrl - b.avgCostPerPaxBrl) /
+      Math.max(1, Math.min(a.avgCostPerPaxBrl, b.avgCostPerPaxBrl));
+    if (costDiffPct <= 0.04 && a.winsAsCheapestCount !== b.winsAsCheapestCount) {
+      return b.winsAsCheapestCount - a.winsAsCheapestCount;
+    }
+    if (a.avgCostPerPaxBrl !== b.avgCostPerPaxBrl) {
+      return a.avgCostPerPaxBrl - b.avgCostPerPaxBrl;
+    }
+    return a.lowestCostPerPaxBrl - b.lowestCostPerPaxBrl;
+  });
+}
+
 function mapSupabaseRowToRecord(row: any): RouteIntelligenceRecord {
+  const providerStats =
+    row.provider_stats && typeof row.provider_stats === "object"
+      ? row.provider_stats
+      : {};
   return {
     routeKey: String(row.route_key || makeRouteKey(row.origin, row.destination)),
     origin: String(row.origin || "").toUpperCase(),
@@ -107,10 +192,8 @@ function mapSupabaseRowToRecord(row: any): RouteIntelligenceRecord {
       ? row.active_economilha_programs
       : [],
     emptyProviders: Array.isArray(row.empty_providers) ? row.empty_providers : [],
-    providerStats:
-      row.provider_stats && typeof row.provider_stats === "object"
-        ? row.provider_stats
-        : {},
+    providerStats,
+    learnedBestPaths: extractLearnedPathsFromProviderStats(providerStats),
     totalSearches: Number(row.total_searches || 0),
     confidence: row.confidence === "LEARNED" ? "LEARNED" : "LEARNING",
     lastTrainedAt: row.last_trained_at || new Date().toISOString(),
@@ -393,6 +476,7 @@ export async function recordRouteSearchOutcome(params: {
     activeEconomilhaPrograms: Array.from(ecoSet),
     emptyProviders: Array.from(emptySet),
     providerStats: stats,
+    learnedBestPaths: extractLearnedPathsFromProviderStats(stats),
     totalSearches,
     confidence:
       airlinesSet.size > 0 || apiVSet.size > 0 || ecoSet.size > 0
@@ -490,4 +574,258 @@ export async function resetRouteIntelligence(
   } catch {
     // ignore
   }
+}
+
+/**
+ * Retorna instantaneamente da memória os caminhos de milhas mais baratos já aprendidos para o trecho.
+ */
+export function getLearnedCheapestPathsSync(
+  origin: string,
+  destination: string
+): LearnedRoutePathRanking[] {
+  const rec = getCachedRouteIntelligenceSync(origin, destination);
+  if (!rec) return [];
+  return (
+    rec.learnedBestPaths || extractLearnedPathsFromProviderStats(rec.providerStats)
+  );
+}
+
+/**
+ * Alimenta continuamente a inteligência econômica da rota a partir das ofertas reais precificadas:
+ * - Avalia o custo real em R$/passageiro (`totalMilesCostWithTaxes / paidSeatsCount`) de cada programa
+ *   que retornou voos em milhas (próprios, acordos bilaterais LATAM/Smiles/Azul, Avios 1:1 e Alianças);
+ * - Identifica qual programa entregou o MENOR CUSTO REAL no trecho e contabiliza `winsAsCheapestCount`;
+ * - Persiste as médias móveis em `provider_stats` (JSONB) no Supabase para que as próximas buscas neste
+ *   trecho já saibam e priorizem automaticamente os caminhos historicamente mais baratos!
+ */
+export async function recordRouteEconomicPricingOutcome(params: {
+  origin: string;
+  destination: string;
+  paidSeatsCount: number;
+  lowestRealCashTotalBrl?: number;
+  evaluatedOffers: Array<{
+    sourceGateway?: string;
+    loyaltyProgram?: string;
+    operatingAirlineCode?: AirlineKey;
+    operatingAirlineName?: string;
+    flightNumber?: string;
+    pricingBreakdown: {
+      totalMilesRequired: number;
+      totalMilesCostWithTaxes: number;
+      airlineDirectCashPriceTotal?: number;
+    };
+  }>;
+}): Promise<RouteIntelligenceRecord | null> {
+  const origin = params.origin.trim().toUpperCase();
+  const destination = params.destination.trim().toUpperCase();
+  if (!origin || !destination || params.evaluatedOffers.length === 0) {
+    return null;
+  }
+
+  const seats = Math.max(1, Number(params.paidSeatsCount) || 1);
+  const realCashPerPax =
+    params.lowestRealCashTotalBrl && params.lowestRealCashTotalBrl > 0
+      ? params.lowestRealCashTotalBrl / seats
+      : 0;
+
+  // Agrupa a melhor oferta (menor custo real por passageiro) de cada programa emissor de milhas
+  const bestByProgram = new Map<
+    string,
+    {
+      gateway: "ECONOMILHA" | "APIVIAGENS";
+      program: string;
+      costPerPaxBrl: number;
+      milesPerPax: number;
+      operatingCarrier: string;
+      operatingCode?: AirlineKey;
+      flightNumber: string;
+      savingsVsCashPct: number;
+      flightsCount: number;
+    }
+  >();
+
+  for (const offer of params.evaluatedOffers) {
+    const miles = Number(offer.pricingBreakdown?.totalMilesRequired || 0);
+    const totalCost = Number(offer.pricingBreakdown?.totalMilesCostWithTaxes || 0);
+    const progUpper = String(offer.loyaltyProgram || "")
+      .trim()
+      .toUpperCase();
+    if (miles <= 0 || totalCost <= 0 || !progUpper || progUpper === "TARIFADO") {
+      continue;
+    }
+
+    const gateway: "ECONOMILHA" | "APIVIAGENS" =
+      offer.sourceGateway === "APIVIAGENS" ? "APIVIAGENS" : "ECONOMILHA";
+    const costPerPax = Math.round(totalCost / seats);
+    const milesPerPax = Math.round(miles / seats);
+    const refCashPerPax =
+      realCashPerPax > 0
+        ? realCashPerPax
+        : Number(offer.pricingBreakdown?.airlineDirectCashPriceTotal || 0) / seats;
+    const savingsPct =
+      refCashPerPax > costPerPax
+        ? Math.round(((refCashPerPax - costPerPax) / refCashPerPax) * 100)
+        : 0;
+
+    const mapKey = `${gateway}:${progUpper}`;
+    const prev = bestByProgram.get(mapKey);
+    if (!prev) {
+      bestByProgram.set(mapKey, {
+        gateway,
+        program: progUpper,
+        costPerPaxBrl: costPerPax,
+        milesPerPax,
+        operatingCarrier: String(offer.operatingAirlineName || "").trim(),
+        operatingCode: offer.operatingAirlineCode,
+        flightNumber: String(offer.flightNumber || "").trim(),
+        savingsVsCashPct: savingsPct,
+        flightsCount: 1,
+      });
+    } else {
+      prev.flightsCount += 1;
+      if (costPerPax < prev.costPerPaxBrl) {
+        prev.costPerPaxBrl = costPerPax;
+        prev.milesPerPax = milesPerPax;
+        prev.operatingCarrier = String(offer.operatingAirlineName || "").trim();
+        prev.operatingCode = offer.operatingAirlineCode;
+        prev.flightNumber = String(offer.flightNumber || "").trim();
+        prev.savingsVsCashPct = savingsPct;
+      }
+    }
+  }
+
+  if (bestByProgram.size === 0) return null;
+
+  const entries = Array.from(bestByProgram.entries()).sort(
+    (a, b) => a[1].costPerPaxBrl - b[1].costPerPaxBrl
+  );
+  const winningMapKey = entries[0][0];
+
+  const key = makeRouteKey(origin, destination);
+  const nowIso = new Date().toISOString();
+  const existing = (await getRouteIntelligence(origin, destination)) || {
+    routeKey: key,
+    origin,
+    destination,
+    activeAirlines: [],
+    activeApiViagensProviders: [],
+    activeEconomilhaPrograms: [],
+    emptyProviders: [],
+    providerStats: {},
+    totalSearches: 1,
+    confidence: "LEARNED" as const,
+    lastTrainedAt: nowIso,
+    reprobeAfter: new Date(Date.now() + REPROBE_INTERVAL_MS).toISOString(),
+  };
+
+  const stats: Record<string, ProviderRouteStat> = { ...existing.providerStats };
+  const ecoSet = new Set<string>(existing.activeEconomilhaPrograms);
+  const apiSet = new Set<string>(existing.activeApiViagensProviders);
+  const airSet = new Set<AirlineKey>(existing.activeAirlines);
+
+  for (const [statKey, sample] of entries) {
+    const prev = stats[statKey] || {
+      hits: 1,
+      misses: 0,
+      lastFlightsCount: sample.flightsCount,
+      lastSeenAt: nowIso,
+    };
+    const prevSamples = Number(prev.priceSamplesCount || 0);
+    const nextSamples = prevSamples + 1;
+    const nextLowestCost =
+      prev.lowestCostPerPaxBrl && prev.lowestCostPerPaxBrl > 0
+        ? Math.min(prev.lowestCostPerPaxBrl, sample.costPerPaxBrl)
+        : sample.costPerPaxBrl;
+    const nextAvgCost =
+      prev.avgCostPerPaxBrl && prev.avgCostPerPaxBrl > 0 && prevSamples > 0
+        ? Math.round(prev.avgCostPerPaxBrl * 0.7 + sample.costPerPaxBrl * 0.3)
+        : sample.costPerPaxBrl;
+    const nextLowestMiles =
+      prev.lowestMilesPerPax && prev.lowestMilesPerPax > 0
+        ? Math.min(prev.lowestMilesPerPax, sample.milesPerPax)
+        : sample.milesPerPax;
+    const nextAvgSavingsPct =
+      prev.avgSavingsVsCashPct !== undefined && prevSamples > 0
+        ? Math.round(
+            prev.avgSavingsVsCashPct * 0.7 + sample.savingsVsCashPct * 0.3
+          )
+        : sample.savingsVsCashPct;
+    const isWinner = statKey === winningMapKey;
+    const isNewRecordLow = sample.costPerPaxBrl <= nextLowestCost;
+
+    stats[statKey] = {
+      ...prev,
+      hits: Math.max(1, prev.hits),
+      lastSeenAt: nowIso,
+      priceSamplesCount: nextSamples,
+      winsAsCheapestCount: Number(prev.winsAsCheapestCount || 0) + (isWinner ? 1 : 0),
+      lowestCostPerPaxBrl: nextLowestCost,
+      avgCostPerPaxBrl: nextAvgCost,
+      lowestMilesPerPax: nextLowestMiles,
+      avgSavingsVsCashPct: nextAvgSavingsPct,
+      bestOperatingCarrier:
+        isNewRecordLow || !prev.bestOperatingCarrier
+          ? sample.operatingCarrier
+          : prev.bestOperatingCarrier,
+      bestFlightNumber:
+        isNewRecordLow || !prev.bestFlightNumber
+          ? sample.flightNumber
+          : prev.bestFlightNumber,
+      ...(AVIOS_SHARED_PROGRAMS.has(sample.program)
+        ? { sharedCurrencyGroup: "AVIOS_1_TO_1" }
+        : {}),
+    };
+
+    if (sample.gateway === "ECONOMILHA") {
+      ecoSet.add(sample.program);
+    } else {
+      apiSet.add(sample.program.toLowerCase());
+    }
+    if (sample.operatingCode) {
+      airSet.add(sample.operatingCode);
+    }
+  }
+
+  const updated: RouteIntelligenceRecord = {
+    ...existing,
+    activeAirlines: Array.from(airSet),
+    activeApiViagensProviders: Array.from(apiSet),
+    activeEconomilhaPrograms: Array.from(ecoSet),
+    providerStats: stats,
+    learnedBestPaths: extractLearnedPathsFromProviderStats(stats),
+    confidence: "LEARNED",
+    lastTrainedAt: nowIso,
+  };
+
+  routeIntelCache.set(key, updated);
+
+  try {
+    await fetch(
+      `${SUPABASE_URL}/rest/v1/route_airline_intelligence?on_conflict=route_key`,
+      {
+        method: "POST",
+        headers: supabaseHeaders({
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        }),
+        body: JSON.stringify({
+          route_key: updated.routeKey,
+          origin: updated.origin,
+          destination: updated.destination,
+          active_airlines: updated.activeAirlines,
+          active_apiviagens_providers: updated.activeApiViagensProviders,
+          active_economilha_programs: updated.activeEconomilhaPrograms,
+          empty_providers: updated.emptyProviders,
+          provider_stats: updated.providerStats,
+          total_searches: updated.totalSearches,
+          confidence: updated.confidence,
+          last_trained_at: updated.lastTrainedAt,
+          reprobe_after: updated.reprobeAfter,
+        }),
+      }
+    );
+  } catch {
+    // Memória já atualizada
+  }
+
+  return updated;
 }

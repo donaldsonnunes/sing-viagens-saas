@@ -318,11 +318,20 @@ export function mapEconomilhaProgramToAirline(program: string): {
   if (p.includes("british")) {
     return { code: "IBERIA", name: "British Airways (Avios)", flightPrefix: "BA" };
   }
+  if (p.includes("finnair")) {
+    return { code: "IBERIA", name: "Finnair Plus (Avios)", flightPrefix: "AY" };
+  }
+  if (p.includes("qantas")) {
+    return { code: "IBERIA", name: "Qantas (oneworld)", flightPrefix: "QF" };
+  }
+  if (p.includes("etihad")) {
+    return { code: "AIRFRANCE", name: "Etihad Guest", flightPrefix: "EY" };
+  }
   if (p.includes("turkish")) {
     return { code: "AIRFRANCE", name: "Turkish Airlines (Miles&Smiles)", flightPrefix: "TK" };
   }
   if (p.includes("qatar")) {
-    return { code: "AIRFRANCE", name: "Qatar Airways (Privilege Club)", flightPrefix: "QR" };
+    return { code: "IBERIA", name: "Qatar Airways (Avios)", flightPrefix: "QR" };
   }
   if (p.includes("airfrance") || p.includes("air france") || p.includes("klm") || p.includes("flying")) {
     return { code: "AIRFRANCE", name: "Air France / KLM (Flying Blue)", flightPrefix: "AF" };
@@ -415,7 +424,17 @@ export function resolveMileCostPerThousandForProgram(
   if (p.includes("smiles") || p.includes("gol")) return pick("GOL");
   if (p.includes("azul") || p.includes("tudoazul")) return pick("AZUL");
   if (p.includes("tap")) return pick("TAP");
-  if (p.includes("iberia")) return pick("IBERIA");
+  // Ecossistema Moeda Avios 1:1 Gratuita (Iberia <-> British <-> Qatar <-> Finnair):
+  // Todos usam exatamente a mesma moeda Avios transferível 1:1 sem custo, aplicando o milheiro Avios (IBERIA)!
+  if (
+    p.includes("iberia") ||
+    p.includes("british") ||
+    p.includes("qatar") ||
+    p.includes("finnair") ||
+    p.includes("avios")
+  ) {
+    return pick("IBERIA");
+  }
   if (p.includes("aadvantage") || p.includes("american")) return pick("AMERICAN");
   if (p.includes("airfrance") || p.includes("air france") || p.includes("klm") || p.includes("flying")) {
     return pick("AIRFRANCE");

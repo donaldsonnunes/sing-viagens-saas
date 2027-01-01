@@ -2047,8 +2047,13 @@ test("Voos Internacionais: inclui Azul Pelo Mundo (AZUL_INTERLINE), cias interna
     resolveMileCostPerThousandForProgram("COPA", DEFAULT_DB.pricingConfig),
     80.0
   );
+  // Qatar compartilha a moeda Avios 1:1 com Iberia/British/Finnair; Turkish (sem tabela própria) usa OUTRAS R$ 80,00
   assert.equal(
     resolveMileCostPerThousandForProgram("QATAR", DEFAULT_DB.pricingConfig),
+    DEFAULT_DB.pricingConfig.mileCostPerThousand.IBERIA
+  );
+  assert.equal(
+    resolveMileCostPerThousandForProgram("TURKISH", DEFAULT_DB.pricingConfig),
     80.0
   );
   assert.equal(
@@ -4298,4 +4303,196 @@ test("Famílias Tarifárias (Light/Standard/Full) & Inteligência Melhor Custo (
     repricedWhenCashWins.milesAndMoneyAdvantage?.bestPaymentKind,
     "PURE_CASH"
   );
+});
+
+import {
+  BRAZILIAN_BILATERAL_PARTNER_PREFIXES,
+  getSharedCurrencyEcosystemForProgram,
+  resolvePartnerProgramsForOperatingCarrier,
+} from "@/lib/airlinePartnerMatrix";
+import {
+  getLearnedCheapestPathsSync,
+  recordRouteEconomicPricingOutcome,
+} from "@/lib/routeIntelligence";
+
+test("Ecossistemas de Milhas (Moeda Avios 1:1, Alianças e Bilaterais LATAM/Smiles/Azul) + Inteligência Evolutiva de Melhor Caminho por Rota", async () => {
+  const customPricing = {
+    ...DEFAULT_DB.pricingConfig,
+    mileCostPerThousand: {
+      ...DEFAULT_DB.pricingConfig.mileCostPerThousand,
+      LATAM: 25.33,
+      GOL: 16.1,
+      AZUL_PELO_MUNDO: 13.5,
+      IBERIA: 53.0,
+      OUTRAS: 80.0,
+    },
+  };
+
+  // 1) Moeda Compartilhada Avios 1:1 (Iberia, British, Qatar, Finnair): todas compartilham o mesmo milheiro Avios (R$ 53,00), nunca R$ 80,00!
+  for (const aviosProg of ["IBERIA", "BRITISH", "QATAR", "FINNAIR"]) {
+    assert.equal(
+      resolveMileCostPerThousandForProgram(aviosProg, customPricing),
+      53.0,
+      `${aviosProg} compartilha Avios 1:1 e deve usar o milheiro Avios`
+    );
+    const eco = getSharedCurrencyEcosystemForProgram(aviosProg);
+    assert.equal(eco?.id, "AVIOS");
+    assert.equal(eco?.transferRatio, "1:1_FREE");
+  }
+
+  // 2) Acordos Bilaterais LATAM Pass: Qantas (QF), JAL (JL), Cathay (CX), Lufthansa (LH), SWISS (LX), Delta (DL), Qatar (QR), Iberia (IB) e British (BA)
+  for (const pref of ["QF", "JL", "CX", "LH", "LX", "DL", "QR", "IB", "BA"]) {
+    assert.ok(BRAZILIAN_BILATERAL_PARTNER_PREFIXES.LATAM.includes(pref));
+    const recs = resolvePartnerProgramsForOperatingCarrier({
+      prefix: pref,
+      airlineName: "",
+      isInternational: true,
+    });
+    assert.ok(
+      recs.some((r) => r.program === "LATAM"),
+      `Voo operado por ${pref} deve recomendar precificação via LATAM Pass`
+    );
+  }
+
+  // 3) Aprendizado Evolutivo de Melhor Caminho na Rota (ex.: CNF -> ZRH):
+  // Descobre que emitir SWISS (LX) via acordo bilateral LATAM Pass custou R$ 1.880/pax (vs R$ 2.690/pax TAP e R$ 5.200 em dinheiro)
+  await resetRouteIntelligence("CNF", "ZRH");
+  await recordRouteEconomicPricingOutcome({
+    origin: "CNF",
+    destination: "ZRH",
+    paidSeatsCount: 1,
+    lowestRealCashTotalBrl: 5200,
+    evaluatedOffers: [
+      {
+        sourceGateway: "ECONOMILHA",
+        loyaltyProgram: "LATAM",
+        operatingAirlineCode: "AIRFRANCE",
+        operatingAirlineName: "SWISS",
+        flightNumber: "LX93",
+        pricingBreakdown: {
+          totalMilesRequired: 68000,
+          totalMilesCostWithTaxes: 1880,
+          airlineDirectCashPriceTotal: 5200,
+        },
+      },
+      {
+        sourceGateway: "ECONOMILHA",
+        loyaltyProgram: "TAP_STAR_ALLIANCE",
+        operatingAirlineCode: "AIRFRANCE",
+        operatingAirlineName: "SWISS",
+        flightNumber: "LX93",
+        pricingBreakdown: {
+          totalMilesRequired: 52000,
+          totalMilesCostWithTaxes: 2690,
+          airlineDirectCashPriceTotal: 5200,
+        },
+      },
+    ],
+  });
+
+  const learnedZrh = getLearnedCheapestPathsSync("CNF", "ZRH");
+  assert.equal(learnedZrh.length, 2);
+  assert.equal(learnedZrh[0].program, "LATAM");
+  assert.equal(learnedZrh[0].winsAsCheapestCount, 1);
+  assert.equal(learnedZrh[0].avgCostPerPaxBrl, 1880);
+  assert.equal(learnedZrh[0].bestOperatingCarrier, "SWISS");
+  assert.ok(learnedZrh[0].avgSavingsVsCashPct >= 60);
+
+  // 4) Na próxima busca em CNF -> ZRH (mesmo que o Google Flights mostre TAP + Air France mais baratas no dia),
+  // a memória aprendida GARANTE que o campeão histórico (LATAM) seja incluído na consulta!
+  const nextPlan = selectCostOptimizedEconomilhaPrograms({
+    searchParams: {
+      origin: "CNF",
+      destination: "ZRH",
+      departureDate: "2027-06-15",
+      tripType: "ONE_WAY",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    pricingConfig: customPricing,
+    cashOffers: [
+      {
+        id: "gf-1",
+        operatingAirlineCode: "TAP",
+        operatingAirlineName: "TAP Air Portugal",
+        flightNumber: "TP104",
+        departureTime: "17:20",
+        arrivalTime: "11:10 (+1)",
+        duration: "12h 50m",
+        stops: 1,
+        stopsDescription: "1 conexão",
+        connections: [],
+        originAirport: AIRPORTS[0],
+        destinationAirport: AIRPORTS[1],
+        baggageIncluded: "Mão 10kg",
+        passengerBreakdown: {
+          adultsCount: 1,
+          childrenCount: 0,
+          infantsCount: 0,
+          equivalentAdultMultiplier: 1,
+        },
+        pricingBreakdown: {
+          totalMilesRequired: 0,
+          mileCostPerThousandApplied: 0,
+          milesMonetaryCost: 0,
+          boardingTaxesTotal: 0,
+          totalMilesCostWithTaxes: 4600,
+          airlineDirectCashPriceTotal: 4600,
+          airlineCashPriceSource: "REAL_GOOGLE_FLIGHTS",
+          grossSpreadDifference: 0,
+          profitSharePercentApplied: 50,
+          singProfitAmount: 0,
+          singFinalSalePriceTotal: 4600,
+          singPricePerPersonAvg: 4600,
+        },
+        airlineDirectComparison: [],
+        bestSavingsVsOperatingAirline: 0,
+      },
+      {
+        id: "gf-2",
+        operatingAirlineCode: "AIRFRANCE",
+        operatingAirlineName: "Air France",
+        flightNumber: "AF457",
+        departureTime: "19:00",
+        arrivalTime: "14:00 (+1)",
+        duration: "14h 00m",
+        stops: 1,
+        stopsDescription: "1 conexão",
+        connections: [],
+        originAirport: AIRPORTS[0],
+        destinationAirport: AIRPORTS[1],
+        baggageIncluded: "Mão 10kg",
+        passengerBreakdown: {
+          adultsCount: 1,
+          childrenCount: 0,
+          infantsCount: 0,
+          equivalentAdultMultiplier: 1,
+        },
+        pricingBreakdown: {
+          totalMilesRequired: 0,
+          mileCostPerThousandApplied: 0,
+          milesMonetaryCost: 0,
+          boardingTaxesTotal: 0,
+          totalMilesCostWithTaxes: 4850,
+          airlineDirectCashPriceTotal: 4850,
+          airlineCashPriceSource: "REAL_GOOGLE_FLIGHTS",
+          grossSpreadDifference: 0,
+          profitSharePercentApplied: 50,
+          singProfitAmount: 0,
+          singFinalSalePriceTotal: 4850,
+          singPricePerPersonAvg: 4850,
+        },
+        airlineDirectComparison: [],
+        bestSavingsVsOperatingAirline: 0,
+      },
+    ],
+  });
+
+  assert.ok(
+    nextPlan.selectedPrograms.includes("LATAM"),
+    "Deve lembrar e consultar o campeão aprendido LATAM Pass no trecho CNF->ZRH"
+  );
+  assert.ok(nextPlan.learnedChampionProgramsIncluded?.includes("LATAM"));
+  assert.match(nextPlan.programReasons.LATAM || "", /Campeão aprendido/i);
 });

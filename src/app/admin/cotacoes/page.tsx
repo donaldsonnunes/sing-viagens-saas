@@ -4795,6 +4795,42 @@ export default function AdminAssistedQuotesPage() {
                                 );
                               })}
                             </div>
+                            {Array.isArray(costOptimizationPlan.learnedRoutePaths) &&
+                              costOptimizationPlan.learnedRoutePaths.length > 0 && (
+                                <div className="text-[11px] text-emerald-900 pt-0.5 flex flex-wrap items-center gap-1.5">
+                                  <strong>🧠 Caminhos mais baratos aprendidos neste trecho:</strong>
+                                  {costOptimizationPlan.learnedRoutePaths
+                                    .slice(0, 3)
+                                    .map((lp, idx) => (
+                                      <span
+                                        key={`${lp.gateway}-${lp.program}`}
+                                        className="px-2 py-0.5 rounded bg-emerald-100/80 border border-emerald-300 font-mono text-[10px] text-emerald-950"
+                                      >
+                                        {idx + 1}º {getMilesProgramLabel(lp.program)} (~
+                                        {formatBRL(lp.avgCostPerPaxBrl)}/pax
+                                        {lp.bestOperatingCarrier
+                                          ? ` • voando ${lp.bestOperatingCarrier}`
+                                          : ""}
+                                        {lp.winsAsCheapestCount > 0
+                                          ? ` • ${lp.winsAsCheapestCount}x campeão`
+                                          : ""}
+                                        )
+                                      </span>
+                                    ))}
+                                </div>
+                              )}
+                            {Array.isArray(
+                              costOptimizationPlan.sharedCurrenciesActive
+                            ) &&
+                              costOptimizationPlan.sharedCurrenciesActive.length >
+                                0 && (
+                                <div className="text-[10px] text-indigo-900 font-semibold">
+                                  💱 Moeda compartilhada 1:1 ativa:{" "}
+                                  {costOptimizationPlan.sharedCurrenciesActive.join(
+                                    " | "
+                                  )}
+                                </div>
+                              )}
                           </div>
                           {costOptimizationPlan.skippedPrograms.length > 0 && (
                             <button

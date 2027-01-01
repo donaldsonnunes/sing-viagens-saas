@@ -842,6 +842,35 @@ export function AdminV3ModulesPanel({
                     ? rt.activeEconomilhaPrograms.join(", ")
                     : "—"}
                 </div>
+                {Array.isArray(rt.learnedBestPaths) &&
+                  rt.learnedBestPaths.length > 0 && (
+                    <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2 space-y-1">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-900">
+                        🏆 Caminhos mais baratos aprendidos:
+                      </div>
+                      {rt.learnedBestPaths.slice(0, 3).map((lp: any, idx: number) => (
+                        <div
+                          key={`${lp.gateway}-${lp.program}`}
+                          className="text-[11px] font-mono text-emerald-950 flex flex-wrap items-center justify-between gap-1"
+                        >
+                          <span>
+                            <strong>
+                              {idx + 1}º {lp.program}
+                            </strong>
+                            {lp.bestOperatingCarrier
+                              ? ` (${lp.bestOperatingCarrier})`
+                              : ""}
+                          </span>
+                          <span>
+                            ~R$ {Number(lp.avgCostPerPaxBrl || 0).toLocaleString("pt-BR")}/pax
+                            {lp.winsAsCheapestCount > 0
+                              ? ` • ${lp.winsAsCheapestCount}x`
+                              : ""}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 {rt.emptyProviders?.length > 0 && (
                   <div className="text-[11px] text-amber-700">
                     <strong>Poupados (sem retorno):</strong> {rt.emptyProviders.join(", ")}

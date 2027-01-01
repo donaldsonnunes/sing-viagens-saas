@@ -25,6 +25,7 @@ import {
   fetchRoutePriceHistoryFromEconomilha,
   findEconomilhaCachedOfferById,
   repriceOfferWithRealAirlineCash,
+  resolveMileCostPerThousandForProgram,
   searchFlightsOnEconomilha,
   selectProgramsForRoute,
 } from "@/lib/economilhaService";
@@ -36,6 +37,8 @@ import {
   type FixedAwardRule,
 } from "@/lib/fixedAwardTable";
 import {
+  computeMilheiroCostBenefitAdjustment,
+  getSharedCurrencyEcosystemForProgram,
   REGIONAL_LOCAL_PROGRAMS_BY_ZONE,
   isPureLowCostCarrier,
   resolvePartnerProgramsForOperatingCarrier,
@@ -45,7 +48,11 @@ import {
   type MonthlyCalendarIntelligenceSummary,
 } from "@/lib/monthlyCrawlerService";
 import {
+  getCachedRouteIntelligenceSync,
+  getLearnedCheapestPathsSync,
   getRouteIntelligence,
+  recordRouteEconomicPricingOutcome,
+  type LearnedRoutePathRanking,
   type RouteIntelligenceRecord,
 } from "@/lib/routeIntelligence";
 import {
@@ -67,6 +74,9 @@ export interface CostOptimizedProgramPlan {
   partnerProgramsIncluded: EconomilhaProgram[];
   regionalLocalProgramsIncluded: EconomilhaProgram[];
   fixedAwardProgramsIncluded: EconomilhaProgram[];
+  learnedChampionProgramsIncluded?: EconomilhaProgram[];
+  learnedRoutePaths?: LearnedRoutePathRanking[];
+  sharedCurrenciesActive?: string[];
   programReasons: Record<string, string>;
   skippedPrograms: EconomilhaProgram[];
   allCandidatePrograms: EconomilhaProgram[];
@@ -231,20 +241,20 @@ function doesFixedRulePartnerOperateInCashOffers(
         hasAnyPrefix(["AA", "G3", "IB", "BA", "AY", "QR", "AS"]) ||
         hasAnyName(["american", "gol", "iberia", "british", "finnair", "qatar", "alaska"])
       );
-    case "IBERIA":
+  case "IBERIA":
       return (
-        hasAnyPrefix(["IB", "BA", "AA", "LA", "JJ", "QR", "AY"]) ||
-        hasAnyName(["iberia", "british", "american", "latam", "qatar"])
+        hasAnyPrefix(["IB", "I2", "BA", "AA", "LA", "JJ", "QR", "AY", "VY", "EI", "QF", "JL", "CX", "AT"]) ||
+        hasAnyName(["iberia", "british", "american", "latam", "qatar", "finnair", "vueling", "aer lingus", "qantas", "cathay", "japan airlines", "royal air maroc"])
       );
     case "TAP":
       return (
-        hasAnyPrefix(["TP", "UA", "CM", "AV", "AC", "LH", "LX", "TK"]) ||
-        hasAnyName(["tap", "united", "copa", "avianca", "air canada", "lufthansa", "swiss", "turkish"])
+        hasAnyPrefix(["TP", "UA", "CM", "AV", "AC", "LH", "LX", "OS", "SN", "LO", "TK", "SQ", "NH", "ET", "AD"]) ||
+        hasAnyName(["tap", "united", "copa", "avianca", "air canada", "lufthansa", "swiss", "austrian", "turkish", "singapore", "ethiopian", "azul"])
       );
     case "LATAM":
       return (
-        hasAnyPrefix(["LA", "JJ", "DL", "AM", "IB", "BA", "LH", "LX", "AF", "KL", "QR"]) ||
-        hasAnyName(["latam", "delta", "aeromexico", "iberia", "lufthansa", "air france", "klm", "qatar"])
+        hasAnyPrefix(["LA", "JJ", "DL", "VS", "AM", "IB", "BA", "AY", "LH", "LX", "OS", "QR", "QF", "JL", "CX", "AT", "AS"]) ||
+        hasAnyName(["latam", "delta", "virgin", "aeromexico", "iberia", "british", "finnair", "lufthansa", "swiss", "austrian", "qatar", "qantas", "japan airlines", "cathay", "royal air maroc", "alaska"])
       );
     default:
       return true;
@@ -399,18 +409,78 @@ export function selectCostOptimizedEconomilhaPrograms(params: {
     }
   }
 
-  // Pontua programas principais + parceiros das cias operadoras presentes na rota
+  // Memória já aprendida para este trecho (caminhos historicamente mais baratos em R$/pax)
+  const routeIntelRecord = getCachedRouteIntelligenceSync(
+    searchParams.origin,
+    searchParams.destination
+  );
+  const learnedRoutePaths = getLearnedCheapestPathsSync(
+    searchParams.origin,
+    searchParams.destination
+  );
+
+  // Pontua programas principais + parceiros das cias operadoras presentes na rota,
+  // ponderando pelo VALOR REAL DO MILHEIRO vigente e bônus de sondagem em parceiras ainda não testadas!
   distinctOperatingCarriers.forEach((carrier, idx) => {
     const rankMultiplier = idx === 0 ? 1.0 : idx === 1 ? 0.88 : idx === 2 ? 0.72 : 0.55;
     for (const rec of carrier.recommendations) {
-      const addedScore = Math.round(rec.weight * rankMultiplier);
+      const milheiroBrl = resolveMileCostPerThousandForProgram(
+        rec.program,
+        pricingConfig
+      );
+      const milheiroAdj = computeMilheiroCostBenefitAdjustment(milheiroBrl);
+      const statKey = `ECONOMILHA:${rec.program}`;
+      const existingStat = routeIntelRecord?.providerStats?.[statKey];
+      const isKnownEmpty = Boolean(
+        routeIntelRecord?.emptyProviders?.includes(rec.program.toLowerCase())
+      );
+      // Se é acordo bilateral/parceira de milheiro competitivo ainda não precificada neste trecho, incentiva sondagem
+      const explorationBonus =
+        rec.role === "PARTNER_CHEAP_MILES" &&
+        !existingStat?.priceSamplesCount &&
+        !isKnownEmpty
+          ? 10
+          : 0;
+      const adjustedWeight = Math.max(
+        10,
+        rec.weight + milheiroAdj + explorationBonus
+      );
+      const addedScore = Math.round(adjustedWeight * rankMultiplier);
       programScores.set(rec.program, (programScores.get(rec.program) || 0) + addedScore);
-      setReasonIfEmpty(rec.program, rec.reason);
+      setReasonIfEmpty(
+        rec.program,
+        `${rec.reason} (milheiro R$ ${milheiroBrl.toFixed(2)})`
+      );
       if (rec.role === "PARTNER_CHEAP_MILES" || rec.role === "ALLIANCE_FIXED_TABLE") {
         partnerRolePrograms.add(rec.program);
       }
     }
   });
+
+  // 0) Inteligência Aprendida da Rota: prioriza programas que já provaram menor custo real em R$/pax neste trecho!
+  const learnedChampionProgramsIncluded: EconomilhaProgram[] = [];
+  for (let i = 0; i < Math.min(2, learnedRoutePaths.length); i++) {
+    const lp = learnedRoutePaths[i];
+    if (lp.gateway !== "ECONOMILHA" || lp.avgCostPerPaxBrl <= 0) continue;
+    const progCode = lp.program as EconomilhaProgram;
+    const isTopChampion = i === 0;
+    const isCloseRunnerUp =
+      i === 1 &&
+      (lp.winsAsCheapestCount > 0 ||
+        lp.avgCostPerPaxBrl <= learnedRoutePaths[0].avgCostPerPaxBrl * 1.12);
+    if (isTopChampion || isCloseRunnerUp) {
+      learnedChampionProgramsIncluded.push(progCode);
+      programScores.set(
+        progCode,
+        (programScores.get(progCode) || 0) + (isTopChampion ? 55 : 30)
+      );
+      programReasons[progCode] = `🏆 Campeão aprendido na rota (~R$ ${lp.avgCostPerPaxBrl.toLocaleString(
+        "pt-BR"
+      )}/pax${
+        lp.winsAsCheapestCount > 0 ? ` • ${lp.winsAsCheapestCount}x melhor preço` : ""
+      })`;
+    }
+  }
 
   // 1) Top 2 programas diretos/principais das cias mais baratas em dinheiro
   const topCashPrograms: EconomilhaProgram[] = [];
@@ -561,9 +631,20 @@ export function selectCostOptimizedEconomilhaPrograms(params: {
   for (const p of topCashPrograms) combinedSet.add(p);
 
   if (!isInternational) {
+    if (learnedChampionProgramsIncluded.length > 0 && combinedSet.size < 3) {
+      combinedSet.add(learnedChampionProgramsIncluded[0]);
+    }
     for (const p of fixedAwardProgramsIncluded) combinedSet.add(p);
   } else {
     const maxIntlPrograms = Math.max(maxTopCash + 2, 4);
+
+    // Garante o Caminho Campeão #1 já aprendido historicamente neste trecho!
+    if (
+      learnedChampionProgramsIncluded.length > 0 &&
+      combinedSet.size < maxIntlPrograms
+    ) {
+      combinedSet.add(learnedChampionProgramsIncluded[0]);
+    }
 
     // Garante a Tabela Fixa #1 mais competitiva da rota (deixando espaço para o ranking de parceiras + cias locais!)
     if (fixedAwardProgramsIncluded.length > 0 && combinedSet.size < maxIntlPrograms) {
@@ -577,13 +658,32 @@ export function selectCostOptimizedEconomilhaPrograms(params: {
       break;
     }
 
-    // Preenche vagas restantes com os programas PARCEIROS de maior pontuação para as cias que operam o trecho
-    // (ex.: Smiles para Qatar/American/Air France/TAP; LATAM para Qatar/Delta/Iberia; Azul Pelo Mundo/Copa para United)
+    // Preenche vagas restantes com os programas PARCEIROS de maior pontuação para as cias que operam o trecho,
+    // aplicando diversidade de moeda (evita gastar 2 vagas com 2 programas da mesma moeda Avios 1:1 deixando Smiles/LATAM/Azul de fora!)
     const rankedByPartnerScore = Array.from(programScores.entries())
       .sort((a, b) => b[1] - a[1])
       .map(([prog]) => prog);
 
+    const usedSharedCurrencies = new Set<string>();
+    for (const existingProg of combinedSet) {
+      const eco = getSharedCurrencyEcosystemForProgram(existingProg);
+      if (eco) usedSharedCurrencies.add(eco.id);
+    }
+
+    const deferredSameCurrency: EconomilhaProgram[] = [];
     for (const prog of rankedByPartnerScore) {
+      if (combinedSet.size >= maxIntlPrograms) break;
+      if (combinedSet.has(prog)) continue;
+      const eco = getSharedCurrencyEcosystemForProgram(prog);
+      if (eco && usedSharedCurrencies.has(eco.id)) {
+        deferredSameCurrency.push(prog);
+        continue;
+      }
+      combinedSet.add(prog);
+      if (eco) usedSharedCurrencies.add(eco.id);
+    }
+
+    for (const prog of deferredSameCurrency) {
       if (combinedSet.size >= maxIntlPrograms) break;
       combinedSet.add(prog);
     }
@@ -621,6 +721,14 @@ export function selectCostOptimizedEconomilhaPrograms(params: {
   const callsSaved = Math.max(0, previousTotalCalls - currentTotalCalls);
   const creditsPerCall = searchParams.tripType === "ROUND_TRIP" ? 2 : 1;
 
+  const sharedCurrencySet = new Set<string>();
+  for (const p of selectedPrograms) {
+    const eco = getSharedCurrencyEcosystemForProgram(p);
+    if (eco) {
+      sharedCurrencySet.add(`${eco.currencyName}: ${eco.memberCarriersLabel}`);
+    }
+  }
+
   return {
     active: true,
     selectedPrograms,
@@ -632,6 +740,13 @@ export function selectCostOptimizedEconomilhaPrograms(params: {
     fixedAwardProgramsIncluded: fixedAwardProgramsIncluded.filter((p) =>
       selectedPrograms.includes(p)
     ),
+    learnedChampionProgramsIncluded: learnedChampionProgramsIncluded.filter(
+      (p) => selectedPrograms.includes(p)
+    ),
+    ...(learnedRoutePaths.length > 0 ? { learnedRoutePaths } : {}),
+    ...(sharedCurrencySet.size > 0
+      ? { sharedCurrenciesActive: Array.from(sharedCurrencySet) }
+      : {}),
     programReasons,
     skippedPrograms,
     allCandidatePrograms: allCandidatePool,
@@ -802,12 +917,28 @@ export async function searchFlightsUnifiedGateway(params: {
     !params.expandAllPrograms;
 
   if (useTwoStepCostFunnel) {
-    googleFlightsRes = await searchFlightsOnGoogleFlightsSerp({
-      searchParams: params.searchParams,
-      pricingConfig: params.pricingConfig,
-      allowLiveApi: params.allowLiveCreditSpend,
-      forceRefresh: params.forceRefresh,
-    });
+    // Pré-aquece a memória aprendida da rota (Supabase -> memória) em paralelo com a busca rápida em dinheiro!
+    const [gfRes] = await Promise.all([
+      searchFlightsOnGoogleFlightsSerp({
+        searchParams: params.searchParams,
+        pricingConfig: params.pricingConfig,
+        allowLiveApi: params.allowLiveCreditSpend,
+        forceRefresh: params.forceRefresh,
+      }),
+      getRouteIntelligence(
+        params.searchParams.origin,
+        params.searchParams.destination
+      ),
+      ...(params.searchParams.tripType === "ROUND_TRIP"
+        ? [
+            getRouteIntelligence(
+              params.searchParams.destination,
+              params.searchParams.origin
+            ),
+          ]
+        : []),
+    ]);
+    googleFlightsRes = gfRes;
 
     const gfOffers = [
       ...(googleFlightsRes?.offers || []),
@@ -1240,6 +1371,63 @@ export async function searchFlightsUnifiedGateway(params: {
     ...mergedOffers,
     ...mergedReturnOffers,
   ]);
+
+  // Alimenta continuamente a Inteligência Econômica da Rota (Ida e Volta separadas)
+  // aprendendo qual programa/parceira entregou o menor custo real por passageiro neste trecho!
+  if (params.allowLiveCreditSpend) {
+    const outRealCashCandidates = [...apiOutbound, ...googleOutbound]
+      .filter(
+        (o) =>
+          !o.isSeparateTickets &&
+          (o.loyaltyProgram === "tarifado" ||
+            o.pricingBreakdown.airlineCashPriceSource === "REAL_TARIFADO" ||
+            o.pricingBreakdown.airlineCashPriceSource === "REAL_GOOGLE_FLIGHTS")
+      )
+      .map((o) => Number(o.pricingBreakdown.airlineDirectCashPriceTotal || 0))
+      .filter((n) => n > 0);
+    const lowestOutRealCash =
+      outRealCashCandidates.length > 0
+        ? Math.min(...outRealCashCandidates)
+        : 0;
+
+    if (apiOffers.length + ecoOffers.length > 0) {
+      void recordRouteEconomicPricingOutcome({
+        origin: params.searchParams.origin,
+        destination: params.searchParams.destination,
+        paidSeatsCount: requiredSeats,
+        lowestRealCashTotalBrl: lowestOutRealCash,
+        evaluatedOffers: [...apiOffers, ...ecoOffers],
+      });
+    }
+
+    if (
+      params.searchParams.tripType === "ROUND_TRIP" &&
+      apiReturn.length + returnMergedRes.ecoRepriced.length > 0
+    ) {
+      const retRealCashCandidates = [...apiReturn, ...googleReturn]
+        .filter(
+          (o) =>
+            !o.isSeparateTickets &&
+            (o.loyaltyProgram === "tarifado" ||
+              o.pricingBreakdown.airlineCashPriceSource === "REAL_TARIFADO" ||
+              o.pricingBreakdown.airlineCashPriceSource === "REAL_GOOGLE_FLIGHTS")
+        )
+        .map((o) => Number(o.pricingBreakdown.airlineDirectCashPriceTotal || 0))
+        .filter((n) => n > 0);
+      const lowestRetRealCash =
+        retRealCashCandidates.length > 0
+          ? Math.min(...retRealCashCandidates)
+          : 0;
+
+      void recordRouteEconomicPricingOutcome({
+        origin: params.searchParams.destination,
+        destination: params.searchParams.origin,
+        paidSeatsCount: requiredSeats,
+        lowestRealCashTotalBrl: lowestRetRealCash,
+        evaluatedOffers: [...apiReturn, ...returnMergedRes.ecoRepriced],
+      });
+    }
+  }
 
   // Grava auditoria detalhada das cotações + margens reais no Supabase (e inventário EconoMilha)
   if (mergedOffers.length > 0 && params.allowLiveCreditSpend) {
