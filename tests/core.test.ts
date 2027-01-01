@@ -4172,3 +4172,130 @@ test("searchFlightsUnifiedGateway em milesOnlyMode: consulta exclusivamente prog
     }
   }
 });
+
+test("Famílias Tarifárias (Light/Standard/Full) & Inteligência Melhor Custo (Milhas + Dinheiro vs. Só Milhas vs. Só Dinheiro)", () => {
+  const pricing = {
+    ...DEFAULT_DB.pricingConfig,
+    mileCostPerThousand: {
+      ...DEFAULT_DB.pricingConfig.mileCostPerThousand,
+      LATAM: 25,
+      AZUL_PELO_MUNDO: 15,
+    },
+    profitShareOnSavingsPercent: 50,
+  };
+
+  const splitRes = normalizeEconomilhaResponseToSplitOffers(
+    {
+      results: [
+        {
+          airline: "LATAM",
+          flights: [
+            {
+              flightCode: "LA3555",
+              direction: "OUTBOUND",
+              departureDate: "2027-04-05T14:55:00",
+              arrivalDate: "2027-04-06T09:40:00",
+              stops: 1,
+              fares: [
+                { fareType: "LATAM_LIGHT", miles: 92445, money: 0, taxes: 103.76, fees: 0 },
+                { fareType: "LATAM_STANDARD", miles: 102300, money: 0, taxes: 103.76, fees: 0 },
+                { fareType: "LATAM_FULL", miles: 117084, money: 0, taxes: 103.76, fees: 0 },
+                { fareType: "LATAM_PREMIUM_BUSINESS", miles: 326613, money: 0, taxes: 103.76, fees: 0 },
+              ],
+            },
+          ],
+        },
+        {
+          airline: "AZUL_INTERLINE",
+          flights: [
+            {
+              flightCode: "UX7708",
+              direction: "RETURN",
+              departureDate: "2027-04-12T20:30:00",
+              arrivalDate: "2027-04-13T07:00:00",
+              stops: 2,
+              fares: [
+                // 100% Milhas: 182.000 * R$ 15/mil (R$ 2.730) + R$ 536 = R$ 3.266
+                { fareType: "AZUL_INTERLINE_PUBLIC", miles: 182000, money: 0, taxes: 0, fees: 536.38 },
+                // Milhas + Dinheiro: 18.500 * R$ 15/mil (R$ 278) + R$ 2.215 + R$ 536 = R$ 3.029 (Economiza R$ 237 vs. só milhas!)
+                { fareType: "AZUL_INTERLINE_PUBLIC_POINTS_MONEY", miles: 18500, money: 2215, taxes: 0, fees: 536.38 },
+                // Faixa intermediária mais cara do mesmo slider deve ser deduplicada
+                { fareType: "AZUL_INTERLINE_PUBLIC_POINTS_MONEY", miles: 109500, money: 1110, taxes: 0, fees: 536.38 },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      origin: "CNF",
+      destination: "BCN",
+      departureDate: "2027-04-05",
+      returnDate: "2027-04-12",
+      tripType: "ROUND_TRIP",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    pricing,
+    "ECONOMILHA_LIVE"
+  );
+
+  // 1) LATAM LA3555: extrai exatamente as 3 famílias Econômicas (Light, Standard, Full) sem misturar Executiva
+  const laOffer = splitRes.outboundOffers[0];
+  assert.ok(laOffer);
+  assert.ok(Array.isArray(laOffer.fareOptions));
+  assert.equal(laOffer.fareOptions!.length, 3);
+  assert.deepEqual(
+    laOffer.fareOptions!.map((f) => ({
+      label: f.displayLabel,
+      miles: f.totalMilesRequired,
+      bags: f.checkedBagsIncluded,
+    })),
+    [
+      { label: "Light", miles: 92445, bags: 0 },
+      { label: "Standard", miles: 102300, bags: 1 },
+      { label: "Full (Flex)", miles: 117084, bags: 1 },
+    ]
+  );
+
+  // 2) Azul Pelo Mundo UX7708: detecta que Milhas + Dinheiro (18.500 mi + R$ 2.215) é MAIS VANTAJOSO que 100% Milhas (182.000 mi)
+  const uxOffer = splitRes.returnOffers[0];
+  assert.ok(uxOffer);
+  assert.equal(uxOffer.fareOptions!.length, 2);
+  assert.ok(uxOffer.milesAndMoneyAdvantage);
+  assert.equal(uxOffer.milesAndMoneyAdvantage!.isBestOverallCost, true);
+  assert.equal(uxOffer.milesAndMoneyAdvantage!.milesRequired, 18500);
+  assert.equal(uxOffer.milesAndMoneyAdvantage!.cashCoPayTotalBrl, 2215);
+  assert.ok(uxOffer.milesAndMoneyAdvantage!.savingsVsPureMilesBrl > 200);
+
+  // 3) Cruzando com preço real em dinheiro da Cia (R$ 4.200 > R$ 3.029): continua sinalizado como Melhor Custo e calcula economia vs. Dinheiro!
+  const repricedCheaperThanCash = repriceOfferWithRealAirlineCash(
+    uxOffer,
+    4200,
+    pricing
+  );
+  assert.equal(
+    repricedCheaperThanCash.milesAndMoneyAdvantage?.isBestOverallCost,
+    true
+  );
+  assert.ok(
+    (repricedCheaperThanCash.milesAndMoneyAdvantage?.savingsVsPureCashBrl || 0) >
+      1100
+  );
+
+  // 4) Se a Cia fizer promoção relâmpago em 100% dinheiro (R$ 2.500 < R$ 3.029), deixa de sinalizar Milhas+Dinheiro como melhor custo!
+  const repricedWhenCashWins = repriceOfferWithRealAirlineCash(
+    uxOffer,
+    2500,
+    pricing
+  );
+  assert.equal(
+    repricedWhenCashWins.milesAndMoneyAdvantage?.isBestOverallCost,
+    false
+  );
+  assert.equal(
+    repricedWhenCashWins.milesAndMoneyAdvantage?.bestPaymentKind,
+    "PURE_CASH"
+  );
+});

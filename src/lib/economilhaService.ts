@@ -11,9 +11,11 @@ import {
 import type {
   AirlineCompetitorComparison,
   FlightCheckedBagOption,
+  FlightFareOption,
   FlightOfferResult,
   FlightSearchParams,
   FlightStopConnection,
+  MilesAndMoneyCostAdvantage,
 } from "@/lib/flightEngine";
 import {
   filterProvidersUsingRouteIntelligence,
@@ -635,17 +637,29 @@ function computeFareTrueCostBrl(
   const fees = Math.max(0, Number(fare?.fees ?? 0));
   const fareType = String(fare?.fareType || fare?.productClass || "AWARD");
 
-  const eurRate = 6.2;
+  const fxRatesToBrl: Record<string, number> = {
+    EUR: 6.2,
+    USD: 5.8,
+    CAD: 4.2,
+    GBP: 7.3,
+    AUD: 3.8,
+    MXN: 0.3,
+    BRL: 1,
+  };
   let taxes = Math.max(0, Number(fare?.taxes ?? 0));
   if (
     taxes === 0 &&
     fare?.taxDetails &&
-    fare.taxDetails.currency === "EUR"
+    typeof fare.taxDetails.currency === "string"
   ) {
-    const eurSum =
-      Number(fare.taxDetails.boardingTaxMoney || 0) +
-      Number(fare.taxDetails.airlineTaxMoney || 0);
-    taxes = Math.round(eurSum * eurRate);
+    const rate =
+      fxRatesToBrl[String(fare.taxDetails.currency).toUpperCase()] || 0;
+    if (rate > 0) {
+      const foreignSum =
+        Number(fare.taxDetails.boardingTaxMoney || 0) +
+        Number(fare.taxDetails.airlineTaxMoney || 0);
+      taxes = Math.round(foreignSum * rate);
+    }
   } else if (taxes === 0 && money === 0 && Number(fare?.totalMoney || 0) > 0) {
     // Em tarifas puramente em milhas (`money === 0`), `totalMoney` representa taxas + encargos
     taxes = Number(fare.totalMoney);
@@ -841,6 +855,396 @@ function getLowestCheckedBagFareFromFlight(
   return best;
 }
 
+function formatEconomilhaFareDisplayLabel(
+  rawFareType: string,
+  paymentKind: "PURE_MILES" | "MILES_AND_MONEY" | "PURE_CASH",
+  checkedBags: number
+): { label: string; isRefundableOrFlex: boolean } {
+  const ft = String(rawFareType || "").trim().toUpperCase();
+  if (ft.includes("FULL")) {
+    return { label: "Full (Flex)", isRefundableOrFlex: true };
+  }
+  if (ft.includes("PLUS")) {
+    return { label: "Plus", isRefundableOrFlex: ft.includes("FLEX") };
+  }
+  if (ft.includes("STANDARD")) {
+    return { label: "Standard", isRefundableOrFlex: false };
+  }
+  if (ft.includes("LIGHT") || ft.includes("BASIC") || ft.includes("PROMO")) {
+    return { label: "Light", isRefundableOrFlex: false };
+  }
+  if (ft.includes("CLASSIC")) {
+    return { label: "Classic", isRefundableOrFlex: false };
+  }
+  if (ft.includes("FLEX") || ft.includes("TOP") || ft.includes("MAX")) {
+    return { label: "Flex", isRefundableOrFlex: true };
+  }
+  if (ft === "SMILES_CLUB") {
+    return { label: "Clube (100% Milhas)", isRefundableOrFlex: false };
+  }
+  if (ft === "SMILES_MONEY_CLUB") {
+    return { label: "Smiles & Money (Clube)", isRefundableOrFlex: false };
+  }
+  if (ft === "SMILES_MONEY" || ft === "SMILES_AND_MONEY") {
+    return { label: "Smiles & Money", isRefundableOrFlex: false };
+  }
+  if (paymentKind === "MILES_AND_MONEY") {
+    return { label: "Milhas + Dinheiro", isRefundableOrFlex: false };
+  }
+  if (paymentKind === "PURE_CASH") {
+    return {
+      label: checkedBags > 0 ? "Tarifa c/ Mala" : "Tarifa Básica",
+      isRefundableOrFlex: false,
+    };
+  }
+  return {
+    label: checkedBags > 0 ? "100% Milhas (c/ Mala)" : "100% Milhas",
+    isRefundableOrFlex: false,
+  };
+}
+
+export function computeMilesAndMoneyAdvantageFromOptions(
+  fareOptions: FlightFareOption[],
+  airlineDirectCashPriceTotal: number,
+  airlineCashPriceSource?: FlightOfferResult["pricingBreakdown"]["airlineCashPriceSource"]
+): MilesAndMoneyCostAdvantage | undefined {
+  if (!Array.isArray(fareOptions) || fareOptions.length === 0) return undefined;
+
+  const pureMilesOpts = fareOptions
+    .filter((o) => o.paymentKind === "PURE_MILES" && o.totalMilesRequired > 0)
+    .sort((a, b) => a.totalMilesCostWithTaxes - b.totalMilesCostWithTaxes);
+  const milesMoneyOpts = fareOptions
+    .filter(
+      (o) =>
+        o.paymentKind === "MILES_AND_MONEY" &&
+        o.totalMilesRequired > 0 &&
+        o.cashCoPayTotalBrl > 0
+    )
+    .sort((a, b) => a.totalMilesCostWithTaxes - b.totalMilesCostWithTaxes);
+
+  if (milesMoneyOpts.length === 0) return undefined;
+
+  const bestMM = milesMoneyOpts[0];
+  const bestPure = pureMilesOpts[0] || null;
+  const hasVerifiedCash =
+    Boolean(airlineCashPriceSource) &&
+    airlineCashPriceSource !== "ESTIMATED_FALLBACK" &&
+    airlineDirectCashPriceTotal > 0;
+  const pureCashRef = hasVerifiedCash
+    ? Math.round(airlineDirectCashPriceTotal)
+    : null;
+
+  const beatsPureMiles = bestPure
+    ? bestMM.totalMilesCostWithTaxes < bestPure.totalMilesCostWithTaxes
+    : true;
+  const beatsPureCash =
+    pureCashRef !== null ? bestMM.totalMilesCostWithTaxes < pureCashRef : true;
+
+  const isBestOverallCost = beatsPureMiles && beatsPureCash;
+  const savingsVsPureMilesBrl = bestPure
+    ? Math.max(
+        0,
+        Math.round(
+          bestPure.totalMilesCostWithTaxes - bestMM.totalMilesCostWithTaxes
+        )
+      )
+    : 0;
+  const savingsVsPureCashBrl =
+    pureCashRef !== null
+      ? Math.max(0, Math.round(pureCashRef - bestMM.totalMilesCostWithTaxes))
+      : 0;
+
+  let bestPaymentKind: MilesAndMoneyCostAdvantage["bestPaymentKind"] =
+    "MILES_AND_MONEY";
+  if (!beatsPureMiles && bestPure) {
+    bestPaymentKind =
+      pureCashRef !== null && pureCashRef < bestPure.totalMilesCostWithTaxes
+        ? "PURE_CASH"
+        : "PURE_MILES";
+  } else if (!beatsPureCash) {
+    bestPaymentKind = "PURE_CASH";
+  }
+
+  return {
+    isBestOverallCost,
+    bestPaymentKind,
+    fareOptionId: bestMM.id,
+    milesRequired: bestMM.totalMilesRequired,
+    cashCoPayTotalBrl: bestMM.cashCoPayTotalBrl,
+    boardingTaxesTotalBrl: bestMM.boardingTaxesTotal,
+    combinedTotalCostBrl: bestMM.totalMilesCostWithTaxes,
+    pureMilesTotalCostBrl: bestPure ? bestPure.totalMilesCostWithTaxes : null,
+    pureCashTotalCostBrl: pureCashRef,
+    savingsVsPureMilesBrl,
+    savingsVsPureCashBrl,
+  };
+}
+
+function buildFlightFareOptionsForItem(params: {
+  item: any;
+  mileCostPerThousandApplied: number;
+  cabinClass: FlightSearchParams["cabinClass"];
+  equivalentAdultMultiplier: number;
+  paidSeatsCount: number;
+  defaultFallbackTaxesTotal: number;
+  baseTotalMilesRequired: number;
+  baseTotalMilesCostWithTaxes: number;
+  baseSingFinalSalePriceTotal: number;
+  airlineDirectCashPriceTotal: number;
+  airlineCashPriceSource?: FlightOfferResult["pricingBreakdown"]["airlineCashPriceSource"];
+  pricingConfig: PricingRuleConfig;
+}): {
+  fareOptions: FlightFareOption[];
+  activeFareOptionId?: string;
+  milesAndMoneyAdvantage?: MilesAndMoneyCostAdvantage;
+} {
+  const {
+    item,
+    mileCostPerThousandApplied,
+    cabinClass,
+    equivalentAdultMultiplier,
+    paidSeatsCount,
+    defaultFallbackTaxesTotal,
+    baseTotalMilesRequired,
+    baseTotalMilesCostWithTaxes,
+    baseSingFinalSalePriceTotal,
+    airlineDirectCashPriceTotal,
+    airlineCashPriceSource,
+    pricingConfig,
+  } = params;
+
+  const rawFares: any[] = Array.isArray(item?.fares) ? item.fares : [];
+  if (rawFares.length === 0) {
+    return { fareOptions: [] };
+  }
+
+  const dedupBySignature = new Map<string, FlightFareOption>();
+  const extraMarkupFactor =
+    1 + (pricingConfig.fallbackMarkupPercent || 15) / 100;
+
+  for (const f of rawFares) {
+    const ftUpper = String(f?.fareType || f?.productClass || "AWARD")
+      .trim()
+      .toUpperCase();
+
+    // Evita misturar cabines superiores na seleção de tarifas do mesmo cartão
+    if (
+      cabinClass !== "BUSINESS" &&
+      (ftUpper.includes("BUSINESS") ||
+        ftUpper.includes("EXECUTIVA") ||
+        ftUpper.includes("FIRST"))
+    ) {
+      continue;
+    }
+    if (
+      cabinClass === "ECONOMY" &&
+      ftUpper.includes("PREMIUM_ECONOMY")
+    ) {
+      continue;
+    }
+
+    const computed = computeFareTrueCostBrl(f, mileCostPerThousandApplied);
+    if (computed.miles <= 0 && computed.money <= 0) continue;
+
+    const checkedCount = detectEconomilhaCheckedBagsCount(f, item, cabinClass);
+    const paymentKind: FlightFareOption["paymentKind"] =
+      computed.miles > 0 && computed.money > 0
+        ? "MILES_AND_MONEY"
+        : computed.miles > 0
+        ? "PURE_MILES"
+        : "PURE_CASH";
+
+    const optMiles = Math.max(
+      0,
+      Math.round(
+        item?.isTotalMiles
+          ? computed.miles
+          : computed.miles * equivalentAdultMultiplier
+      )
+    );
+    const optCashCoPay = Math.round(computed.money * equivalentAdultMultiplier);
+    const rawTaxOrFeePerPax =
+      computed.taxes > 0
+        ? computed.taxes
+        : computed.fees > 0
+        ? computed.fees
+        : 0;
+    const optBoardingTaxes =
+      rawTaxOrFeePerPax > 0
+        ? Math.round(
+            item?.isTotalTaxes
+              ? rawTaxOrFeePerPax
+              : rawTaxOrFeePerPax * paidSeatsCount
+          )
+        : defaultFallbackTaxesTotal;
+    const extraRedemptionFee =
+      computed.taxes > 0 && computed.fees > 0
+        ? Math.round(computed.fees * paidSeatsCount)
+        : 0;
+
+    const optMilesMonetaryCost = Math.round(
+      (optMiles / 1000) * mileCostPerThousandApplied +
+        optCashCoPay +
+        extraRedemptionFee
+    );
+    const optTotalCostWithTaxes = optMilesMonetaryCost + optBoardingTaxes;
+
+    const costDelta = optTotalCostWithTaxes - baseTotalMilesCostWithTaxes;
+    const saleDelta =
+      costDelta >= 0
+        ? Math.max(costDelta, Math.round(costDelta * extraMarkupFactor))
+        : costDelta;
+    const optSingTotal = Math.max(
+      optTotalCostWithTaxes,
+      Math.round(baseSingFinalSalePriceTotal + saleDelta)
+    );
+
+    const { label, isRefundableOrFlex } = formatEconomilhaFareDisplayLabel(
+      ftUpper,
+      paymentKind,
+      checkedCount
+    );
+
+    // Agrupa degraus repetidos do mesmo slider (ex.: 4 faixas AZUL_INTERLINE_PUBLIC_POINTS_MONEY)
+    // preservando apenas a combinação de MENOR CUSTO REAL para não poluir o card!
+    const sigKey = `${ftUpper}|${paymentKind}|${checkedCount}`;
+    const optId = `${ftUpper}_${paymentKind}_${checkedCount}B`;
+    const candidateOpt: FlightFareOption = {
+      id: optId,
+      fareType: ftUpper,
+      displayLabel: label,
+      paymentKind,
+      checkedBagsIncluded: checkedCount,
+      baggageLabel:
+        checkedCount > 0
+          ? `${checkedCount} Bagagem Despachada 23kg + Mão 10kg + Item Pessoal`
+          : "1 Bagagem de Mão 10kg + Item Pessoal (Sem mala despachada)",
+      isRefundableOrFlex,
+      totalMilesRequired: optMiles,
+      cashCoPayTotalBrl: optCashCoPay,
+      redemptionFeesTotalBrl:
+        computed.fees > 0 ? Math.round(computed.fees * paidSeatsCount) : 0,
+      boardingTaxesTotal: optBoardingTaxes,
+      milesMonetaryCost: optMilesMonetaryCost,
+      totalMilesCostWithTaxes: optTotalCostWithTaxes,
+      airlineDirectCashPriceTotal: Math.max(
+        optSingTotal,
+        Math.round(airlineDirectCashPriceTotal + Math.max(0, saleDelta))
+      ),
+      singFinalSalePriceTotal: optSingTotal,
+      singPricePerPersonAvg: Math.round(optSingTotal / Math.max(1, paidSeatsCount)),
+      extraMilesVsBase: optMiles - baseTotalMilesRequired,
+      extraSingPriceVsBase: optSingTotal - baseSingFinalSalePriceTotal,
+    };
+
+    const existing = dedupBySignature.get(sigKey);
+    if (
+      !existing ||
+      candidateOpt.totalMilesCostWithTaxes < existing.totalMilesCostWithTaxes
+    ) {
+      dedupBySignature.set(sigKey, candidateOpt);
+    }
+  }
+
+  let options = Array.from(dedupBySignature.values());
+  if (options.length === 0) return { fareOptions: [] };
+
+  // Quando a Smiles retorna Clube e Não-Clube idênticos em franquia, mantém o mais vantajoso de cada modalidade
+  // caso já existam mais de 3 opções, deixando o cartão limpo e direto.
+  if (options.length > 3) {
+    const bestByModeAndBag = new Map<string, FlightFareOption>();
+    for (const opt of options) {
+      const k = `${opt.paymentKind}|${opt.checkedBagsIncluded}|${Boolean(
+        opt.isRefundableOrFlex
+      )}`;
+      const prev = bestByModeAndBag.get(k);
+      if (!prev || opt.totalMilesCostWithTaxes < prev.totalMilesCostWithTaxes) {
+        bestByModeAndBag.set(k, opt);
+      }
+    }
+    options = Array.from(bestByModeAndBag.values());
+  }
+
+  // Ordena: menor franquia / menor custo primeiro (Light -> Standard -> Full, ou Melhor Custo -> 100% Milhas)
+  options.sort((a, b) => {
+    if (a.paymentKind === b.paymentKind) {
+      if (a.checkedBagsIncluded !== b.checkedBagsIncluded) {
+        return a.checkedBagsIncluded - b.checkedBagsIncluded;
+      }
+      return a.totalMilesCostWithTaxes - b.totalMilesCostWithTaxes;
+    }
+    return a.totalMilesCostWithTaxes - b.totalMilesCostWithTaxes;
+  });
+
+  const minTrueCost = Math.min(...options.map((o) => o.totalMilesCostWithTaxes));
+  const pureList = options.filter((o) => o.paymentKind === "PURE_MILES");
+  const minPureCost =
+    pureList.length > 0
+      ? Math.min(...pureList.map((o) => o.totalMilesCostWithTaxes))
+      : -1;
+
+  let activeId = options[0].id;
+  options = options.map((o) => {
+    const isLowest = o.totalMilesCostWithTaxes === minTrueCost;
+    const isPureBase =
+      o.paymentKind === "PURE_MILES" && o.totalMilesCostWithTaxes === minPureCost;
+    if (isLowest) activeId = o.id;
+    return {
+      ...o,
+      isLowestTrueCost: isLowest,
+      isPureMilesBaseline: isPureBase,
+    };
+  });
+
+  const milesAndMoneyAdvantage = computeMilesAndMoneyAdvantageFromOptions(
+    options,
+    airlineDirectCashPriceTotal,
+    airlineCashPriceSource
+  );
+
+  return {
+    fareOptions: options,
+    activeFareOptionId: activeId,
+    milesAndMoneyAdvantage,
+  };
+}
+
+export function applyFareOptionToFlightOffer(
+  offer: FlightOfferResult,
+  option: FlightFareOption
+): FlightOfferResult {
+  return {
+    ...offer,
+    activeFareOptionId: option.id,
+    baggageIncluded: option.baggageLabel,
+    baggagePolicy: offer.baggagePolicy
+      ? {
+          ...offer.baggagePolicy,
+          checkedBagsIncluded: option.checkedBagsIncluded,
+        }
+      : {
+          personalItemIncluded: true,
+          carryOnIncluded: true,
+          checkedBagsIncluded: option.checkedBagsIncluded,
+          allowsExtraCheckedBaggage: true,
+          extraCheckedBagPricePerWay: 145,
+          allowsSpecialBaggage: true,
+          specialBaggagePricePerWay: 250,
+        },
+    pricingBreakdown: {
+      ...offer.pricingBreakdown,
+      totalMilesRequired: option.totalMilesRequired,
+      cashCoPayTotalBrl: option.cashCoPayTotalBrl,
+      redemptionFeesTotalBrl: option.redemptionFeesTotalBrl,
+      boardingTaxesTotal: option.boardingTaxesTotal,
+      milesMonetaryCost: option.milesMonetaryCost,
+      totalMilesCostWithTaxes: option.totalMilesCostWithTaxes,
+      singFinalSalePriceTotal: option.singFinalSalePriceTotal,
+      singPricePerPersonAvg: option.singPricePerPersonAvg,
+    },
+  };
+}
+
 /**
  * Recalcula uma oferta (ex.: milhas reais da EconoMilha) cruzando com o preço
  * comercial REAL da Companhia Aérea (ex.: vindo do tarifado APIVIAGENS) e
@@ -943,9 +1347,63 @@ export function repriceOfferWithRealAirlineCash(
     };
   }
 
+  let updatedFareOptions = offer.fareOptions;
+  let updatedMilesAndMoneyAdv = offer.milesAndMoneyAdvantage;
+  if (Array.isArray(offer.fareOptions) && offer.fareOptions.length > 0) {
+    const extraMarkupFactor =
+      1 + (pricingConfig.fallbackMarkupPercent || 15) / 100;
+    updatedFareOptions = offer.fareOptions.map((opt) => {
+      const optSpread = Math.max(0, realCash - opt.totalMilesCostWithTaxes);
+      const optProfit =
+        optSpread > 0
+          ? Math.round(
+              optSpread * (profitSharePercentApplied / 100) + fixedFeeTotal
+            )
+          : Math.round(
+              opt.totalMilesCostWithTaxes *
+                ((pricingConfig.fallbackMarkupPercent || 10) / 100) +
+                fixedFeeTotal
+            );
+      const costDeltaVsBase =
+        opt.totalMilesCostWithTaxes - totalMilesCostWithTaxes;
+      const minDelta =
+        costDeltaVsBase > 0
+          ? singFinalSalePriceTotal +
+            Math.max(
+              costDeltaVsBase,
+              Math.round(costDeltaVsBase * extraMarkupFactor)
+            )
+          : 0;
+      const nextOptSing = Math.max(
+        opt.totalMilesCostWithTaxes + optProfit,
+        minDelta
+      );
+      return {
+        ...opt,
+        airlineDirectCashPriceTotal: Math.max(
+          realCash,
+          opt.airlineDirectCashPriceTotal
+        ),
+        singFinalSalePriceTotal: nextOptSing,
+        singPricePerPersonAvg: Math.round(nextOptSing / paidSeatsCount),
+        extraSingPriceVsBase: nextOptSing - singFinalSalePriceTotal,
+      };
+    });
+
+    updatedMilesAndMoneyAdv = computeMilesAndMoneyAdvantageFromOptions(
+      updatedFareOptions,
+      realCash,
+      "REAL_TARIFADO"
+    );
+  }
+
   return {
     ...offer,
     ...(updatedCheckedBagOption ? { checkedBagOption: updatedCheckedBagOption } : {}),
+    ...(updatedFareOptions ? { fareOptions: updatedFareOptions } : {}),
+    ...(updatedMilesAndMoneyAdv
+      ? { milesAndMoneyAdvantage: updatedMilesAndMoneyAdv }
+      : {}),
     pricingBreakdown: {
       ...offer.pricingBreakdown,
       airlineDirectCashPriceTotal: realCash,
@@ -1581,21 +2039,34 @@ export function normalizeEconomilhaResponseToSplitOffers(
         )
       );
 
-      const fareMoneyAndFeesTotal = Math.round(
-        (fareInfo.money + fareInfo.fees) * equivalentAdultMultiplier
+      const cashCoPayTotalBrl = Math.round(
+        fareInfo.money * equivalentAdultMultiplier
       );
+      const rawTaxOrFeePerPax =
+        fareInfo.taxes > 0
+          ? fareInfo.taxes
+          : fareInfo.fees > 0
+          ? fareInfo.fees
+          : 0;
+      const defaultFallbackTaxesTotal =
+        (isInternational ? 195 : 54) * paidSeatsCount;
 
       const boardingTaxesTotal = Math.round(
-        fareInfo.taxes > 0
+        rawTaxOrFeePerPax > 0
           ? item.isTotalTaxes
-            ? fareInfo.taxes
-            : fareInfo.taxes * paidSeatsCount
-          : (isInternational ? 195 : 54) * paidSeatsCount
+            ? rawTaxOrFeePerPax
+            : rawTaxOrFeePerPax * paidSeatsCount
+          : defaultFallbackTaxesTotal
       );
+      const extraRedemptionFeesTotal =
+        fareInfo.taxes > 0 && fareInfo.fees > 0
+          ? Math.round(fareInfo.fees * paidSeatsCount)
+          : 0;
 
       const milesMonetaryCost = Math.round(
         (totalMilesRequired / 1000) * mileCostPerThousandApplied +
-          fareMoneyAndFeesTotal
+          cashCoPayTotalBrl +
+          extraRedemptionFeesTotal
       );
       const totalMilesCostWithTaxes = milesMonetaryCost + boardingTaxesTotal;
 
@@ -1764,6 +2235,24 @@ export function normalizeEconomilhaResponseToSplitOffers(
         },
       ];
 
+      const airlineCashSource: FlightOfferResult["pricingBreakdown"]["airlineCashPriceSource"] =
+        rawCashPrice > 0 ? "REAL_ECONOMILHA_MONEY" : "ESTIMATED_FALLBACK";
+
+      const fareOptionsBundle = buildFlightFareOptionsForItem({
+        item,
+        mileCostPerThousandApplied,
+        cabinClass: searchParams.cabinClass,
+        equivalentAdultMultiplier,
+        paidSeatsCount,
+        defaultFallbackTaxesTotal,
+        baseTotalMilesRequired: totalMilesRequired,
+        baseTotalMilesCostWithTaxes: totalMilesCostWithTaxes,
+        baseSingFinalSalePriceTotal: singFinalSalePriceTotal,
+        airlineDirectCashPriceTotal,
+        airlineCashPriceSource: airlineCashSource,
+        pricingConfig,
+      });
+
       const dirTag = legDirection === "RETURN" ? "ret" : "out";
       const offerId = String(
         item.id ||
@@ -1807,8 +2296,19 @@ export function normalizeEconomilhaResponseToSplitOffers(
           specialBaggagePricePerWay: isInternational ? 450 : 210,
         },
         ...(checkedBagOption ? { checkedBagOption } : {}),
+        ...(fareOptionsBundle.fareOptions.length > 0
+          ? {
+              fareOptions: fareOptionsBundle.fareOptions,
+              activeFareOptionId: fareOptionsBundle.activeFareOptionId,
+            }
+          : {}),
+        ...(fareOptionsBundle.milesAndMoneyAdvantage
+          ? { milesAndMoneyAdvantage: fareOptionsBundle.milesAndMoneyAdvantage }
+          : {}),
         eventRecommendationBadge:
-          sourceMode === "ECONOMILHA_LIVE"
+          fareOptionsBundle.milesAndMoneyAdvantage?.isBestOverallCost
+            ? "⚡ Melhor Custo: Milhas + Dinheiro"
+            : sourceMode === "ECONOMILHA_LIVE"
             ? "Tarifa Otimizada Sing"
             : "Melhor Custo-Benefício Sing",
         passengerBreakdown: {
@@ -1821,13 +2321,13 @@ export function normalizeEconomilhaResponseToSplitOffers(
           totalMilesRequired,
           mileCostPerThousandApplied,
           milesMonetaryCost,
+          cashCoPayTotalBrl,
+          redemptionFeesTotalBrl:
+            fareInfo.fees > 0 ? Math.round(fareInfo.fees * paidSeatsCount) : 0,
           boardingTaxesTotal,
           totalMilesCostWithTaxes,
           airlineDirectCashPriceTotal,
-          airlineCashPriceSource:
-            rawCashPrice > 0
-              ? "REAL_ECONOMILHA_MONEY"
-              : "ESTIMATED_FALLBACK",
+          airlineCashPriceSource: airlineCashSource,
           grossSpreadDifference,
           profitSharePercentApplied,
           singProfitAmount,
@@ -2466,6 +2966,7 @@ export async function searchFlightsOnEconomilha(params: {
   forceRefresh?: boolean;
   overridePrograms?: EconomilhaProgram[];
   skipCompanionCashCalls?: boolean;
+  includeSmilesTaxesAndBaggage?: boolean;
 }): Promise<EconomilhaSearchResult> {
   const startMs = Date.now();
   metrics.totalSearches += 1;
@@ -2612,7 +3113,11 @@ export async function searchFlightsOnEconomilha(params: {
             },
             priceType,
             responseFormat: "PARSED",
-            includeTaxes: false,
+            includeTaxes: Boolean(
+              params.includeSmilesTaxesAndBaggage &&
+                priceType === "MILES" &&
+                (program === "SMILES" || program === "SMILES_CONCIERGE")
+            ),
           };
 
           const controller = new AbortController();

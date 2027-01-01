@@ -81,6 +81,43 @@ export interface FlightCheckedBagOption {
   source: "ECONOMILHA_EXACT_FARE" | "GOOGLE_FLIGHTS_BOOKING_OPTION";
 }
 
+export interface FlightFareOption {
+  id: string;
+  fareType: string;
+  displayLabel: string;
+  paymentKind: "PURE_MILES" | "MILES_AND_MONEY" | "PURE_CASH";
+  checkedBagsIncluded: number;
+  baggageLabel: string;
+  isRefundableOrFlex?: boolean;
+  totalMilesRequired: number;
+  cashCoPayTotalBrl: number;
+  redemptionFeesTotalBrl: number;
+  boardingTaxesTotal: number;
+  milesMonetaryCost: number;
+  totalMilesCostWithTaxes: number;
+  airlineDirectCashPriceTotal: number;
+  singFinalSalePriceTotal: number;
+  singPricePerPersonAvg: number;
+  extraMilesVsBase: number;
+  extraSingPriceVsBase: number;
+  isLowestTrueCost?: boolean;
+  isPureMilesBaseline?: boolean;
+}
+
+export interface MilesAndMoneyCostAdvantage {
+  isBestOverallCost: boolean;
+  bestPaymentKind: "PURE_MILES" | "MILES_AND_MONEY" | "PURE_CASH";
+  fareOptionId: string;
+  milesRequired: number;
+  cashCoPayTotalBrl: number;
+  boardingTaxesTotalBrl: number;
+  combinedTotalCostBrl: number;
+  pureMilesTotalCostBrl: number | null;
+  pureCashTotalCostBrl: number | null;
+  savingsVsPureMilesBrl: number;
+  savingsVsPureCashBrl: number;
+}
+
 export interface FlightOfferResult {
   id: string;
   offerId?: string;
@@ -107,6 +144,9 @@ export interface FlightOfferResult {
   baggageIncluded: string;
   baggagePolicy?: FlightBaggagePolicy;
   checkedBagOption?: FlightCheckedBagOption;
+  activeFareOptionId?: string;
+  fareOptions?: FlightFareOption[];
+  milesAndMoneyAdvantage?: MilesAndMoneyCostAdvantage;
   baggageFeeNotes?: string[];
   bookingToken?: string;
   departureToken?: string;
@@ -121,6 +161,8 @@ export interface FlightOfferResult {
     totalMilesRequired: number;
     mileCostPerThousandApplied: number;
     milesMonetaryCost: number;
+    cashCoPayTotalBrl?: number;
+    redemptionFeesTotalBrl?: number;
     boardingTaxesTotal: number;
     totalMilesCostWithTaxes: number;
     airlineDirectCashPriceTotal: number;

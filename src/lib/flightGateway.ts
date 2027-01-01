@@ -19,6 +19,7 @@ import {
   searchFlightsWithApiViagensOptimization,
 } from "@/lib/apiViagensService";
 import {
+  applyFareOptionToFlightOffer,
   type EconomilhaPriceHistory,
   type EconomilhaProgram,
   fetchRoutePriceHistoryFromEconomilha,
@@ -656,6 +657,7 @@ export async function searchFlightsUnifiedGateway(params: {
   expandAllPrograms?: boolean;
   milesOnlyMode?: boolean;
   selectedMilesPrograms?: EconomilhaProgram[];
+  includeTaxesAndBaggage?: boolean;
   onProgress?: (event: FlightSearchProgressEvent) => void;
 }): Promise<{
   offers: FlightOfferResult[];
@@ -833,6 +835,7 @@ export async function searchFlightsUnifiedGateway(params: {
         forceRefresh: params.forceRefresh,
         overridePrograms: costOptimizationPlan.selectedPrograms,
         skipCompanionCashCalls: true,
+        includeSmilesTaxesAndBaggage: Boolean(params.includeTaxesAndBaggage),
       });
     } else {
       // Fallback automático: se o Google Flights não retornou voos (ex.: franquia esgotada), roda EconoMilha completa + APIVIAGENS CASH_FIRST em paralelo
@@ -892,6 +895,9 @@ export async function searchFlightsUnifiedGateway(params: {
                   : undefined,
               // Em modo Somente Milhas (ou com Google Flights ativo), pula 100% das chamadas `CASH`!
               skipCompanionCashCalls: milesOnlyMode || shouldCallGoogleFlights,
+              includeSmilesTaxesAndBaggage: Boolean(
+                params.includeTaxesAndBaggage || milesOnlyMode
+              ),
             }).then((res) => {
               if ((shouldCallApiViagens || milesOnlyMode) && res?.offers?.length) {
                 emitPartialIfFirst(
@@ -1097,9 +1103,25 @@ export async function searchFlightsUnifiedGateway(params: {
 
     // Quando já existe voo tarifado real em dinheiro da mesma Cia na perna atual (ex.: TAP no Google Flights),
     // descarta emissões em milhas cujo preço final Sing ficaria MAIS CARO que o próprio site da Cia Aérea!
-    // Em modo Somente Milhas (milhas próprias do cliente), NUNCA descarta emissões por teto comercial em dinheiro.
+    // Em modo Somente Milhas (milhas próprias do cliente), NUNCA descarta emissões por teto comercial em dinheiro,
+    // e caso o voo tenha tarifa 100% Milhas + tarifa Milhas+Dinheiro, usa a base 100% Milhas na ordenação inicial
+    // (preservando `milesAndMoneyAdvantage` e `fareOptions` no card para sinalizar quando Milhas+Dinheiro tem melhor custo!).
     const competitiveEcoOffers = milesOnlyMode
-      ? ecoRepriced
+      ? ecoRepriced.map((eco) => {
+          if (
+            Number(eco.pricingBreakdown.cashCoPayTotalBrl || 0) > 0 &&
+            Array.isArray(eco.fareOptions) &&
+            eco.fareOptions.length > 0
+          ) {
+            const pureBaseline =
+              eco.fareOptions.find((f) => f.isPureMilesBaseline) ||
+              eco.fareOptions.find((f) => f.paymentKind === "PURE_MILES");
+            if (pureBaseline) {
+              return applyFareOptionToFlightOffer(eco, pureBaseline);
+            }
+          }
+          return eco;
+        })
       : ecoRepriced.filter((eco) => {
           const directCash = Number(
             eco.pricingBreakdown.airlineDirectCashPriceTotal || 0

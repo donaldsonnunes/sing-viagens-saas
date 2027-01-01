@@ -214,6 +214,7 @@ export async function POST(request: Request) {
               expandAllPrograms: Boolean(body.expandAllPrograms),
               milesOnlyMode,
               selectedMilesPrograms,
+              includeTaxesAndBaggage: isAssistedQuoteContext || milesOnlyMode,
               onProgress: (ev) => {
                 pushEvent(ev as unknown as Record<string, unknown>);
               },
@@ -260,6 +261,7 @@ export async function POST(request: Request) {
       expandAllPrograms: Boolean(body.expandAllPrograms),
       milesOnlyMode,
       selectedMilesPrograms,
+      includeTaxesAndBaggage: isAssistedQuoteContext || milesOnlyMode,
     });
 
     await persistHistoryAndLog(result);

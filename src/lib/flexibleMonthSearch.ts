@@ -762,6 +762,7 @@ export async function executeFlexibleMonthQuoteSearch(params: {
     allowLiveCreditSpend: Boolean(params.allowLiveCreditSpend),
     milesOnlyMode: Boolean(params.milesOnlyMode),
     selectedMilesPrograms: params.selectedMilesPrograms,
+    includeTaxesAndBaggage: true,
   });
 
   const minOutCost =

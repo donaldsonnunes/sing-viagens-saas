@@ -27,7 +27,10 @@ import type {
   GoogleHotelsSortBy,
   LiveHotelOffer,
 } from "@/lib/googleHotelsSerpService";
-import type { FlightOfferResult } from "@/lib/flightEngine";
+import type {
+  FlightFareOption,
+  FlightOfferResult,
+} from "@/lib/flightEngine";
 import type { SerpBaggageOptionsLookupResult } from "@/lib/googleFlightsSerpService";
 import type {
   MileRateAuditEvaluation,
@@ -982,6 +985,283 @@ export default function AdminAssistedQuotesPage() {
       }`;
     }
     return "1 item pessoal + 1 mala de mão (até 10kg) — sem mala despachada inclusa";
+  };
+
+  const applyLocalFareOptionToOffer = (
+    offer: FlightOfferResult,
+    opt: FlightFareOption
+  ): FlightOfferResult => ({
+    ...offer,
+    activeFareOptionId: opt.id,
+    baggageIncluded: opt.baggageLabel,
+    baggagePolicy: offer.baggagePolicy
+      ? {
+          ...offer.baggagePolicy,
+          checkedBagsIncluded: opt.checkedBagsIncluded,
+        }
+      : {
+          personalItemIncluded: true,
+          carryOnIncluded: true,
+          checkedBagsIncluded: opt.checkedBagsIncluded,
+          allowsExtraCheckedBaggage: true,
+          extraCheckedBagPricePerWay: 145,
+          allowsSpecialBaggage: true,
+          specialBaggagePricePerWay: 250,
+        },
+    pricingBreakdown: {
+      ...offer.pricingBreakdown,
+      totalMilesRequired: opt.totalMilesRequired,
+      cashCoPayTotalBrl: opt.cashCoPayTotalBrl,
+      redemptionFeesTotalBrl: opt.redemptionFeesTotalBrl,
+      boardingTaxesTotal: opt.boardingTaxesTotal,
+      milesMonetaryCost: opt.milesMonetaryCost,
+      totalMilesCostWithTaxes: opt.totalMilesCostWithTaxes,
+      airlineDirectCashPriceTotal: opt.airlineDirectCashPriceTotal,
+      singFinalSalePriceTotal: opt.singFinalSalePriceTotal,
+      singPricePerPersonAvg: opt.singPricePerPersonAvg,
+    },
+  });
+
+  const handleSelectOfferFareOption = (
+    leg: "OUTBOUND" | "RETURN",
+    offer: FlightOfferResult,
+    opt: FlightFareOption
+  ) => {
+    const updatedOffer = applyLocalFareOptionToOffer(offer, opt);
+    if (leg === "OUTBOUND") {
+      const nextOuts = outboundOffers.map((item) =>
+        item.id === offer.id ? updatedOffer : item
+      );
+      setOutboundOffers(nextOuts);
+      setSelectedSelfTransferOut(null);
+      setSelectedOutboundOfferId(updatedOffer.id);
+      if (selectedSelfTransferRet) {
+        const outMiles = updatedOffer.pricingBreakdown.totalMilesRequired || 0;
+        const outCost =
+          updatedOffer.pricingBreakdown.totalMilesCostWithTaxes || 0;
+        const outSing =
+          updatedOffer.pricingBreakdown.singFinalSalePriceTotal || 0;
+        const outDirect =
+          updatedOffer.pricingBreakdown.airlineDirectCashPriceTotal || outSing;
+        setAirline(updatedOffer.operatingAirlineName);
+        setFlightCode(updatedOffer.flightNumber);
+        setOutboundDepartureTime(updatedOffer.departureTime);
+        setOutboundArrivalTime(updatedOffer.arrivalTime);
+        setTotalMilesRequired(
+          String(
+            Math.round(outMiles + selectedSelfTransferRet.totalMilesRequired)
+          )
+        );
+        setMilesCostTotal(
+          String(
+            Math.round(
+              (outCost +
+                selectedSelfTransferRet.totalMilesCostWithTaxesBrl) *
+                100
+            ) / 100
+          )
+        );
+        setSingTotalPrice(
+          String(
+            Math.round(
+              (outSing + selectedSelfTransferRet.totalSingPriceBrl) * 100
+            ) / 100
+          )
+        );
+        setAirlineDirectReferencePrice(
+          String(
+            Math.round(
+              (outDirect +
+                selectedSelfTransferRet.totalAirlineDirectCashBrl) *
+                100
+            ) / 100
+          )
+        );
+      } else {
+        const ret =
+          tripType === "ROUND_TRIP"
+            ? returnOffers.find((r) => r.id === selectedReturnOfferId) ||
+              returnOffers[0] ||
+              null
+            : null;
+        applySelectedOffersToPricing(updatedOffer, ret);
+      }
+    } else {
+      const nextRets = returnOffers.map((item) =>
+        item.id === offer.id ? updatedOffer : item
+      );
+      setReturnOffers(nextRets);
+      setSelectedSelfTransferRet(null);
+      setSelectedReturnOfferId(updatedOffer.id);
+      if (selectedSelfTransferOut) {
+        const retMiles = updatedOffer.pricingBreakdown.totalMilesRequired || 0;
+        const retCost =
+          updatedOffer.pricingBreakdown.totalMilesCostWithTaxes || 0;
+        const retSing =
+          updatedOffer.pricingBreakdown.singFinalSalePriceTotal || 0;
+        const retDirect =
+          updatedOffer.pricingBreakdown.airlineDirectCashPriceTotal || retSing;
+        setReturnAirline(updatedOffer.operatingAirlineName);
+        setReturnFlightCode(updatedOffer.flightNumber);
+        setReturnDepartureTime(updatedOffer.departureTime);
+        setReturnArrivalTime(updatedOffer.arrivalTime);
+        setTotalMilesRequired(
+          String(
+            Math.round(selectedSelfTransferOut.totalMilesRequired + retMiles)
+          )
+        );
+        setMilesCostTotal(
+          String(
+            Math.round(
+              (selectedSelfTransferOut.totalMilesCostWithTaxesBrl + retCost) *
+                100
+            ) / 100
+          )
+        );
+        setSingTotalPrice(
+          String(
+            Math.round(
+              (selectedSelfTransferOut.totalSingPriceBrl + retSing) * 100
+            ) / 100
+          )
+        );
+        setAirlineDirectReferencePrice(
+          String(
+            Math.round(
+              (selectedSelfTransferOut.totalAirlineDirectCashBrl + retDirect) *
+                100
+            ) / 100
+          )
+        );
+      } else {
+        const out =
+          outboundOffers.find((o) => o.id === selectedOutboundOfferId) ||
+          outboundOffers[0] ||
+          null;
+        applySelectedOffersToPricing(out, updatedOffer);
+      }
+    }
+  };
+
+  const renderInteractiveFareOptionsPills = (
+    leg: "OUTBOUND" | "RETURN",
+    offer: FlightOfferResult
+  ) => {
+    const adv = offer.milesAndMoneyAdvantage;
+    const options = Array.isArray(offer.fareOptions) ? offer.fareOptions : [];
+    const hasMultipleOptions = options.length > 1;
+    const showBestCostBanner = Boolean(adv?.isBestOverallCost);
+
+    if (!hasMultipleOptions && !showBestCostBanner) {
+      if (offer.checkedBagOption) {
+        return (
+          <div className="text-[10px] font-bold text-teal-800 mt-0.5">
+            🧳 Com 1 mala 23kg (
+            {offer.checkedBagOption.fareType.replace(/^LATAM_/, "")}):{" "}
+            <span className="font-mono">
+              {offer.checkedBagOption.totalMilesRequired > 0
+                ? `${offer.checkedBagOption.totalMilesRequired.toLocaleString(
+                    "pt-BR"
+                  )} mi • `
+                : ""}
+              {formatBRL(offer.checkedBagOption.singFinalSalePriceTotal)} (+
+              {formatBRL(offer.checkedBagOption.extraSingPriceTotal)})
+            </span>
+          </div>
+        );
+      }
+      return null;
+    }
+
+    return (
+      <div className="mt-1.5 space-y-1.5">
+        {showBestCostBanner && adv && (
+          <div className="rounded-lg bg-emerald-50 border border-emerald-300 px-2 py-1 text-[10px] font-bold text-emerald-950 flex flex-wrap items-center gap-1">
+            <span>
+              ⚡ Melhor Custo da Passagem (Milhas + Dinheiro):{" "}
+              <strong className="font-mono">
+                {adv.milesRequired.toLocaleString("pt-BR")} mi +{" "}
+                {formatBRL(adv.cashCoPayTotalBrl)}
+              </strong>{" "}
+              na cia (Custo total {formatBRL(adv.combinedTotalCostBrl)})
+            </span>
+            {adv.savingsVsPureMilesBrl > 0 && (
+              <span className="px-1.5 py-0.2 rounded bg-emerald-700 text-white text-[9px] font-extrabold">
+                Economiza {formatBRL(adv.savingsVsPureMilesBrl)} vs. só milhas
+              </span>
+            )}
+            {adv.savingsVsPureCashBrl > 0 && (
+              <span className="px-1.5 py-0.2 rounded bg-teal-700 text-white text-[9px] font-extrabold">
+                -{formatBRL(adv.savingsVsPureCashBrl)} vs. só dinheiro
+              </span>
+            )}
+          </div>
+        )}
+
+        {hasMultipleOptions && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {options.map((opt) => {
+              const isActiveOpt =
+                offer.activeFareOptionId === opt.id ||
+                (!offer.activeFareOptionId &&
+                  opt.totalMilesRequired ===
+                    offer.pricingBreakdown.totalMilesRequired &&
+                  opt.cashCoPayTotalBrl ===
+                    (offer.pricingBreakdown.cashCoPayTotalBrl || 0));
+              const isSweetSpotOpt =
+                Boolean(adv?.isBestOverallCost) && adv?.fareOptionId === opt.id;
+
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSelectOfferFareOption(leg, offer, opt);
+                  }}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-bold transition ${
+                    isActiveOpt
+                      ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
+                      : isSweetSpotOpt
+                      ? "bg-emerald-50 hover:bg-emerald-100 border-emerald-400 text-emerald-950"
+                      : opt.checkedBagsIncluded >= 1
+                      ? "bg-teal-50/80 hover:bg-teal-100 border-teal-300 text-teal-950"
+                      : "bg-gray-50 hover:bg-gray-100 border-gray-300 text-gray-800"
+                  }`}
+                >
+                  <span>
+                    {isActiveOpt ? "✓ " : ""}
+                    {isSweetSpotOpt
+                      ? "⚡ "
+                      : opt.checkedBagsIncluded >= 1
+                      ? "🧳 "
+                      : "🎒 "}
+                    {opt.displayLabel}
+                    {opt.checkedBagsIncluded >= 1
+                      ? ` (${opt.checkedBagsIncluded}x23kg)`
+                      : ""}
+                    :
+                  </span>
+                  <span className="font-mono font-extrabold">
+                    {opt.totalMilesRequired > 0
+                      ? `${opt.totalMilesRequired.toLocaleString("pt-BR")} mi`
+                      : ""}
+                    {opt.cashCoPayTotalBrl > 0
+                      ? `${opt.totalMilesRequired > 0 ? " + " : ""}${formatBRL(
+                          opt.cashCoPayTotalBrl
+                        )}`
+                      : ""}
+                    {!milesOnlyMode
+                      ? ` (${formatBRL(opt.singFinalSalePriceTotal)})`
+                      : ""}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const applySelectedOffersToPricing = (
@@ -4642,67 +4922,78 @@ export default function AdminAssistedQuotesPage() {
                         <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                           {filteredOutboundOffers.slice(0, 25).map((o) => {
                             const selected = selectedOutboundOfferId === o.id;
+                            const selectOutboundCard = () => {
+                              setSelectedSelfTransferOut(null);
+                              setSelectedOutboundOfferId(o.id);
+                              if (selectedSelfTransferRet) {
+                                // Mantém a Volta por Conta caso esteja selecionada, trocando apenas a Ida p/ bilhete único
+                                const outMiles = o.pricingBreakdown.totalMilesRequired || 0;
+                                const outCost = o.pricingBreakdown.totalMilesCostWithTaxes || 0;
+                                const outSing = o.pricingBreakdown.singFinalSalePriceTotal || 0;
+                                const outDirect =
+                                  o.pricingBreakdown.airlineDirectCashPriceTotal || outSing;
+                                setAirline(o.operatingAirlineName);
+                                setFlightCode(o.flightNumber);
+                                setOutboundDepartureTime(o.departureTime);
+                                setOutboundArrivalTime(o.arrivalTime);
+                                setTotalMilesRequired(
+                                  String(Math.round(outMiles + selectedSelfTransferRet.totalMilesRequired))
+                                );
+                                setMilesCostTotal(
+                                  String(
+                                    Math.round(
+                                      (outCost + selectedSelfTransferRet.totalMilesCostWithTaxesBrl) * 100
+                                    ) / 100
+                                  )
+                                );
+                                setSingTotalPrice(
+                                  String(
+                                    Math.round(
+                                      (outSing + selectedSelfTransferRet.totalSingPriceBrl) * 100
+                                    ) / 100
+                                  )
+                                );
+                                setAirlineDirectReferencePrice(
+                                  String(
+                                    Math.round(
+                                      (outDirect + selectedSelfTransferRet.totalAirlineDirectCashBrl) * 100
+                                    ) / 100
+                                  )
+                                );
+                              } else {
+                                const ret =
+                                  tripType === "ROUND_TRIP"
+                                    ? returnOffers.find(
+                                        (r) => r.id === selectedReturnOfferId
+                                      ) ||
+                                      returnOffers[0] ||
+                                      null
+                                    : null;
+                                applySelectedOffersToPricing(o, ret);
+                              }
+                            };
+                            const outCoPay = Number(
+                              o.pricingBreakdown.cashCoPayTotalBrl || 0
+                            );
                             return (
-                              <button
+                              <div
                                 key={o.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedSelfTransferOut(null);
-                                  setSelectedOutboundOfferId(o.id);
-                                  if (selectedSelfTransferRet) {
-                                    // Mantém a Volta por Conta caso esteja selecionada, trocando apenas a Ida p/ bilhete único
-                                    const outMiles = o.pricingBreakdown.totalMilesRequired || 0;
-                                    const outCost = o.pricingBreakdown.totalMilesCostWithTaxes || 0;
-                                    const outSing = o.pricingBreakdown.singFinalSalePriceTotal || 0;
-                                    const outDirect =
-                                      o.pricingBreakdown.airlineDirectCashPriceTotal || outSing;
-                                    setAirline(o.operatingAirlineName);
-                                    setFlightCode(o.flightNumber);
-                                    setOutboundDepartureTime(o.departureTime);
-                                    setOutboundArrivalTime(o.arrivalTime);
-                                    setTotalMilesRequired(
-                                      String(Math.round(outMiles + selectedSelfTransferRet.totalMilesRequired))
-                                    );
-                                    setMilesCostTotal(
-                                      String(
-                                        Math.round(
-                                          (outCost + selectedSelfTransferRet.totalMilesCostWithTaxesBrl) * 100
-                                        ) / 100
-                                      )
-                                    );
-                                    setSingTotalPrice(
-                                      String(
-                                        Math.round(
-                                          (outSing + selectedSelfTransferRet.totalSingPriceBrl) * 100
-                                        ) / 100
-                                      )
-                                    );
-                                    setAirlineDirectReferencePrice(
-                                      String(
-                                        Math.round(
-                                          (outDirect + selectedSelfTransferRet.totalAirlineDirectCashBrl) * 100
-                                        ) / 100
-                                      )
-                                    );
-                                  } else {
-                                    const ret =
-                                      tripType === "ROUND_TRIP"
-                                        ? returnOffers.find(
-                                            (r) => r.id === selectedReturnOfferId
-                                          ) ||
-                                          returnOffers[0] ||
-                                          null
-                                        : null;
-                                    applySelectedOffersToPricing(o, ret);
+                                role="button"
+                                tabIndex={0}
+                                onClick={selectOutboundCard}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    selectOutboundCard();
                                   }
                                 }}
-                                className={`w-full text-left rounded-xl border p-3 transition flex flex-wrap items-center justify-between gap-2 text-xs ${
+                                className={`w-full text-left cursor-pointer rounded-xl border p-3 transition flex flex-wrap items-start justify-between gap-2 text-xs ${
                                   selected
                                     ? "border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/30"
                                     : "border-gray-200 bg-white hover:border-[#BD9472]"
                                 }`}
                               >
-                                <div>
+                                <div className="min-w-0 flex-1">
                                   <div className="font-extrabold text-[#172C3B] flex flex-wrap items-center gap-1.5">
                                     <span>{o.operatingAirlineName} •</span>
                                     <span className="font-mono text-orange-600">
@@ -4713,6 +5004,11 @@ export default function AdminAssistedQuotesPage() {
                                     ) > 0 && (
                                       <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 text-[9px] font-extrabold">
                                         🎯 {getMilesProgramLabel(o.loyaltyProgram)}
+                                      </span>
+                                    )}
+                                    {o.milesAndMoneyAdvantage?.isBestOverallCost && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold">
+                                        ⚡ Melhor Custo: Milhas + Dinheiro
                                       </span>
                                     )}
                                     {o.isSeparateTickets && (
@@ -4749,6 +5045,9 @@ export default function AdminAssistedQuotesPage() {
                                             o.pricingBreakdown.totalMilesRequired || 0
                                           ).toLocaleString("pt-BR")}{" "}
                                           milhas
+                                          {outCoPay > 0
+                                            ? ` + ${formatBRL(outCoPay)} (cia)`
+                                            : ""}
                                         </strong>
                                         {Math.max(
                                           1,
@@ -4789,28 +5088,9 @@ export default function AdminAssistedQuotesPage() {
                                       </>
                                     )}
                                   </div>
-                                  {o.checkedBagOption && (
-                                    <div className="text-[10px] font-bold text-teal-800 mt-0.5">
-                                      🧳 Com 1 mala 23kg (
-                                      {o.checkedBagOption.fareType.replace(
-                                        /^LATAM_/,
-                                        ""
-                                      )}
-                                      ):{" "}
-                                      <span className="font-mono">
-                                        {formatBRL(
-                                          o.checkedBagOption.singFinalSalePriceTotal
-                                        )}{" "}
-                                        (+
-                                        {formatBRL(
-                                          o.checkedBagOption.extraSingPriceTotal
-                                        )}
-                                        )
-                                      </span>
-                                    </div>
-                                  )}
+                                  {renderInteractiveFareOptionsPills("OUTBOUND", o)}
                                 </div>
-                                <div className="text-right">
+                                <div className="text-right shrink-0">
                                   {milesOnlyMode &&
                                   Number(
                                     o.pricingBreakdown.totalMilesRequired || 0
@@ -4822,6 +5102,11 @@ export default function AdminAssistedQuotesPage() {
                                         ).toLocaleString("pt-BR")}{" "}
                                         mi
                                       </div>
+                                      {outCoPay > 0 && (
+                                        <div className="text-[10px] font-mono font-extrabold text-amber-800">
+                                          + {formatBRL(outCoPay)} (cia)
+                                        </div>
+                                      )}
                                       <div className="text-[10px] font-mono font-bold text-gray-700">
                                         + Taxas:{" "}
                                         {formatBRL(
@@ -4907,7 +5192,7 @@ export default function AdminAssistedQuotesPage() {
                                     </>
                                   )}
                                 </div>
-                              </button>
+                              </div>
                             );
                           })}
                         </div>
@@ -4922,64 +5207,75 @@ export default function AdminAssistedQuotesPage() {
                           <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                             {filteredReturnOffers.slice(0, 25).map((r) => {
                               const selected = selectedReturnOfferId === r.id;
+                              const selectReturnCard = () => {
+                                setSelectedSelfTransferRet(null);
+                                setSelectedReturnOfferId(r.id);
+                                if (selectedSelfTransferOut) {
+                                  const retMiles = r.pricingBreakdown.totalMilesRequired || 0;
+                                  const retCost = r.pricingBreakdown.totalMilesCostWithTaxes || 0;
+                                  const retSing = r.pricingBreakdown.singFinalSalePriceTotal || 0;
+                                  const retDirect =
+                                    r.pricingBreakdown.airlineDirectCashPriceTotal || retSing;
+                                  setReturnAirline(r.operatingAirlineName);
+                                  setReturnFlightCode(r.flightNumber);
+                                  setReturnDepartureTime(r.departureTime);
+                                  setReturnArrivalTime(r.arrivalTime);
+                                  setTotalMilesRequired(
+                                    String(Math.round(selectedSelfTransferOut.totalMilesRequired + retMiles))
+                                  );
+                                  setMilesCostTotal(
+                                    String(
+                                      Math.round(
+                                        (selectedSelfTransferOut.totalMilesCostWithTaxesBrl + retCost) * 100
+                                      ) / 100
+                                    )
+                                  );
+                                  setSingTotalPrice(
+                                    String(
+                                      Math.round(
+                                        (selectedSelfTransferOut.totalSingPriceBrl + retSing) * 100
+                                      ) / 100
+                                    )
+                                  );
+                                  setAirlineDirectReferencePrice(
+                                    String(
+                                      Math.round(
+                                        (selectedSelfTransferOut.totalAirlineDirectCashBrl + retDirect) * 100
+                                      ) / 100
+                                    )
+                                  );
+                                } else {
+                                  const out =
+                                    outboundOffers.find(
+                                      (o) => o.id === selectedOutboundOfferId
+                                    ) ||
+                                    outboundOffers[0] ||
+                                    null;
+                                  applySelectedOffersToPricing(out, r);
+                                }
+                              };
+                              const retCoPay = Number(
+                                r.pricingBreakdown.cashCoPayTotalBrl || 0
+                              );
                               return (
-                                <button
+                                <div
                                   key={r.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedSelfTransferRet(null);
-                                    setSelectedReturnOfferId(r.id);
-                                    if (selectedSelfTransferOut) {
-                                      const retMiles = r.pricingBreakdown.totalMilesRequired || 0;
-                                      const retCost = r.pricingBreakdown.totalMilesCostWithTaxes || 0;
-                                      const retSing = r.pricingBreakdown.singFinalSalePriceTotal || 0;
-                                      const retDirect =
-                                        r.pricingBreakdown.airlineDirectCashPriceTotal || retSing;
-                                      setReturnAirline(r.operatingAirlineName);
-                                      setReturnFlightCode(r.flightNumber);
-                                      setReturnDepartureTime(r.departureTime);
-                                      setReturnArrivalTime(r.arrivalTime);
-                                      setTotalMilesRequired(
-                                        String(Math.round(selectedSelfTransferOut.totalMilesRequired + retMiles))
-                                      );
-                                      setMilesCostTotal(
-                                        String(
-                                          Math.round(
-                                            (selectedSelfTransferOut.totalMilesCostWithTaxesBrl + retCost) * 100
-                                          ) / 100
-                                        )
-                                      );
-                                      setSingTotalPrice(
-                                        String(
-                                          Math.round(
-                                            (selectedSelfTransferOut.totalSingPriceBrl + retSing) * 100
-                                          ) / 100
-                                        )
-                                      );
-                                      setAirlineDirectReferencePrice(
-                                        String(
-                                          Math.round(
-                                            (selectedSelfTransferOut.totalAirlineDirectCashBrl + retDirect) * 100
-                                          ) / 100
-                                        )
-                                      );
-                                    } else {
-                                      const out =
-                                        outboundOffers.find(
-                                          (o) => o.id === selectedOutboundOfferId
-                                        ) ||
-                                        outboundOffers[0] ||
-                                        null;
-                                      applySelectedOffersToPricing(out, r);
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={selectReturnCard}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      selectReturnCard();
                                     }
                                   }}
-                                  className={`w-full text-left rounded-xl border p-3 transition flex flex-wrap items-center justify-between gap-2 text-xs ${
+                                  className={`w-full text-left cursor-pointer rounded-xl border p-3 transition flex flex-wrap items-start justify-between gap-2 text-xs ${
                                     selected
                                       ? "border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/30"
                                       : "border-gray-200 bg-white hover:border-[#BD9472]"
                                   }`}
                                 >
-                                  <div>
+                                  <div className="min-w-0 flex-1">
                                     <div className="font-extrabold text-[#172C3B] flex flex-wrap items-center gap-1.5">
                                       <span>{r.operatingAirlineName} •</span>
                                       <span className="font-mono text-orange-600">
@@ -4990,6 +5286,11 @@ export default function AdminAssistedQuotesPage() {
                                       ) > 0 && (
                                         <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 text-[9px] font-extrabold">
                                           🎯 {getMilesProgramLabel(r.loyaltyProgram)}
+                                        </span>
+                                      )}
+                                      {r.milesAndMoneyAdvantage?.isBestOverallCost && (
+                                        <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold">
+                                          ⚡ Melhor Custo: Milhas + Dinheiro
                                         </span>
                                       )}
                                       {r.isSeparateTickets && (
@@ -5027,6 +5328,9 @@ export default function AdminAssistedQuotesPage() {
                                                 0
                                             ).toLocaleString("pt-BR")}{" "}
                                             milhas
+                                            {retCoPay > 0
+                                              ? ` + ${formatBRL(retCoPay)} (cia)`
+                                              : ""}
                                           </strong>
                                           {Math.max(
                                             1,
@@ -5067,28 +5371,9 @@ export default function AdminAssistedQuotesPage() {
                                         </>
                                       )}
                                     </div>
-                                    {r.checkedBagOption && (
-                                      <div className="text-[10px] font-bold text-teal-800 mt-0.5">
-                                        🧳 Com 1 mala 23kg (
-                                        {r.checkedBagOption.fareType.replace(
-                                          /^LATAM_/,
-                                          ""
-                                        )}
-                                        ):{" "}
-                                        <span className="font-mono">
-                                          {formatBRL(
-                                            r.checkedBagOption.singFinalSalePriceTotal
-                                          )}{" "}
-                                          (+
-                                          {formatBRL(
-                                            r.checkedBagOption.extraSingPriceTotal
-                                          )}
-                                          )
-                                        </span>
-                                      </div>
-                                    )}
+                                    {renderInteractiveFareOptionsPills("RETURN", r)}
                                   </div>
-                                  <div className="text-right">
+                                  <div className="text-right shrink-0">
                                     {milesOnlyMode &&
                                     Number(
                                       r.pricingBreakdown.totalMilesRequired || 0
@@ -5100,6 +5385,11 @@ export default function AdminAssistedQuotesPage() {
                                           ).toLocaleString("pt-BR")}{" "}
                                           mi
                                         </div>
+                                        {retCoPay > 0 && (
+                                          <div className="text-[10px] font-mono font-extrabold text-amber-800">
+                                            + {formatBRL(retCoPay)} (cia)
+                                          </div>
+                                        )}
                                         <div className="text-[10px] font-mono font-bold text-gray-700">
                                           + Taxas:{" "}
                                           {formatBRL(
@@ -5198,7 +5488,7 @@ export default function AdminAssistedQuotesPage() {
                                       </>
                                     )}
                                   </div>
-                                </button>
+                                </div>
                               );
                             })}
                           </div>
@@ -5735,8 +6025,23 @@ export default function AdminAssistedQuotesPage() {
                                 ?.boardingTaxesTotal || 0
                             )
                           : 0;
+                      const outCoPay = Number(
+                        activeSelectedOutboundOffer.pricingBreakdown
+                          ?.cashCoPayTotalBrl || 0
+                      );
+                      const retCoPay =
+                        !isCombinedRt && activeSelectedReturnOffer
+                          ? Number(
+                              activeSelectedReturnOffer.pricingBreakdown
+                                ?.cashCoPayTotalBrl || 0
+                            )
+                          : 0;
+                      const sumCoPay =
+                        Math.round((outCoPay + retCoPay) * 100) / 100;
                       const sumTaxes =
                         Math.round((outTax + retTax) * 100) / 100;
+                      const clientCashOutlay =
+                        Math.round((sumTaxes + sumCoPay) * 100) / 100;
                       const outProg = getMilesProgramLabel(
                         activeSelectedOutboundOffer.loyaltyProgram
                       );
@@ -5771,7 +6076,14 @@ export default function AdminAssistedQuotesPage() {
                                 ? ` (${Math.round(
                                     sumMiles / paidSeats
                                   ).toLocaleString("pt-BR")} mi/pax)`
-                                : ""}{" "}
+                                : ""}
+                              {sumCoPay > 0 && (
+                                <>
+                                  {" "}
+                                  + Parcela Cia:{" "}
+                                  <strong>{formatBRL(sumCoPay)}</strong>
+                                </>
+                              )}{" "}
                               + Taxas de embarque:{" "}
                               <strong>{formatBRL(sumTaxes)}</strong>
                             </div>
@@ -5780,7 +6092,7 @@ export default function AdminAssistedQuotesPage() {
                             type="button"
                             onClick={() => {
                               setTotalMilesRequired(String(sumMiles));
-                              setMilesCostTotal(String(sumTaxes));
+                              setMilesCostTotal(String(clientCashOutlay));
                               const summaryNote = `Emissão c/ milhas próprias (${progSummary}): ${sumMiles.toLocaleString(
                                 "pt-BR"
                               )} milhas totais${
@@ -5788,6 +6100,10 @@ export default function AdminAssistedQuotesPage() {
                                   ? ` (${Math.round(
                                       sumMiles / paidSeats
                                     ).toLocaleString("pt-BR")} mi/pax)`
+                                  : ""
+                              }${
+                                sumCoPay > 0
+                                  ? ` + ${formatBRL(sumCoPay)} parcela em dinheiro na cia`
                                   : ""
                               } + ${formatBRL(sumTaxes)} de taxas de embarque.`;
                               if (!clientRequestNotes.includes("milhas próprias")) {
@@ -5799,18 +6115,85 @@ export default function AdminAssistedQuotesPage() {
                               }
                               setFeedbackMsg(
                                 `Modo Milhas Próprias aplicado no custo (${formatBRL(
-                                  sumTaxes
-                                )} apenas de taxas de embarque, sem custo de milheiro Sing). Defina em "Valor Final Proposto Sing" as taxas + assessoria ou o valor da consultoria.`
+                                  clientCashOutlay
+                                )} de desembolso em R$ na cia, sem custo de milheiro Sing). Defina em "Valor Final Proposto Sing" as taxas + assessoria ou o valor da consultoria.`
                               );
                             }}
                             className="px-3 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-extrabold transition shrink-0 shadow-2xs"
                           >
-                            Aplicar Milhas Próprias (Custo = Só Taxas {formatBRL(sumTaxes)})
+                            Aplicar Milhas Próprias (Custo ={" "}
+                            {sumCoPay > 0 ? "Parcela+Taxas " : "Só Taxas "}
+                            {formatBRL(clientCashOutlay)})
                           </button>
                         </div>
                       );
                     })()
                   )}
+
+                  {!milesOnlyMode &&
+                    ((Number(
+                      activeSelectedOutboundOffer?.pricingBreakdown
+                        ?.cashCoPayTotalBrl || 0
+                    ) > 0 &&
+                      activeSelectedOutboundOffer?.milesAndMoneyAdvantage
+                        ?.isBestOverallCost) ||
+                      (Number(
+                        activeSelectedReturnOffer?.pricingBreakdown
+                          ?.cashCoPayTotalBrl || 0
+                      ) > 0 &&
+                        activeSelectedReturnOffer?.milesAndMoneyAdvantage
+                          ?.isBestOverallCost)) && (
+                      <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 px-3.5 py-2.5 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-extrabold">
+                          ⚡ Melhor Custo da Passagem Detectado via Milhas + Dinheiro
+                        </div>
+                        <div className="text-[11px] font-mono text-emerald-900">
+                          {Number(
+                            activeSelectedOutboundOffer?.pricingBreakdown
+                              ?.cashCoPayTotalBrl || 0
+                          ) > 0 && (
+                            <span>
+                              Ida:{" "}
+                              <strong>
+                                {Number(
+                                  activeSelectedOutboundOffer?.pricingBreakdown
+                                    ?.totalMilesRequired || 0
+                                ).toLocaleString("pt-BR")}{" "}
+                                mi +{" "}
+                                {formatBRL(
+                                  Number(
+                                    activeSelectedOutboundOffer?.pricingBreakdown
+                                      ?.cashCoPayTotalBrl || 0
+                                  )
+                                )}
+                              </strong>{" "}
+                            </span>
+                          )}
+                          {tripType === "ROUND_TRIP" &&
+                            Number(
+                              activeSelectedReturnOffer?.pricingBreakdown
+                                ?.cashCoPayTotalBrl || 0
+                            ) > 0 && (
+                              <span>
+                                • Volta:{" "}
+                                <strong>
+                                  {Number(
+                                    activeSelectedReturnOffer?.pricingBreakdown
+                                      ?.totalMilesRequired || 0
+                                  ).toLocaleString("pt-BR")}{" "}
+                                  mi +{" "}
+                                  {formatBRL(
+                                    Number(
+                                      activeSelectedReturnOffer?.pricingBreakdown
+                                        ?.cashCoPayTotalBrl || 0
+                                    )
+                                  )}
+                                </strong>
+                              </span>
+                            )}
+                        </div>
+                      </div>
+                    )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                     <div>
