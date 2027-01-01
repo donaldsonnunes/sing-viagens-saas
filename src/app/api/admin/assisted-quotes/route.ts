@@ -716,6 +716,14 @@ export async function POST(request: Request) {
         .filter(Boolean)
         .join("\n");
 
+      const combinedAirlineLabel =
+        quote.tripType === "ROUND_TRIP" &&
+        quote.returnAirline &&
+        quote.returnAirline.trim().toLowerCase() !==
+          String(quote.airline || "").trim().toLowerCase()
+          ? `${quote.airline || "Cia Ida"} (Ida) + ${quote.returnAirline} (Volta)`
+          : quote.airline || "A Definir";
+
       const newOrder: PurchaseOrderItem = {
         id: orderId,
         pnr: "AGUARDANDO",
@@ -728,8 +736,8 @@ export async function POST(request: Request) {
         airline: isOnlyHotel
           ? `Hotel: ${hotel!.hotelName}`
           : hotel
-          ? `${quote.airline || "Aéreo"} + 🏨 ${hotel.hotelName}`
-          : quote.airline || "A Definir",
+          ? `${combinedAirlineLabel} + 🏨 ${hotel.hotelName}`
+          : combinedAirlineLabel,
         origin: quote.origin,
         destination: quote.destination,
         originCity: quote.originCity || quote.origin,

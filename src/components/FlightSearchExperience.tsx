@@ -615,9 +615,10 @@ export function FlightSearchExperience({
       return;
     }
 
-    // Ida e Volta: Passo 1 seleciona Ida -> recolhe Ida, mostra só Volta e rola para o topo da Volta
+    // Ida e Volta: Passo 1 seleciona Ida -> reseta filtro de cia para que a Volta permita livre escolha de qualquer outra cia!
     if (!selectedOutboundOffer) {
       setSelectedOutboundOffer(offer);
+      setSelectedAirlineFilter("ALL");
       setShowOffersWhileClosedMobile(false);
       setTimeout(() => {
         resultsTopRef.current?.scrollIntoView({

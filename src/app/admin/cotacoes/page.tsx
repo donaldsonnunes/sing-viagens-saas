@@ -261,7 +261,10 @@ export default function AdminAssistedQuotesPage() {
     null
   );
   const [selectedReturnOfferId, setSelectedReturnOfferId] = useState<string | null>(null);
-  const [selectedAirlineFilter, setSelectedAirlineFilter] = useState<string>("ALL");
+  const [selectedOutboundAirlineFilter, setSelectedOutboundAirlineFilter] =
+    useState<string>("ALL");
+  const [selectedReturnAirlineFilter, setSelectedReturnAirlineFilter] =
+    useState<string>("ALL");
   const [milesOnlyMode, setMilesOnlyMode] = useState<boolean>(false);
   const [selectedMilesPrograms, setSelectedMilesPrograms] = useState<
     SelectableMilesProgramCode[]
@@ -427,7 +430,8 @@ export default function AdminAssistedQuotesPage() {
 
       const hasPrefill = Boolean(pOrigin || pDest || pName || pPhone || pEmail || pNotes);
       if (hasPrefill) {
-        setSelectedAirlineFilter("ALL");
+        setSelectedOutboundAirlineFilter("ALL");
+    setSelectedReturnAirlineFilter("ALL");
     setActiveTab("NEW");
         if (pOrigin) setOrigin(pOrigin);
         if (pDest && (!pOrigin || !isSameCityAirports(pOrigin, pDest))) {
@@ -633,7 +637,8 @@ export default function AdminAssistedQuotesPage() {
     setRealCalendarRouteKey("");
     setLastSearchSavedAt(null);
     setIsRestoredSnapshot(false);
-    setSelectedAirlineFilter("ALL");
+    setSelectedOutboundAirlineFilter("ALL");
+    setSelectedReturnAirlineFilter("ALL");
     setMilesOnlyMode(false);
     setSelectedMilesPrograms([]);
     setSelectedOutboundOfferId(null);
@@ -884,7 +889,8 @@ export default function AdminAssistedQuotesPage() {
       setIsRestoredSnapshot(false);
     }
 
-    setSelectedAirlineFilter("ALL");
+    setSelectedOutboundAirlineFilter("ALL");
+    setSelectedReturnAirlineFilter("ALL");
     setActiveTab("NEW");
     setFeedbackMsg(`Editando cotação ${q.id}.`);
     setErrorMsg("");
@@ -1486,7 +1492,8 @@ export default function AdminAssistedQuotesPage() {
         : [];
       setOutboundOffers(outs);
       setReturnOffers(rets);
-      setSelectedAirlineFilter("ALL");
+      setSelectedOutboundAirlineFilter("ALL");
+    setSelectedReturnAirlineFilter("ALL");
       setFixedAwardOpps(
         Array.isArray(data.fixedAwardOpportunities) ? data.fixedAwardOpportunities : []
       );
@@ -1755,7 +1762,8 @@ export default function AdminAssistedQuotesPage() {
         : [];
       setOutboundOffers(outs);
       setReturnOffers(rets);
-      setSelectedAirlineFilter("ALL");
+      setSelectedOutboundAirlineFilter("ALL");
+    setSelectedReturnAirlineFilter("ALL");
       setFixedAwardOpps(
         Array.isArray(data.fixedAwardOpportunities)
           ? data.fixedAwardOpportunities
@@ -2821,12 +2829,12 @@ export default function AdminAssistedQuotesPage() {
       : 0;
   }, [effectiveTotalSingBrl, effectiveTotalReferenceBrl]);
 
-  const availableAirlinesInSearch = useMemo(() => {
+  const buildAvailableAirlinesSummary = (list: FlightOfferResult[]) => {
     const map = new Map<
       string,
       { name: string; count: number; lowestBrl: number; lowestMiles: number }
     >();
-    for (const o of outboundOffers) {
+    for (const o of list) {
       const name = String(
         o.operatingAirlineName || o.operatingAirlineCode || "Cia"
       ).trim();
@@ -2851,23 +2859,33 @@ export default function AdminAssistedQuotesPage() {
       }
       return a.lowestBrl - b.lowestBrl;
     });
-  }, [outboundOffers, milesOnlyMode]);
+  };
+
+  const availableOutboundAirlines = useMemo(
+    () => buildAvailableAirlinesSummary(outboundOffers),
+    [outboundOffers, milesOnlyMode]
+  );
+
+  const availableReturnAirlines = useMemo(
+    () => buildAvailableAirlinesSummary(returnOffers),
+    [returnOffers, milesOnlyMode]
+  );
 
   const filteredOutboundOffers = useMemo(() => {
-    if (selectedAirlineFilter === "ALL") return outboundOffers;
+    if (selectedOutboundAirlineFilter === "ALL") return outboundOffers;
     const matches = outboundOffers.filter(
-      (o) => o.operatingAirlineName === selectedAirlineFilter
+      (o) => o.operatingAirlineName === selectedOutboundAirlineFilter
     );
     return matches.length > 0 ? matches : outboundOffers;
-  }, [outboundOffers, selectedAirlineFilter]);
+  }, [outboundOffers, selectedOutboundAirlineFilter]);
 
   const filteredReturnOffers = useMemo(() => {
-    if (selectedAirlineFilter === "ALL") return returnOffers;
+    if (selectedReturnAirlineFilter === "ALL") return returnOffers;
     const matches = returnOffers.filter(
-      (r) => r.operatingAirlineName === selectedAirlineFilter
+      (r) => r.operatingAirlineName === selectedReturnAirlineFilter
     );
     return matches.length > 0 ? matches : returnOffers;
-  }, [returnOffers, selectedAirlineFilter]);
+  }, [returnOffers, selectedReturnAirlineFilter]);
 
   const activeSelectedOutboundOffer = useMemo(
     () =>
@@ -4802,111 +4820,18 @@ export default function AdminAssistedQuotesPage() {
                         </div>
                       )}
 
-                      {/* Radio Dinâmico com as Companhias Aéreas retornadas na pesquisa */}
-                      {availableAirlinesInSearch.length > 0 && (
-                        <div
-                          role="radiogroup"
-                          aria-label="Filtrar voos por companhia aérea"
-                          className="rounded-xl bg-[#FAF8F5] border border-gray-200 p-2.5 flex flex-wrap items-center gap-2"
-                        >
-                          <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B] mr-1">
-                            Cias na pesquisa:
+                      {tripType === "ROUND_TRIP" && returnOffers.length > 0 && (
+                        <div className="rounded-xl bg-sky-50/75 border border-sky-200 px-3 py-2 text-[11px] font-semibold text-sky-950 flex flex-wrap items-center gap-1.5">
+                          <span>✈️</span>
+                          <span>
+                            <strong>Combinação Livre de Cias:</strong> Ida e Volta são 100% independentes — você pode selecionar uma cia/programa na Ida e outra diferente na Volta.
                           </span>
-                          <label
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition ${
-                              selectedAirlineFilter === "ALL"
-                                ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
-                                : "bg-white border-gray-300 text-gray-700 hover:border-[#BD9472]"
-                            }`}
-                          >
-                            <input
-                              type="radio"
-                              name="attendant-airline-filter"
-                              value="ALL"
-                              checked={selectedAirlineFilter === "ALL"}
-                              onChange={() => setSelectedAirlineFilter("ALL")}
-                              className="accent-[#BD9472] w-3.5 h-3.5"
-                            />
-                            <span>Todas ({outboundOffers.length})</span>
-                          </label>
-
-                          {availableAirlinesInSearch.map((air) => {
-                            const isChecked = selectedAirlineFilter === air.name;
-                            return (
-                              <label
-                                key={air.name}
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition ${
-                                  isChecked
-                                    ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
-                                    : "bg-white border-gray-300 text-gray-800 hover:border-[#BD9472]"
-                                }`}
-                              >
-                                <input
-                                  type="radio"
-                                  name="attendant-airline-filter"
-                                  value={air.name}
-                                  checked={isChecked}
-                                  onChange={() => {
-                                    setSelectedAirlineFilter(air.name);
-                                    const bestOut =
-                                      outboundOffers.find(
-                                        (o) =>
-                                          o.id === selectedOutboundOfferId &&
-                                          o.operatingAirlineName === air.name
-                                      ) ||
-                                      outboundOffers.find(
-                                        (o) => o.operatingAirlineName === air.name
-                                      ) ||
-                                      null;
-                                    const bestRet =
-                                      tripType === "ROUND_TRIP"
-                                        ? returnOffers.find(
-                                            (r) =>
-                                              r.id === selectedReturnOfferId &&
-                                              r.operatingAirlineName === air.name
-                                          ) ||
-                                          returnOffers.find(
-                                            (r) => r.operatingAirlineName === air.name
-                                          ) ||
-                                          returnOffers.find(
-                                            (r) => r.id === selectedReturnOfferId
-                                          ) ||
-                                          returnOffers[0] ||
-                                          null
-                                        : null;
-                                    if (bestOut) {
-                                      setSelectedOutboundOfferId(bestOut.id);
-                                      if (bestRet) setSelectedReturnOfferId(bestRet.id);
-                                      applySelectedOffersToPricing(bestOut, bestRet);
-                                    }
-                                  }}
-                                  className="accent-[#BD9472] w-3.5 h-3.5"
-                                />
-                                <span>{air.name}</span>
-                                <span
-                                  className={`font-mono text-[10px] ${
-                                    isChecked
-                                      ? "text-[#BD9472]"
-                                      : milesOnlyMode
-                                      ? "text-indigo-700"
-                                      : "text-emerald-700"
-                                  }`}
-                                >
-                                  ({air.count} •{" "}
-                                  {milesOnlyMode && air.lowestMiles > 0
-                                    ? `${air.lowestMiles.toLocaleString("pt-BR")} mi`
-                                    : formatBRL(air.lowestBrl)}
-                                  )
-                                </span>
-                              </label>
-                            );
-                          })}
                         </div>
                       )}
 
                     <div
                       className={`grid grid-cols-1 ${
-                        tripType === "ROUND_TRIP" && filteredReturnOffers.length > 0
+                        tripType === "ROUND_TRIP" && returnOffers.length > 0
                           ? "lg:grid-cols-2"
                           : ""
                       } gap-4`}
@@ -4915,10 +4840,116 @@ export default function AdminAssistedQuotesPage() {
                       <div className="space-y-2">
                         <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B]">
                           Selecione o Voo de Ida ({origin} → {destination})
-                          {selectedAirlineFilter !== "ALL"
-                            ? ` • ${selectedAirlineFilter}`
+                          {selectedOutboundAirlineFilter !== "ALL"
+                            ? ` • ${selectedOutboundAirlineFilter}`
                             : ""}
                         </div>
+
+                        {availableOutboundAirlines.length > 0 && (
+                          <div
+                            role="radiogroup"
+                            aria-label="Filtrar voos de ida por companhia aérea"
+                            className="rounded-xl bg-[#FAF8F5] border border-gray-200 p-2 flex flex-wrap items-center gap-1.5"
+                          >
+                            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#172C3B] mr-0.5">
+                              Cias na Ida:
+                            </span>
+                            <label
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                                selectedOutboundAirlineFilter === "ALL"
+                                  ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
+                                  : "bg-white border-gray-300 text-gray-700 hover:border-[#BD9472]"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="attendant-outbound-airline-filter"
+                                value="ALL"
+                                checked={selectedOutboundAirlineFilter === "ALL"}
+                                onChange={() =>
+                                  setSelectedOutboundAirlineFilter("ALL")
+                                }
+                                className="accent-[#BD9472] w-3 h-3"
+                              />
+                              <span>Todas ({outboundOffers.length})</span>
+                            </label>
+
+                            {availableOutboundAirlines.map((air) => {
+                              const isChecked =
+                                selectedOutboundAirlineFilter === air.name;
+                              return (
+                                <label
+                                  key={air.name}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                                    isChecked
+                                      ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
+                                      : "bg-white border-gray-300 text-gray-800 hover:border-[#BD9472]"
+                                  }`}
+                                >
+                                  <input
+                                    type="radio"
+                                    name="attendant-outbound-airline-filter"
+                                    value={air.name}
+                                    checked={isChecked}
+                                    onChange={() => {
+                                      setSelectedOutboundAirlineFilter(air.name);
+                                      const bestOut =
+                                        outboundOffers.find(
+                                          (o) =>
+                                            o.id === selectedOutboundOfferId &&
+                                            o.operatingAirlineName === air.name
+                                        ) ||
+                                        outboundOffers.find(
+                                          (o) =>
+                                            o.operatingAirlineName === air.name
+                                        ) ||
+                                        null;
+                                      // Mantém a Volta selecionada intacta (não atrela Ida e Volta à mesma cia!)
+                                      const currentRet =
+                                        tripType === "ROUND_TRIP"
+                                          ? returnOffers.find(
+                                              (r) =>
+                                                r.id === selectedReturnOfferId
+                                            ) ||
+                                            returnOffers[0] ||
+                                            null
+                                          : null;
+                                      if (bestOut) {
+                                        setSelectedSelfTransferOut(null);
+                                        setSelectedOutboundOfferId(bestOut.id);
+                                        if (!selectedSelfTransferRet) {
+                                          applySelectedOffersToPricing(
+                                            bestOut,
+                                            currentRet
+                                          );
+                                        }
+                                      }
+                                    }}
+                                    className="accent-[#BD9472] w-3 h-3"
+                                  />
+                                  <span>{air.name}</span>
+                                  <span
+                                    className={`font-mono text-[10px] ${
+                                      isChecked
+                                        ? "text-[#BD9472]"
+                                        : milesOnlyMode
+                                        ? "text-indigo-700"
+                                        : "text-emerald-700"
+                                    }`}
+                                  >
+                                    ({air.count} •{" "}
+                                    {milesOnlyMode && air.lowestMiles > 0
+                                      ? `${air.lowestMiles.toLocaleString(
+                                          "pt-BR"
+                                        )} mi`
+                                      : formatBRL(air.lowestBrl)}
+                                    )
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
                         <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                           {filteredOutboundOffers.slice(0, 25).map((o) => {
                             const selected = selectedOutboundOfferId === o.id;
@@ -5199,11 +5230,118 @@ export default function AdminAssistedQuotesPage() {
                       </div>
 
                       {/* Lista de Voos de Volta */}
-                      {tripType === "ROUND_TRIP" && filteredReturnOffers.length > 0 && (
+                      {tripType === "ROUND_TRIP" && returnOffers.length > 0 && (
                         <div className="space-y-2">
                           <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#172C3B]">
                             Selecione o Voo de Volta ({destination} → {origin})
+                            {selectedReturnAirlineFilter !== "ALL"
+                              ? ` • ${selectedReturnAirlineFilter}`
+                              : ""}
                           </div>
+
+                          {availableReturnAirlines.length > 0 && (
+                            <div
+                              role="radiogroup"
+                              aria-label="Filtrar voos de volta por companhia aérea"
+                              className="rounded-xl bg-[#FAF8F5] border border-gray-200 p-2 flex flex-wrap items-center gap-1.5"
+                            >
+                              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#172C3B] mr-0.5">
+                                Cias na Volta:
+                              </span>
+                              <label
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                                  selectedReturnAirlineFilter === "ALL"
+                                    ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
+                                    : "bg-white border-gray-300 text-gray-700 hover:border-[#BD9472]"
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name="attendant-return-airline-filter"
+                                  value="ALL"
+                                  checked={selectedReturnAirlineFilter === "ALL"}
+                                  onChange={() =>
+                                    setSelectedReturnAirlineFilter("ALL")
+                                  }
+                                  className="accent-[#BD9472] w-3 h-3"
+                                />
+                                <span>Todas ({returnOffers.length})</span>
+                              </label>
+
+                              {availableReturnAirlines.map((air) => {
+                                const isChecked =
+                                  selectedReturnAirlineFilter === air.name;
+                                return (
+                                  <label
+                                    key={air.name}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                                      isChecked
+                                        ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
+                                        : "bg-white border-gray-300 text-gray-800 hover:border-[#BD9472]"
+                                    }`}
+                                  >
+                                    <input
+                                      type="radio"
+                                      name="attendant-return-airline-filter"
+                                      value={air.name}
+                                      checked={isChecked}
+                                      onChange={() => {
+                                        setSelectedReturnAirlineFilter(air.name);
+                                        const bestRet =
+                                          returnOffers.find(
+                                            (r) =>
+                                              r.id === selectedReturnOfferId &&
+                                              r.operatingAirlineName === air.name
+                                          ) ||
+                                          returnOffers.find(
+                                            (r) =>
+                                              r.operatingAirlineName === air.name
+                                          ) ||
+                                          null;
+                                        // Mantém a Ida selecionada intacta (não atrela Volta e Ida à mesma cia!)
+                                        const currentOut =
+                                          outboundOffers.find(
+                                            (o) =>
+                                              o.id === selectedOutboundOfferId
+                                          ) ||
+                                          outboundOffers[0] ||
+                                          null;
+                                        if (bestRet) {
+                                          setSelectedSelfTransferRet(null);
+                                          setSelectedReturnOfferId(bestRet.id);
+                                          if (!selectedSelfTransferOut) {
+                                            applySelectedOffersToPricing(
+                                              currentOut,
+                                              bestRet
+                                            );
+                                          }
+                                        }
+                                      }}
+                                      className="accent-[#BD9472] w-3 h-3"
+                                    />
+                                    <span>{air.name}</span>
+                                    <span
+                                      className={`font-mono text-[10px] ${
+                                        isChecked
+                                          ? "text-[#BD9472]"
+                                          : milesOnlyMode
+                                          ? "text-indigo-700"
+                                          : "text-emerald-700"
+                                      }`}
+                                    >
+                                      ({air.count} •{" "}
+                                      {milesOnlyMode && air.lowestMiles > 0
+                                        ? `${air.lowestMiles.toLocaleString(
+                                            "pt-BR"
+                                          )} mi`
+                                        : formatBRL(air.lowestBrl)}
+                                      )
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
                           <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                             {filteredReturnOffers.slice(0, 25).map((r) => {
                               const selected = selectedReturnOfferId === r.id;
@@ -5984,7 +6122,13 @@ export default function AdminAssistedQuotesPage() {
                         <span>
                           Ida: {airline} ({flightCode} • {outboundDepartureTime})
                           {tripType === "ROUND_TRIP" && returnFlightCode
-                            ? ` + Volta: ${returnFlightCode} (${returnDepartureTime})`
+                            ? ` + Volta: ${
+                                returnAirline &&
+                                returnAirline.trim().toLowerCase() !==
+                                  airline.trim().toLowerCase()
+                                  ? `${returnAirline} (`
+                                  : "("
+                              }${returnFlightCode} • ${returnDepartureTime})`
                             : ""}
                         </span>
                       </div>
