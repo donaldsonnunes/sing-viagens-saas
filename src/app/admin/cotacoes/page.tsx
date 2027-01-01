@@ -54,6 +54,13 @@ import {
   FormattedIntegerInput,
 } from "@/components/FormattedValueInputs";
 import {
+  BRAZIL_MILES_PROGRAM_CODES,
+  getMilesProgramLabel,
+  MILES_PROGRAMS_CATALOG,
+  normalizeSelectedMilesPrograms,
+  type SelectableMilesProgramCode,
+} from "@/lib/milesProgramsCatalog";
+import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
@@ -252,6 +259,10 @@ export default function AdminAssistedQuotesPage() {
   );
   const [selectedReturnOfferId, setSelectedReturnOfferId] = useState<string | null>(null);
   const [selectedAirlineFilter, setSelectedAirlineFilter] = useState<string>("ALL");
+  const [milesOnlyMode, setMilesOnlyMode] = useState<boolean>(false);
+  const [selectedMilesPrograms, setSelectedMilesPrograms] = useState<
+    SelectableMilesProgramCode[]
+  >([]);
 
   // Motor Inteligente de Conexão por Conta (Self-Transfer c/ margem >= 3h)
   const [searchingSelfTransfer, setSearchingSelfTransfer] = useState(false);
@@ -472,6 +483,14 @@ export default function AdminAssistedQuotesPage() {
               if (typeof snap.childrenAgesInput === "string") {
                 setChildrenAgesInput(snap.childrenAgesInput);
               }
+              if (typeof snap.milesOnlyMode === "boolean") {
+                setMilesOnlyMode(snap.milesOnlyMode);
+              }
+              if (Array.isArray(snap.selectedMilesPrograms)) {
+                setSelectedMilesPrograms(
+                  normalizeSelectedMilesPrograms(snap.selectedMilesPrograms)
+                );
+              }
               if (Array.isArray(snap.outboundOffers)) {
                 setOutboundOffers(ensureUniqueOfferIds(snap.outboundOffers));
               }
@@ -612,6 +631,8 @@ export default function AdminAssistedQuotesPage() {
     setLastSearchSavedAt(null);
     setIsRestoredSnapshot(false);
     setSelectedAirlineFilter("ALL");
+    setMilesOnlyMode(false);
+    setSelectedMilesPrograms([]);
     setSelectedOutboundOfferId(null);
     setSelectedReturnOfferId(null);
     setSearchFeedback("");
@@ -818,6 +839,10 @@ export default function AdminAssistedQuotesPage() {
     }
 
     if (snap) {
+      setMilesOnlyMode(Boolean(snap.milesOnlyMode));
+      setSelectedMilesPrograms(
+        normalizeSelectedMilesPrograms(snap.selectedMilesPrograms)
+      );
       setOutboundOffers(
         Array.isArray(snap.outboundOffers)
           ? ensureUniqueOfferIds(snap.outboundOffers)
@@ -843,6 +868,8 @@ export default function AdminAssistedQuotesPage() {
       setIsRestoredSnapshot(true);
       setSearchFeedback("");
     } else {
+      setMilesOnlyMode(false);
+      setSelectedMilesPrograms([]);
       setOutboundOffers([]);
       setReturnOffers([]);
       setFixedAwardOpps([]);
@@ -1158,6 +1185,10 @@ export default function AdminAssistedQuotesPage() {
           strategy: "SMART_ECONOMY",
           allowLiveCreditSpend,
           expandAllPrograms: Boolean(options?.expandAllPrograms),
+          milesOnlyMode,
+          selectedMilesPrograms: milesOnlyMode
+            ? selectedMilesPrograms
+            : undefined,
           saveToHistory: true,
           searchContext: "ASSISTED_QUOTE",
         }),
@@ -1263,6 +1294,8 @@ export default function AdminAssistedQuotesPage() {
         cabinClass,
         adults,
         childrenAgesInput,
+        milesOnlyMode,
+        selectedMilesPrograms,
         outboundOffers: outs.slice(0, 60),
         returnOffers: rets.slice(0, 60),
         fixedAwardOpps: Array.isArray(data.fixedAwardOpportunities)
@@ -1402,6 +1435,10 @@ export default function AdminAssistedQuotesPage() {
           childrenAges: parsedChildrenAges,
           cabinClass,
           allowLiveCreditSpend,
+          milesOnlyMode,
+          selectedMilesPrograms: milesOnlyMode
+            ? selectedMilesPrograms
+            : undefined,
         }),
       });
       const data = await res.json();
@@ -1808,6 +1845,10 @@ export default function AdminAssistedQuotesPage() {
                   providerMode: "HYBRID",
                   strategy: "SMART_ECONOMY",
                   allowLiveCreditSpend: true,
+                  milesOnlyMode,
+                  selectedMilesPrograms: milesOnlyMode
+                    ? selectedMilesPrograms
+                    : undefined,
                   saveToHistory: false,
                 }),
               });
@@ -2501,22 +2542,36 @@ export default function AdminAssistedQuotesPage() {
   }, [effectiveTotalSingBrl, effectiveTotalReferenceBrl]);
 
   const availableAirlinesInSearch = useMemo(() => {
-    const map = new Map<string, { name: string; count: number; lowestBrl: number }>();
+    const map = new Map<
+      string,
+      { name: string; count: number; lowestBrl: number; lowestMiles: number }
+    >();
     for (const o of outboundOffers) {
-      const name = String(o.operatingAirlineName || o.operatingAirlineCode || "Cia").trim();
+      const name = String(
+        o.operatingAirlineName || o.operatingAirlineCode || "Cia"
+      ).trim();
       const price = Number(o.pricingBreakdown?.singFinalSalePriceTotal || 0);
+      const miles = Number(o.pricingBreakdown?.totalMilesRequired || 0);
       const prev = map.get(name);
       if (!prev) {
-        map.set(name, { name, count: 1, lowestBrl: price });
+        map.set(name, { name, count: 1, lowestBrl: price, lowestMiles: miles });
       } else {
         prev.count += 1;
         if (price > 0 && (prev.lowestBrl === 0 || price < prev.lowestBrl)) {
           prev.lowestBrl = price;
         }
+        if (miles > 0 && (prev.lowestMiles === 0 || miles < prev.lowestMiles)) {
+          prev.lowestMiles = miles;
+        }
       }
     }
-    return Array.from(map.values()).sort((a, b) => a.lowestBrl - b.lowestBrl);
-  }, [outboundOffers]);
+    return Array.from(map.values()).sort((a, b) => {
+      if (milesOnlyMode && a.lowestMiles > 0 && b.lowestMiles > 0) {
+        return a.lowestMiles - b.lowestMiles;
+      }
+      return a.lowestBrl - b.lowestBrl;
+    });
+  }, [outboundOffers, milesOnlyMode]);
 
   const filteredOutboundOffers = useMemo(() => {
     if (selectedAirlineFilter === "ALL") return outboundOffers;
@@ -3624,6 +3679,193 @@ export default function AdminAssistedQuotesPage() {
                     </div>
                   )}
 
+                  {/* Opção de Cotação Somente em Milhas (Consumo de Milhas Próprias do Cliente) + Seleção de Cia/Programa */}
+                  <div
+                    className={`rounded-xl border p-3.5 transition space-y-3 text-xs ${
+                      milesOnlyMode
+                        ? "border-2 border-indigo-400 bg-indigo-50/60"
+                        : "border-gray-200 bg-[#FAF8F5]/70"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-start sm:items-center gap-2.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={milesOnlyMode}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setMilesOnlyMode(checked);
+                          }}
+                          className="mt-0.5 sm:mt-0 w-4 h-4 rounded accent-indigo-700 cursor-pointer"
+                        />
+                        <div>
+                          <span className="font-extrabold text-[#172C3B] text-xs">
+                            Cotar somente em milhas (consumo de milhas próprias do cliente)
+                          </span>
+                          <p className="text-[11px] text-gray-600 mt-0.5">
+                            Pula consultas em dinheiro, ignora filtro de teto comercial vs. cia e ordena pelo{" "}
+                            <strong>menor consumo de milhas + taxas de embarque</strong> nas cias escolhidas.
+                          </p>
+                        </div>
+                      </label>
+
+                      {milesOnlyMode && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-700 text-white text-[11px] font-extrabold shrink-0">
+                          <span>🎯</span>
+                          <span>
+                            {selectedMilesPrograms.length > 0
+                              ? `${selectedMilesPrograms.length} programa(s) • ~${
+                                  selectedMilesPrograms.length *
+                                  (tripType === "ROUND_TRIP" ? 2 : 1)
+                                } créd. (0 em dinheiro)`
+                              : "Automático da rota (0 chamadas em dinheiro)"}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+
+                    {milesOnlyMode && (
+                      <div className="rounded-xl bg-white border border-indigo-200 p-3 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2">
+                          <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-950">
+                            Selecione qual(is) Cia(s) / Programa(s) deseja cotar:
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedMilesPrograms([
+                                  ...BRAZIL_MILES_PROGRAM_CODES,
+                                ])
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-[10px] font-extrabold transition"
+                            >
+                              🇧🇷 Principais Brasil (LATAM, Smiles, Azul)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedMilesPrograms([])}
+                              className={`px-2.5 py-1 rounded-lg border text-[10px] font-extrabold transition ${
+                                selectedMilesPrograms.length === 0
+                                  ? "bg-[#172C3B] border-[#172C3B] text-white"
+                                  : "bg-gray-50 hover:bg-gray-100 border-gray-300 text-gray-700"
+                              }`}
+                            >
+                              ✨ Todas Elegíveis da Rota (Auto)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedMilesPrograms(
+                                  MILES_PROGRAMS_CATALOG.map((p) => p.code)
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-gray-50 hover:bg-gray-100 border border-gray-300 text-gray-700 text-[10px] font-bold transition"
+                            >
+                              Marcar Todas ({MILES_PROGRAMS_CATALOG.length})
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Grupo 1: Programas Nacionais & Interline Brasil */}
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-500">
+                            Programas Brasil & Interline
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                            {MILES_PROGRAMS_CATALOG.filter(
+                              (p) => p.group === "BRASIL"
+                            ).map((prog) => {
+                              const checked = selectedMilesPrograms.includes(
+                                prog.code
+                              );
+                              return (
+                                <label
+                                  key={prog.code}
+                                  title={prog.airlinesHint}
+                                  className={`flex items-start gap-2 rounded-xl border px-2.5 py-2 cursor-pointer transition select-none ${
+                                    checked
+                                      ? "border-indigo-600 bg-indigo-50/90 text-indigo-950 ring-1 ring-indigo-500/30"
+                                      : "border-gray-200 bg-white hover:border-indigo-300 text-gray-800"
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => {
+                                      setSelectedMilesPrograms((prev) =>
+                                        prev.includes(prog.code)
+                                          ? prev.filter((c) => c !== prog.code)
+                                          : [...prev, prog.code]
+                                      );
+                                    }}
+                                    className="mt-0.5 accent-indigo-700 w-3.5 h-3.5 shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="font-extrabold text-[11px] leading-tight">
+                                      {prog.label}
+                                    </div>
+                                    <div className="text-[10px] text-gray-500 truncate">
+                                      {prog.airlinesHint}
+                                    </div>
+                                  </div>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Grupo 2: Programas Internacionais & Alianças */}
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-500">
+                            Programas Internacionais & Parceiras de Aliança
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
+                            {MILES_PROGRAMS_CATALOG.filter(
+                              (p) => p.group === "INTERNACIONAL"
+                            ).map((prog) => {
+                              const checked = selectedMilesPrograms.includes(
+                                prog.code
+                              );
+                              return (
+                                <label
+                                  key={prog.code}
+                                  title={prog.airlinesHint}
+                                  className={`flex items-start gap-2 rounded-xl border px-2.5 py-1.5 cursor-pointer transition select-none ${
+                                    checked
+                                      ? "border-indigo-600 bg-indigo-50/90 text-indigo-950 ring-1 ring-indigo-500/30"
+                                      : "border-gray-200 bg-white hover:border-indigo-300 text-gray-800"
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => {
+                                      setSelectedMilesPrograms((prev) =>
+                                        prev.includes(prog.code)
+                                          ? prev.filter((c) => c !== prog.code)
+                                          : [...prev, prog.code]
+                                      );
+                                    }}
+                                    className="mt-0.5 accent-indigo-700 w-3.5 h-3.5 shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-[11px] leading-tight">
+                                      {prog.label}
+                                    </div>
+                                    <div className="text-[10px] text-gray-500 truncate">
+                                      {prog.airlinesHint}
+                                    </div>
+                                  </div>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <button
                       type="button"
@@ -4363,10 +4605,18 @@ export default function AdminAssistedQuotesPage() {
                                 <span>{air.name}</span>
                                 <span
                                   className={`font-mono text-[10px] ${
-                                    isChecked ? "text-[#BD9472]" : "text-emerald-700"
+                                    isChecked
+                                      ? "text-[#BD9472]"
+                                      : milesOnlyMode
+                                      ? "text-indigo-700"
+                                      : "text-emerald-700"
                                   }`}
                                 >
-                                  ({air.count} • {formatBRL(air.lowestBrl)})
+                                  ({air.count} •{" "}
+                                  {milesOnlyMode && air.lowestMiles > 0
+                                    ? `${air.lowestMiles.toLocaleString("pt-BR")} mi`
+                                    : formatBRL(air.lowestBrl)}
+                                  )
                                 </span>
                               </label>
                             );
@@ -4458,6 +4708,13 @@ export default function AdminAssistedQuotesPage() {
                                     <span className="font-mono text-orange-600">
                                       {o.flightNumber}
                                     </span>
+                                    {Number(
+                                      o.pricingBreakdown.totalMilesRequired || 0
+                                    ) > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 text-[9px] font-extrabold">
+                                        🎯 {getMilesProgramLabel(o.loyaltyProgram)}
+                                      </span>
+                                    )}
                                     {o.isSeparateTickets && (
                                       <span className="px-1.5 py-0.5 rounded bg-red-100 border border-red-300 text-red-800 text-[9px] font-extrabold uppercase">
                                         ⚠️ Escala não vinculada
@@ -4487,10 +4744,38 @@ export default function AdminAssistedQuotesPage() {
                                       o.pricingBreakdown.totalMilesRequired || 0
                                     ) > 0 ? (
                                       <>
-                                        {Number(
-                                          o.pricingBreakdown.totalMilesRequired || 0
-                                        ).toLocaleString("pt-BR")}{" "}
-                                        milhas • Custo{" "}
+                                        <strong>
+                                          {Number(
+                                            o.pricingBreakdown.totalMilesRequired || 0
+                                          ).toLocaleString("pt-BR")}{" "}
+                                          milhas
+                                        </strong>
+                                        {Math.max(
+                                          1,
+                                          adults +
+                                            parsedChildrenAges.filter(
+                                              (a) => a >= 2
+                                            ).length
+                                        ) > 1
+                                          ? ` (${Math.round(
+                                              Number(
+                                                o.pricingBreakdown
+                                                  .totalMilesRequired || 0
+                                              ) /
+                                                Math.max(
+                                                  1,
+                                                  adults +
+                                                    parsedChildrenAges.filter(
+                                                      (a) => a >= 2
+                                                    ).length
+                                                )
+                                            ).toLocaleString("pt-BR")} mi/pax)`
+                                          : ""}{" "}
+                                        • Taxas{" "}
+                                        {formatBRL(
+                                          o.pricingBreakdown.boardingTaxesTotal
+                                        )}{" "}
+                                        • Custo Sing{" "}
                                         {formatBRL(
                                           o.pricingBreakdown.totalMilesCostWithTaxes
                                         )}
@@ -4526,70 +4811,101 @@ export default function AdminAssistedQuotesPage() {
                                   )}
                                 </div>
                                 <div className="text-right">
-                                  <div className="font-mono font-black text-sm text-emerald-700">
-                                    {formatBRL(
-                                      o.pricingBreakdown.singFinalSalePriceTotal
-                                    )}
-                                  </div>
-                                  {Math.max(
-                                    1,
-                                    adults +
-                                      parsedChildrenAges.filter((a) => a >= 2).length
-                                  ) > 1 && (
-                                    <div className="text-[10px] font-mono font-bold text-[#172C3B]">
-                                      Total{" "}
-                                      {adults +
-                                        parsedChildrenAges.filter((a) => a >= 2)
-                                          .length}{" "}
-                                      pax •{" "}
-                                      {formatBRL(
-                                        o.pricingBreakdown.singPricePerPersonAvg ||
-                                          o.pricingBreakdown.singFinalSalePriceTotal /
-                                            Math.max(
-                                              1,
-                                              adults +
-                                                parsedChildrenAges.filter(
-                                                  (a) => a >= 2
-                                                ).length
-                                            )
+                                  {milesOnlyMode &&
+                                  Number(
+                                    o.pricingBreakdown.totalMilesRequired || 0
+                                  ) > 0 ? (
+                                    <>
+                                      <div className="font-mono font-black text-sm text-indigo-800">
+                                        {Number(
+                                          o.pricingBreakdown.totalMilesRequired
+                                        ).toLocaleString("pt-BR")}{" "}
+                                        mi
+                                      </div>
+                                      <div className="text-[10px] font-mono font-bold text-gray-700">
+                                        + Taxas:{" "}
+                                        {formatBRL(
+                                          o.pricingBreakdown.boardingTaxesTotal
+                                        )}
+                                      </div>
+                                      <div className="text-[10px] font-mono text-emerald-700">
+                                        Ref. Sing:{" "}
+                                        {formatBRL(
+                                          o.pricingBreakdown.singFinalSalePriceTotal
+                                        )}
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <div className="font-mono font-black text-sm text-emerald-700">
+                                        {formatBRL(
+                                          o.pricingBreakdown.singFinalSalePriceTotal
+                                        )}
+                                      </div>
+                                      {Math.max(
+                                        1,
+                                        adults +
+                                          parsedChildrenAges.filter((a) => a >= 2)
+                                            .length
+                                      ) > 1 && (
+                                        <div className="text-[10px] font-mono font-bold text-[#172C3B]">
+                                          Total{" "}
+                                          {adults +
+                                            parsedChildrenAges.filter((a) => a >= 2)
+                                              .length}{" "}
+                                          pax •{" "}
+                                          {formatBRL(
+                                            o.pricingBreakdown.singPricePerPersonAvg ||
+                                              o.pricingBreakdown
+                                                .singFinalSalePriceTotal /
+                                                Math.max(
+                                                  1,
+                                                  adults +
+                                                    parsedChildrenAges.filter(
+                                                      (a) => a >= 2
+                                                    ).length
+                                                )
+                                          )}
+                                          /pax
+                                        </div>
                                       )}
-                                      /pax
-                                    </div>
+                                      <div
+                                        className={`text-[10px] ${
+                                          o.pricingBreakdown.airlineCashPriceSource ===
+                                            "REAL_TARIFADO" ||
+                                          o.pricingBreakdown.airlineCashPriceSource ===
+                                            "REAL_ECONOMILHA_MONEY" ||
+                                          o.pricingBreakdown.airlineCashPriceSource ===
+                                            "REAL_GOOGLE_FLIGHTS"
+                                            ? "text-gray-500"
+                                            : "text-amber-700 font-semibold"
+                                        }`}
+                                        title={
+                                          o.pricingBreakdown.airlineCashPriceSource ===
+                                            "REAL_TARIFADO" ||
+                                          o.pricingBreakdown.airlineCashPriceSource ===
+                                            "REAL_ECONOMILHA_MONEY" ||
+                                          o.pricingBreakdown.airlineCashPriceSource ===
+                                            "REAL_GOOGLE_FLIGHTS"
+                                            ? "Tarifa em dinheiro real retornada pela Cia Aérea / Metabusca"
+                                            : "Tarifa em dinheiro desta Cia não retornada pelas APIs (usando estimativa +35%). Confira na Cia e clique em Recalcular Sing (50%) na Etapa 3."
+                                        }
+                                      >
+                                        {o.pricingBreakdown.airlineCashPriceSource ===
+                                          "REAL_TARIFADO" ||
+                                        o.pricingBreakdown.airlineCashPriceSource ===
+                                          "REAL_ECONOMILHA_MONEY" ||
+                                        o.pricingBreakdown.airlineCashPriceSource ===
+                                          "REAL_GOOGLE_FLIGHTS"
+                                          ? "Cia (real): "
+                                          : "Cia (est. +35%): "}
+                                        {formatBRL(
+                                          o.pricingBreakdown
+                                            .airlineDirectCashPriceTotal
+                                        )}
+                                      </div>
+                                    </>
                                   )}
-                                  <div
-                                    className={`text-[10px] ${
-                                      o.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_TARIFADO" ||
-                                      o.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_ECONOMILHA_MONEY" ||
-                                      o.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_GOOGLE_FLIGHTS"
-                                        ? "text-gray-500"
-                                        : "text-amber-700 font-semibold"
-                                    }`}
-                                    title={
-                                      o.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_TARIFADO" ||
-                                      o.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_ECONOMILHA_MONEY" ||
-                                      o.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_GOOGLE_FLIGHTS"
-                                        ? "Tarifa em dinheiro real retornada pela Cia Aérea / Metabusca"
-                                        : "Tarifa em dinheiro desta Cia não retornada pelas APIs (usando estimativa +35%). Confira na Cia e clique em Recalcular Sing (50%) na Etapa 3."
-                                    }
-                                  >
-                                    {o.pricingBreakdown.airlineCashPriceSource ===
-                                      "REAL_TARIFADO" ||
-                                    o.pricingBreakdown.airlineCashPriceSource ===
-                                      "REAL_ECONOMILHA_MONEY" ||
-                                    o.pricingBreakdown.airlineCashPriceSource ===
-                                      "REAL_GOOGLE_FLIGHTS"
-                                      ? "Cia (real): "
-                                      : "Cia (est. +35%): "}
-                                    {formatBRL(
-                                      o.pricingBreakdown.airlineDirectCashPriceTotal
-                                    )}
-                                  </div>
                                 </div>
                               </button>
                             );
@@ -4669,6 +4985,13 @@ export default function AdminAssistedQuotesPage() {
                                       <span className="font-mono text-orange-600">
                                         {r.flightNumber}
                                       </span>
+                                      {Number(
+                                        r.pricingBreakdown.totalMilesRequired || 0
+                                      ) > 0 && (
+                                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 text-[9px] font-extrabold">
+                                          🎯 {getMilesProgramLabel(r.loyaltyProgram)}
+                                        </span>
+                                      )}
                                       {r.isSeparateTickets && (
                                         <span className="px-1.5 py-0.5 rounded bg-red-100 border border-red-300 text-red-800 text-[9px] font-extrabold uppercase">
                                           ⚠️ Escala não vinculada
@@ -4698,10 +5021,39 @@ export default function AdminAssistedQuotesPage() {
                                         r.pricingBreakdown.totalMilesRequired || 0
                                       ) > 0 ? (
                                         <>
-                                          {Number(
-                                            r.pricingBreakdown.totalMilesRequired || 0
-                                          ).toLocaleString("pt-BR")}{" "}
-                                          milhas • Custo{" "}
+                                          <strong>
+                                            {Number(
+                                              r.pricingBreakdown.totalMilesRequired ||
+                                                0
+                                            ).toLocaleString("pt-BR")}{" "}
+                                            milhas
+                                          </strong>
+                                          {Math.max(
+                                            1,
+                                            adults +
+                                              parsedChildrenAges.filter(
+                                                (a) => a >= 2
+                                              ).length
+                                          ) > 1
+                                            ? ` (${Math.round(
+                                                Number(
+                                                  r.pricingBreakdown
+                                                    .totalMilesRequired || 0
+                                                ) /
+                                                  Math.max(
+                                                    1,
+                                                    adults +
+                                                      parsedChildrenAges.filter(
+                                                        (a) => a >= 2
+                                                      ).length
+                                                  )
+                                              ).toLocaleString("pt-BR")} mi/pax)`
+                                            : ""}{" "}
+                                          • Taxas{" "}
+                                          {formatBRL(
+                                            r.pricingBreakdown.boardingTaxesTotal
+                                          )}{" "}
+                                          • Custo Sing{" "}
                                           {formatBRL(
                                             r.pricingBreakdown.totalMilesCostWithTaxes
                                           )}
@@ -4737,70 +5089,114 @@ export default function AdminAssistedQuotesPage() {
                                     )}
                                   </div>
                                   <div className="text-right">
-                                    <div className="font-mono font-black text-sm text-emerald-700">
-                                      {formatBRL(
-                                        r.pricingBreakdown.singFinalSalePriceTotal
-                                      )}
-                                    </div>
-                                    {Math.max(
-                                      1,
-                                      adults +
-                                        parsedChildrenAges.filter((a) => a >= 2).length
-                                    ) > 1 && (
-                                      <div className="text-[10px] font-mono font-bold text-[#172C3B]">
-                                        Total{" "}
-                                        {adults +
-                                          parsedChildrenAges.filter((a) => a >= 2)
-                                            .length}{" "}
-                                        pax •{" "}
-                                        {formatBRL(
-                                          r.pricingBreakdown.singPricePerPersonAvg ||
-                                            r.pricingBreakdown.singFinalSalePriceTotal /
-                                              Math.max(
-                                                1,
-                                                adults +
-                                                  parsedChildrenAges.filter(
-                                                    (a) => a >= 2
-                                                  ).length
-                                              )
+                                    {milesOnlyMode &&
+                                    Number(
+                                      r.pricingBreakdown.totalMilesRequired || 0
+                                    ) > 0 ? (
+                                      <>
+                                        <div className="font-mono font-black text-sm text-indigo-800">
+                                          {Number(
+                                            r.pricingBreakdown.totalMilesRequired
+                                          ).toLocaleString("pt-BR")}{" "}
+                                          mi
+                                        </div>
+                                        <div className="text-[10px] font-mono font-bold text-gray-700">
+                                          + Taxas:{" "}
+                                          {formatBRL(
+                                            r.pricingBreakdown.boardingTaxesTotal
+                                          )}
+                                        </div>
+                                        <div className="text-[10px] font-mono text-emerald-700">
+                                          Ref. Sing:{" "}
+                                          {formatBRL(
+                                            r.pricingBreakdown
+                                              .singFinalSalePriceTotal
+                                          )}
+                                        </div>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <div className="font-mono font-black text-sm text-emerald-700">
+                                          {formatBRL(
+                                            r.pricingBreakdown
+                                              .singFinalSalePriceTotal
+                                          )}
+                                        </div>
+                                        {Math.max(
+                                          1,
+                                          adults +
+                                            parsedChildrenAges.filter((a) => a >= 2)
+                                              .length
+                                        ) > 1 && (
+                                          <div className="text-[10px] font-mono font-bold text-[#172C3B]">
+                                            Total{" "}
+                                            {adults +
+                                              parsedChildrenAges.filter(
+                                                (a) => a >= 2
+                                              ).length}{" "}
+                                            pax •{" "}
+                                            {formatBRL(
+                                              r.pricingBreakdown
+                                                .singPricePerPersonAvg ||
+                                                r.pricingBreakdown
+                                                  .singFinalSalePriceTotal /
+                                                  Math.max(
+                                                    1,
+                                                    adults +
+                                                      parsedChildrenAges.filter(
+                                                        (a) => a >= 2
+                                                      ).length
+                                                  )
+                                            )}
+                                            /pax
+                                          </div>
                                         )}
-                                        /pax
-                                      </div>
+                                        <div
+                                          className={`text-[10px] ${
+                                            r.pricingBreakdown
+                                              .airlineCashPriceSource ===
+                                              "REAL_TARIFADO" ||
+                                            r.pricingBreakdown
+                                              .airlineCashPriceSource ===
+                                              "REAL_ECONOMILHA_MONEY" ||
+                                            r.pricingBreakdown
+                                              .airlineCashPriceSource ===
+                                              "REAL_GOOGLE_FLIGHTS"
+                                              ? "text-gray-500"
+                                              : "text-amber-700 font-semibold"
+                                          }`}
+                                          title={
+                                            r.pricingBreakdown
+                                              .airlineCashPriceSource ===
+                                              "REAL_TARIFADO" ||
+                                            r.pricingBreakdown
+                                              .airlineCashPriceSource ===
+                                              "REAL_ECONOMILHA_MONEY" ||
+                                            r.pricingBreakdown
+                                              .airlineCashPriceSource ===
+                                              "REAL_GOOGLE_FLIGHTS"
+                                              ? "Tarifa em dinheiro real retornada pela Cia Aérea / Metabusca"
+                                              : "Tarifa em dinheiro desta Cia não retornada pelas APIs (usando estimativa +35%). Confira na Cia e clique em Recalcular Sing (50%) na Etapa 3."
+                                          }
+                                        >
+                                          {r.pricingBreakdown
+                                            .airlineCashPriceSource ===
+                                            "REAL_TARIFADO" ||
+                                          r.pricingBreakdown
+                                            .airlineCashPriceSource ===
+                                            "REAL_ECONOMILHA_MONEY" ||
+                                          r.pricingBreakdown
+                                            .airlineCashPriceSource ===
+                                            "REAL_GOOGLE_FLIGHTS"
+                                            ? "Cia (real): "
+                                            : "Cia (est. +35%): "}
+                                          {formatBRL(
+                                            r.pricingBreakdown
+                                              .airlineDirectCashPriceTotal
+                                          )}
+                                        </div>
+                                      </>
                                     )}
-                                    <div
-                                      className={`text-[10px] ${
-                                        r.pricingBreakdown.airlineCashPriceSource ===
-                                          "REAL_TARIFADO" ||
-                                        r.pricingBreakdown.airlineCashPriceSource ===
-                                          "REAL_ECONOMILHA_MONEY" ||
-                                        r.pricingBreakdown.airlineCashPriceSource ===
-                                          "REAL_GOOGLE_FLIGHTS"
-                                          ? "text-gray-500"
-                                          : "text-amber-700 font-semibold"
-                                      }`}
-                                      title={
-                                        r.pricingBreakdown.airlineCashPriceSource ===
-                                          "REAL_TARIFADO" ||
-                                        r.pricingBreakdown.airlineCashPriceSource ===
-                                          "REAL_ECONOMILHA_MONEY" ||
-                                        r.pricingBreakdown.airlineCashPriceSource ===
-                                          "REAL_GOOGLE_FLIGHTS"
-                                          ? "Tarifa em dinheiro real retornada pela Cia Aérea / Metabusca"
-                                          : "Tarifa em dinheiro desta Cia não retornada pelas APIs (usando estimativa +35%). Confira na Cia e clique em Recalcular Sing (50%) na Etapa 3."
-                                      }
-                                    >
-                                      {r.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_TARIFADO" ||
-                                      r.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_ECONOMILHA_MONEY" ||
-                                      r.pricingBreakdown.airlineCashPriceSource ===
-                                        "REAL_GOOGLE_FLIGHTS"
-                                        ? "Cia (real): "
-                                        : "Cia (est. +35%): "}
-                                      {formatBRL(
-                                        r.pricingBreakdown.airlineDirectCashPriceTotal
-                                      )}
-                                    </div>
                                   </div>
                                 </button>
                               );
@@ -5307,6 +5703,115 @@ export default function AdminAssistedQuotesPage() {
 
                   {quoteScopeMode !== "HOTEL_ONLY" && (
                   <>
+                  {milesOnlyMode && activeSelectedOutboundOffer && (
+                    (() => {
+                      const paidSeats = Math.max(
+                        1,
+                        adults + parsedChildrenAges.filter((a) => a >= 2).length
+                      );
+                      const isCombinedRt =
+                        activeSelectedOutboundOffer.priceScope ===
+                          "ROUND_TRIP_COMBINED" || tripType === "ONE_WAY";
+                      const outMiles = Number(
+                        activeSelectedOutboundOffer.pricingBreakdown
+                          ?.totalMilesRequired || 0
+                      );
+                      const retMiles =
+                        !isCombinedRt && activeSelectedReturnOffer
+                          ? Number(
+                              activeSelectedReturnOffer.pricingBreakdown
+                                ?.totalMilesRequired || 0
+                            )
+                          : 0;
+                      const sumMiles = outMiles + retMiles;
+                      const outTax = Number(
+                        activeSelectedOutboundOffer.pricingBreakdown
+                          ?.boardingTaxesTotal || 0
+                      );
+                      const retTax =
+                        !isCombinedRt && activeSelectedReturnOffer
+                          ? Number(
+                              activeSelectedReturnOffer.pricingBreakdown
+                                ?.boardingTaxesTotal || 0
+                            )
+                          : 0;
+                      const sumTaxes =
+                        Math.round((outTax + retTax) * 100) / 100;
+                      const outProg = getMilesProgramLabel(
+                        activeSelectedOutboundOffer.loyaltyProgram
+                      );
+                      const retProg =
+                        !isCombinedRt && activeSelectedReturnOffer
+                          ? getMilesProgramLabel(
+                              activeSelectedReturnOffer.loyaltyProgram
+                            )
+                          : "";
+                      const progSummary =
+                        retProg && retProg !== outProg
+                          ? `Ida: ${outProg} • Volta: ${retProg}`
+                          : outProg;
+
+                      if (sumMiles <= 0) return null;
+
+                      return (
+                        <div className="rounded-xl border border-indigo-300 bg-indigo-50/75 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                          <div className="space-y-0.5">
+                            <div className="font-extrabold text-indigo-950 flex flex-wrap items-center gap-1.5">
+                              <span>🎯 Resumo para Consumo de Milhas Próprias do Cliente</span>
+                              <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-mono text-[11px] text-indigo-900">
+                                {progSummary}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-indigo-900 font-mono">
+                              Total:{" "}
+                              <strong>
+                                {sumMiles.toLocaleString("pt-BR")} milhas
+                              </strong>
+                              {paidSeats > 1
+                                ? ` (${Math.round(
+                                    sumMiles / paidSeats
+                                  ).toLocaleString("pt-BR")} mi/pax)`
+                                : ""}{" "}
+                              + Taxas de embarque:{" "}
+                              <strong>{formatBRL(sumTaxes)}</strong>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTotalMilesRequired(String(sumMiles));
+                              setMilesCostTotal(String(sumTaxes));
+                              const summaryNote = `Emissão c/ milhas próprias (${progSummary}): ${sumMiles.toLocaleString(
+                                "pt-BR"
+                              )} milhas totais${
+                                paidSeats > 1
+                                  ? ` (${Math.round(
+                                      sumMiles / paidSeats
+                                    ).toLocaleString("pt-BR")} mi/pax)`
+                                  : ""
+                              } + ${formatBRL(sumTaxes)} de taxas de embarque.`;
+                              if (!clientRequestNotes.includes("milhas próprias")) {
+                                setClientRequestNotes((prev) =>
+                                  prev.trim()
+                                    ? `${prev.trim()} | ${summaryNote}`
+                                    : summaryNote
+                                );
+                              }
+                              setFeedbackMsg(
+                                `Modo Milhas Próprias aplicado no custo (${formatBRL(
+                                  sumTaxes
+                                )} apenas de taxas de embarque, sem custo de milheiro Sing). Defina em "Valor Final Proposto Sing" as taxas + assessoria ou o valor da consultoria.`
+                              );
+                            }}
+                            className="px-3 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-extrabold transition shrink-0 shadow-2xs"
+                          >
+                            Aplicar Milhas Próprias (Custo = Só Taxas {formatBRL(sumTaxes)})
+                          </button>
+                        </div>
+                      );
+                    })()
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                     <div>
                       <label className="block text-[11px] font-bold text-gray-700 mb-1">

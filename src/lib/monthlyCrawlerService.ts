@@ -182,13 +182,17 @@ export async function crawlAndPopulateMonthlyCalendar(params: {
     updated_at: new Date().toISOString(),
   }));
 
-  await fetch(`${SUPABASE_URL}/rest/v1/monthly_fare_calendar?on_conflict=id`, {
-    method: "POST",
-    headers: buildSupabaseServerHeaders({
-      Prefer: "resolution=merge-duplicates,return=minimal",
-    }),
-    body: JSON.stringify(rows),
-  });
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/monthly_fare_calendar?on_conflict=id`, {
+      method: "POST",
+      headers: buildSupabaseServerHeaders({
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      }),
+      body: JSON.stringify(rows),
+    });
+  } catch {
+    // tolera indisponibilidade temporária de rede/offline sem quebrar o retorno dos voos
+  }
 
   const cheapestDay = finalizedDays.find((d) => d.isCheapestInWindow) || null;
 

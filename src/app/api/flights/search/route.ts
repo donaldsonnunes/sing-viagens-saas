@@ -16,6 +16,7 @@ import {
 import { getSessionFromRequest } from "@/lib/authSession";
 import { isSameCityAirports } from "@/data/airports";
 import { evaluateFixedAwardOpportunities } from "@/lib/fixedAwardTable";
+import { normalizeSelectedMilesPrograms } from "@/lib/milesProgramsCatalog";
 
 export async function POST(request: Request) {
   const startMs = Date.now();
@@ -82,6 +83,11 @@ export async function POST(request: Request) {
       body.providerMode === "APIVIAGENS" || body.providerMode === "ECONOMILHA"
         ? body.providerMode
         : "HYBRID";
+
+    const milesOnlyMode = Boolean(body.milesOnlyMode);
+    const selectedMilesPrograms = normalizeSelectedMilesPrograms(
+      body.selectedMilesPrograms
+    );
 
     const isAssistedQuoteContext =
       String(body.searchContext || "").toUpperCase() === "ASSISTED_QUOTE";
@@ -206,6 +212,8 @@ export async function POST(request: Request) {
               forceRefresh: Boolean(body.forceRefresh),
               allowLiveCreditSpend: Boolean(wantsPaidLiveSearch && session),
               expandAllPrograms: Boolean(body.expandAllPrograms),
+              milesOnlyMode,
+              selectedMilesPrograms,
               onProgress: (ev) => {
                 pushEvent(ev as unknown as Record<string, unknown>);
               },
@@ -250,6 +258,8 @@ export async function POST(request: Request) {
       forceRefresh: Boolean(body.forceRefresh),
       allowLiveCreditSpend: Boolean(wantsPaidLiveSearch && session),
       expandAllPrograms: Boolean(body.expandAllPrograms),
+      milesOnlyMode,
+      selectedMilesPrograms,
     });
 
     await persistHistoryAndLog(result);

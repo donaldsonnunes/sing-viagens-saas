@@ -51,6 +51,11 @@ import {
   getSerpApiCredentials,
   searchFlightsOnGoogleFlightsSerp,
 } from "@/lib/googleFlightsSerpService";
+import {
+  filterAndSortMilesOnlyOffers,
+  mapMilesProgramsToApiViagensFallback,
+  normalizeSelectedMilesPrograms,
+} from "@/lib/milesProgramsCatalog";
 
 export type FlightProviderMode = "HYBRID" | "APIVIAGENS" | "ECONOMILHA";
 
@@ -78,6 +83,9 @@ export interface UnifiedGatewaySummary {
   mergedUniqueOffersCount: number;
   economilhaMode: "ECONOMILHA_LIVE" | "ECONOMILHA_SANDBOX" | "SKIPPED";
   costOptimization?: CostOptimizedProgramPlan;
+  milesOnlyMode?: boolean;
+  queriedMilesPrograms?: EconomilhaProgram[];
+  activeLabel?: string;
 }
 
 export type FlightSearchProgressEvent =
@@ -646,6 +654,8 @@ export async function searchFlightsUnifiedGateway(params: {
   forceRefresh?: boolean;
   allowLiveCreditSpend?: boolean;
   expandAllPrograms?: boolean;
+  milesOnlyMode?: boolean;
+  selectedMilesPrograms?: EconomilhaProgram[];
   onProgress?: (event: FlightSearchProgressEvent) => void;
 }): Promise<{
   offers: FlightOfferResult[];
@@ -658,10 +668,19 @@ export async function searchFlightsUnifiedGateway(params: {
   monthlyCalendarSummary: MonthlyCalendarIntelligenceSummary;
   routeIntelligence: RouteIntelligenceRecord | null;
 }> {
-  const providerMode: FlightProviderMode =
-    params.providerMode === "APIVIAGENS" || params.providerMode === "ECONOMILHA"
-      ? params.providerMode
-      : "HYBRID";
+  const milesOnlyMode = Boolean(params.milesOnlyMode);
+  const selectedMilesPrograms = normalizeSelectedMilesPrograms(
+    params.selectedMilesPrograms
+  );
+  const isEconomilhaConfigured = Boolean(process.env.ECONOMILHA_API_KEY?.trim());
+
+  const providerMode: FlightProviderMode = milesOnlyMode
+    ? isEconomilhaConfigured || !params.allowLiveCreditSpend
+      ? "ECONOMILHA"
+      : "APIVIAGENS"
+    : params.providerMode === "APIVIAGENS" || params.providerMode === "ECONOMILHA"
+    ? params.providerMode
+    : "HYBRID";
 
   const shouldCallApiViagens =
     providerMode === "APIVIAGENS" || providerMode === "HYBRID";
@@ -684,33 +703,37 @@ export async function searchFlightsUnifiedGateway(params: {
     }
   ) => {
     if (!params.onProgress || partialEmitted) return;
-    const filteredOut = filterOffersBySeatAvailability(rawOffers, requiredSeats)
-      .map((o) => ({
+    const baseOut = filterOffersBySeatAvailability(rawOffers, requiredSeats).map(
+      (o) => ({
         ...o,
         legDirection: o.legDirection || ("OUTBOUND" as const),
         priceScope: "PER_LEG" as const,
         sourceGateway: o.sourceGateway || source,
-      }))
-      .sort(
-        (a, b) =>
-          a.pricingBreakdown.singFinalSalePriceTotal -
-          b.pricingBreakdown.singFinalSalePriceTotal
-      );
-    const filteredRet = filterOffersBySeatAvailability(
+      })
+    );
+    const filteredOut = milesOnlyMode
+      ? filterAndSortMilesOnlyOffers(baseOut)
+      : baseOut.sort(
+          (a, b) =>
+            a.pricingBreakdown.singFinalSalePriceTotal -
+            b.pricingBreakdown.singFinalSalePriceTotal
+        );
+    const baseRet = filterOffersBySeatAvailability(
       rawReturnOffers,
       requiredSeats
-    )
-      .map((o) => ({
-        ...o,
-        legDirection: o.legDirection || ("RETURN" as const),
-        priceScope: "PER_LEG" as const,
-        sourceGateway: o.sourceGateway || source,
-      }))
-      .sort(
-        (a, b) =>
-          a.pricingBreakdown.singFinalSalePriceTotal -
-          b.pricingBreakdown.singFinalSalePriceTotal
-      );
+    ).map((o) => ({
+      ...o,
+      legDirection: o.legDirection || ("RETURN" as const),
+      priceScope: "PER_LEG" as const,
+      sourceGateway: o.sourceGateway || source,
+    }));
+    const filteredRet = milesOnlyMode
+      ? filterAndSortMilesOnlyOffers(baseRet)
+      : baseRet.sort(
+          (a, b) =>
+            a.pricingBreakdown.singFinalSalePriceTotal -
+            b.pricingBreakdown.singFinalSalePriceTotal
+        );
     if (filteredOut.length === 0) return;
     partialEmitted = true;
     registerOffersForCheckoutVerification([...filteredOut, ...filteredRet]);
@@ -724,9 +747,9 @@ export async function searchFlightsUnifiedGateway(params: {
     });
   };
 
-  const isEconomilhaConfigured = Boolean(process.env.ECONOMILHA_API_KEY?.trim());
   const isSerpGoogleFlightsConfigured = getSerpApiCredentials().isConfigured;
   const shouldCallGoogleFlights =
+    !milesOnlyMode &&
     providerMode === "HYBRID" &&
     isSerpGoogleFlightsConfigured &&
     Boolean(params.allowLiveCreditSpend);
@@ -737,13 +760,19 @@ export async function searchFlightsUnifiedGateway(params: {
   const shouldCallApiViagensUpfront =
     shouldCallApiViagens && !(shouldCallGoogleFlights && isEconomilhaConfigured);
 
-  // Em modo HYBRID com EconoMilha ativa, evita consulta DUPLICADA de milhas nas 2 APIs:
-  // -> EconoMilha faz TODAS as buscas de milhas (LATAM, Smiles, Azul, Internacionais)
-  // -> APIVIAGENS faz SOMENTE `tarifado` (1 chamada) exclusivamente para preço real em dinheiro da Cia!
+  // Em modo Somente Milhas c/ fallback APIVIAGENS (sem chave EconoMilha), usa apenas provedores de milhas (sem tarifado).
+  // Em modo HYBRID com EconoMilha ativa, evita consulta DUPLICADA de milhas nas 2 APIs (`CASH_FIRST`).
+  const effectiveCustomProviders: ApiViagensProvider[] | undefined =
+    milesOnlyMode && providerMode === "APIVIAGENS"
+      ? mapMilesProgramsToApiViagensFallback(selectedMilesPrograms)
+      : params.customProviders;
+
   const effectiveApiViagensStrategy: SearchOptimizationStrategy =
-    providerMode === "HYBRID" &&
-    isEconomilhaConfigured &&
-    (!params.customProviders || params.customProviders.length === 0)
+    milesOnlyMode && providerMode === "APIVIAGENS"
+      ? "CUSTOM"
+      : providerMode === "HYBRID" &&
+        isEconomilhaConfigured &&
+        (!params.customProviders || params.customProviders.length === 0)
       ? "CASH_FIRST"
       : params.strategy || "SMART_ECONOMY";
 
@@ -836,7 +865,7 @@ export async function searchFlightsUnifiedGateway(params: {
               searchParams: params.searchParams,
               pricingConfig: params.pricingConfig,
               strategy: effectiveApiViagensStrategy,
-              customProviders: params.customProviders,
+              customProviders: effectiveCustomProviders,
               forceRefresh: params.forceRefresh,
               allowLiveCreditSpend: params.allowLiveCreditSpend,
             }).then((res) => {
@@ -857,11 +886,14 @@ export async function searchFlightsUnifiedGateway(params: {
               pricingConfig: params.pricingConfig,
               allowLiveApi: params.allowLiveCreditSpend,
               forceRefresh: params.forceRefresh,
-              // Se o atendente clicou em "Expandir todos os programas" e o Google Flights está ativo,
-              // ainda poupamos as chamadas `CASH` redundantes da EconoMilha!
-              skipCompanionCashCalls: shouldCallGoogleFlights,
+              overridePrograms:
+                milesOnlyMode && selectedMilesPrograms.length > 0
+                  ? selectedMilesPrograms
+                  : undefined,
+              // Em modo Somente Milhas (ou com Google Flights ativo), pula 100% das chamadas `CASH`!
+              skipCompanionCashCalls: milesOnlyMode || shouldCallGoogleFlights,
             }).then((res) => {
-              if (shouldCallApiViagens && res?.offers?.length) {
+              if ((shouldCallApiViagens || milesOnlyMode) && res?.offers?.length) {
                 emitPartialIfFirst(
                   "ECONOMILHA",
                   res.offers,
@@ -1065,25 +1097,28 @@ export async function searchFlightsUnifiedGateway(params: {
 
     // Quando já existe voo tarifado real em dinheiro da mesma Cia na perna atual (ex.: TAP no Google Flights),
     // descarta emissões em milhas cujo preço final Sing ficaria MAIS CARO que o próprio site da Cia Aérea!
-    const competitiveEcoOffers = ecoRepriced.filter((eco) => {
-      const directCash = Number(
-        eco.pricingBreakdown.airlineDirectCashPriceTotal || 0
-      );
-      const singPrice = Number(
-        eco.pricingBreakdown.singFinalSalePriceTotal || 0
-      );
-      const hasRealCashCardForCarrier = airlinesWithDirectCashInLeg.has(
-        eco.operatingAirlineCode
-      );
-      if (
-        hasRealCashCardForCarrier &&
-        directCash > 0 &&
-        singPrice > directCash
-      ) {
-        return false;
-      }
-      return true;
-    });
+    // Em modo Somente Milhas (milhas próprias do cliente), NUNCA descarta emissões por teto comercial em dinheiro.
+    const competitiveEcoOffers = milesOnlyMode
+      ? ecoRepriced
+      : ecoRepriced.filter((eco) => {
+          const directCash = Number(
+            eco.pricingBreakdown.airlineDirectCashPriceTotal || 0
+          );
+          const singPrice = Number(
+            eco.pricingBreakdown.singFinalSalePriceTotal || 0
+          );
+          const hasRealCashCardForCarrier = airlinesWithDirectCashInLeg.has(
+            eco.operatingAirlineCode
+          );
+          if (
+            hasRealCashCardForCarrier &&
+            directCash > 0 &&
+            singPrice > directCash
+          ) {
+            return false;
+          }
+          return true;
+        });
 
     const dedupMap = new Map<string, FlightOfferResult>();
     for (const offer of [
@@ -1098,10 +1133,31 @@ export async function searchFlightsUnifiedGateway(params: {
       const normCarrier = String(offer.operatingAirlineName || "")
         .trim()
         .toLowerCase();
-      const key = `${normCarrier}|${primaryFl}|${offer.departureTime}|${offer.stops}`;
+      // Em modo Somente Milhas, preserva ofertas do mesmo voo em programas distintos (ex.: LATAM vs Avios)
+      // para o cliente comparar em qual programa o consumo de milhas próprias é menor!
+      const progSuffix = milesOnlyMode
+        ? `|${String(offer.loyaltyProgram || "").trim().toUpperCase()}`
+        : "";
+      const key = `${normCarrier}|${primaryFl}|${offer.departureTime}|${offer.stops}${progSuffix}`;
       const existing = dedupMap.get(key);
       if (!existing) {
         dedupMap.set(key, offer);
+      } else if (milesOnlyMode) {
+        const curMiles = Number(offer.pricingBreakdown.totalMilesRequired || 0);
+        const extMiles = Number(existing.pricingBreakdown.totalMilesRequired || 0);
+        if (
+          curMiles > 0 &&
+          (extMiles === 0 ||
+            curMiles < extMiles ||
+            (curMiles === extMiles &&
+              offer.pricingBreakdown.boardingTaxesTotal <
+                existing.pricingBreakdown.boardingTaxesTotal))
+        ) {
+          dedupMap.set(key, {
+            ...offer,
+            offerId: offer.offerId || existing.offerId,
+          });
+        }
       } else if (
         offer.pricingBreakdown.singFinalSalePriceTotal <
         existing.pricingBreakdown.singFinalSalePriceTotal
@@ -1113,11 +1169,13 @@ export async function searchFlightsUnifiedGateway(params: {
       }
     }
 
-    const merged = Array.from(dedupMap.values()).sort(
-      (a, b) =>
-        a.pricingBreakdown.singFinalSalePriceTotal -
-        b.pricingBreakdown.singFinalSalePriceTotal
-    );
+    const merged = milesOnlyMode
+      ? filterAndSortMilesOnlyOffers(Array.from(dedupMap.values()))
+      : Array.from(dedupMap.values()).sort(
+          (a, b) =>
+            a.pricingBreakdown.singFinalSalePriceTotal -
+            b.pricingBreakdown.singFinalSalePriceTotal
+        );
 
     return { merged, ecoRepriced };
   };
@@ -1289,6 +1347,20 @@ export async function searchFlightsUnifiedGateway(params: {
     mergedUniqueOffersCount: mergedOffers.length + mergedReturnOffers.length,
     economilhaMode: economilhaRes?.mode || "SKIPPED",
     ...(costOptimizationPlan ? { costOptimization: costOptimizationPlan } : {}),
+    ...(milesOnlyMode
+      ? {
+          milesOnlyMode: true,
+          queriedMilesPrograms:
+            economilhaRes?.programsQueried &&
+            economilhaRes.programsQueried.length > 0
+              ? (economilhaRes.programsQueried as EconomilhaProgram[])
+              : selectedMilesPrograms,
+          activeLabel:
+            selectedMilesPrograms.length > 0
+              ? `Somente Milhas (${selectedMilesPrograms.join(", ")})`
+              : "Somente Milhas (Programas da Rota)",
+        }
+      : {}),
   };
 
   // Envia imediatamente os voos consolidados da DATA SOLICITADA antes de indexar o mês inteiro!
@@ -1315,9 +1387,11 @@ export async function searchFlightsUnifiedGateway(params: {
       destination: params.searchParams.destination,
       departureDate: params.searchParams.departureDate,
       cabinClass: params.searchParams.cabinClass,
-      // Poupa 100% dos créditos de pré-aquecimento da APIVIAGENS quando o Google Flights já está ativo!
+      // Poupa 100% dos créditos de pré-aquecimento da APIVIAGENS quando o Google Flights já está ativo ou em Modo Somente Milhas!
       allowLiveAnchorCall:
-        Boolean(params.allowLiveCreditSpend) && !shouldCallGoogleFlights,
+        Boolean(params.allowLiveCreditSpend) &&
+        !shouldCallGoogleFlights &&
+        !milesOnlyMode,
       baseReferencePriceBRL: lowestMergedSingPrice,
     }),
     getRouteIntelligence(

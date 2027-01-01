@@ -14,6 +14,7 @@ import {
 import {
   fetchRoutePriceHistoryFromEconomilha,
   type EconomilhaPriceHistory,
+  type EconomilhaProgram,
 } from "@/lib/economilhaService";
 import {
   fetchSerpGoogleFlightsCalendarPrices,
@@ -552,6 +553,8 @@ export async function executeFlexibleMonthQuoteSearch(params: {
   cabinClass: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS";
   pricingConfig: PricingRuleConfig;
   allowLiveCreditSpend?: boolean;
+  milesOnlyMode?: boolean;
+  selectedMilesPrograms?: EconomilhaProgram[];
 }): Promise<{
   ok: boolean;
   error?: string;
@@ -641,7 +644,7 @@ export async function executeFlexibleMonthQuoteSearch(params: {
   }
 
   // Etapa 1C: Se ainda não houver amostra real no banco, faz sondagem ao vivo `CASH_FIRST` em até 3 datas de meio de semana
-  if (allSerpPoints.length === 0 && params.allowLiveCreditSpend) {
+  if (allSerpPoints.length === 0 && params.allowLiveCreditSpend && !params.milesOnlyMode) {
     priceSource = "LIVE_SAMPLE";
     const anchors = pickStrategicAnchorPairs(windowCheck.candidatePairs, 3);
     const anchorSamples = await Promise.all(
@@ -757,6 +760,8 @@ export async function executeFlexibleMonthQuoteSearch(params: {
     providerMode: "HYBRID",
     strategy: "SMART_ECONOMY",
     allowLiveCreditSpend: Boolean(params.allowLiveCreditSpend),
+    milesOnlyMode: Boolean(params.milesOnlyMode),
+    selectedMilesPrograms: params.selectedMilesPrograms,
   });
 
   const minOutCost =

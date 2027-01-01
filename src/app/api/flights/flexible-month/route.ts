@@ -6,6 +6,7 @@ import {
 } from "@/lib/db";
 import { isSameCityAirports } from "@/data/airports";
 import { executeFlexibleMonthQuoteSearch } from "@/lib/flexibleMonthSearch";
+import { normalizeSelectedMilesPrograms } from "@/lib/milesProgramsCatalog";
 
 export async function POST(request: Request) {
   const { session, errorResponse } = requireAnyAdminModule(request, [
@@ -59,6 +60,11 @@ export async function POST(request: Request) {
         ? body.cabinClass
         : "ECONOMY";
 
+    const milesOnlyMode = Boolean(body.milesOnlyMode);
+    const selectedMilesPrograms = normalizeSelectedMilesPrograms(
+      body.selectedMilesPrograms
+    );
+
     const pricingConfig = await fetchPricingConfigFromSupabase();
 
     const result = await executeFlexibleMonthQuoteSearch({
@@ -74,6 +80,8 @@ export async function POST(request: Request) {
       cabinClass,
       pricingConfig,
       allowLiveCreditSpend: body.allowLiveCreditSpend !== false,
+      milesOnlyMode,
+      selectedMilesPrograms,
     });
 
     if (!result.ok) {

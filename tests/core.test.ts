@@ -4043,3 +4043,132 @@ test("Gráficos Interativos de Leads & Cotações: clicar em um dia ou tipo filt
   assert.equal(day28Quotes.matchingRecords.length, 1);
   assert.equal(day28Quotes.matchingRecords[0].quoteId, "COT-123");
 });
+
+import {
+  filterAndSortMilesOnlyOffers,
+  getMilesProgramLabel,
+  mapMilesProgramsToApiViagensFallback,
+  MILES_PROGRAMS_CATALOG,
+  normalizeSelectedMilesPrograms,
+} from "@/lib/milesProgramsCatalog";
+import { searchFlightsUnifiedGateway } from "@/lib/flightGateway";
+
+test("Modo Somente em Milhas (Milhas Próprias do Cliente): valida catálogo de cias, descarta tarifados e ordena pelo menor consumo de milhas + taxas", () => {
+  assert.ok(MILES_PROGRAMS_CATALOG.length >= 20);
+
+  // Normaliza, remove duplicatas e ignora códigos inválidos
+  const normalized = normalizeSelectedMilesPrograms([
+    "latam",
+    " TAP ",
+    "SMILES",
+    "latam",
+    "TARIFADO_INVALIDO",
+    "",
+    null,
+  ]);
+  assert.deepEqual(normalized, ["LATAM", "TAP", "SMILES"]);
+
+  // Fallback APIVIAGENS nunca inclui "tarifado"
+  assert.deepEqual(mapMilesProgramsToApiViagensFallback(["SMILES"]), [
+    "smiles",
+  ]);
+  assert.deepEqual(mapMilesProgramsToApiViagensFallback(["TAP"]), [
+    "latam",
+    "smiles",
+    "azul",
+  ]);
+
+  assert.equal(getMilesProgramLabel("LATAM"), "LATAM Pass");
+  assert.equal(getMilesProgramLabel("AADVANTAGE"), "AAdvantage");
+
+  // Filtra ofertas em dinheiro/tarifado e ordena por menor milhagem (desempate: menor taxa)
+  const sampleOffers = [
+    {
+      id: "cash-1",
+      loyaltyProgram: "tarifado",
+      pricingBreakdown: {
+        totalMilesRequired: 0,
+        boardingTaxesTotal: 95,
+        singFinalSalePriceTotal: 650,
+      },
+    },
+    {
+      id: "miles-expensive-brl-but-low-miles",
+      loyaltyProgram: "TAP",
+      pricingBreakdown: {
+        totalMilesRequired: 35000,
+        boardingTaxesTotal: 420,
+        singFinalSalePriceTotal: 2900,
+      },
+    },
+    {
+      id: "miles-higher",
+      loyaltyProgram: "LATAM",
+      pricingBreakdown: {
+        totalMilesRequired: 48000,
+        boardingTaxesTotal: 310,
+        singFinalSalePriceTotal: 1950,
+      },
+    },
+    {
+      id: "miles-tie-lower-tax",
+      loyaltyProgram: "IBERIA",
+      pricingBreakdown: {
+        totalMilesRequired: 35000,
+        boardingTaxesTotal: 280,
+        singFinalSalePriceTotal: 2400,
+      },
+    },
+  ];
+
+  const sortedMilesOnly = filterAndSortMilesOnlyOffers(sampleOffers);
+  assert.equal(sortedMilesOnly.length, 3);
+  assert.deepEqual(
+    sortedMilesOnly.map((o) => o.id),
+    [
+      "miles-tie-lower-tax",
+      "miles-expensive-brl-but-low-miles",
+      "miles-higher",
+    ]
+  );
+});
+
+test("searchFlightsUnifiedGateway em milesOnlyMode: consulta exclusivamente programas selecionados e retorna apenas emissões em milhas ordenadas por milhagem", async () => {
+  const res = await searchFlightsUnifiedGateway({
+    searchParams: {
+      origin: "GRU",
+      destination: "REC",
+      departureDate: "2027-05-12",
+      returnDate: "2027-05-18",
+      tripType: "ROUND_TRIP",
+      adults: 1,
+      childrenAges: [],
+      cabinClass: "ECONOMY",
+    },
+    pricingConfig: DEFAULT_DB.pricingConfig,
+    allowLiveCreditSpend: false,
+    milesOnlyMode: true,
+    selectedMilesPrograms: ["LATAM", "SMILES"],
+  });
+
+  assert.equal(res.gatewaySummary.milesOnlyMode, true);
+  assert.deepEqual(res.gatewaySummary.queriedMilesPrograms, [
+    "LATAM",
+    "SMILES",
+  ]);
+  assert.equal(res.gatewaySummary.apiViagensOffersCount, 0);
+  assert.equal(res.gatewaySummary.googleFlightsOffersCount, 0);
+  assert.ok(res.offers.length > 0);
+
+  for (let i = 0; i < res.offers.length; i++) {
+    const offer = res.offers[i];
+    assert.ok(offer.pricingBreakdown.totalMilesRequired > 0);
+    assert.notEqual(String(offer.loyaltyProgram || "").toLowerCase(), "tarifado");
+    if (i > 0) {
+      assert.ok(
+        offer.pricingBreakdown.totalMilesRequired >=
+          res.offers[i - 1].pricingBreakdown.totalMilesRequired
+      );
+    }
+  }
+});
