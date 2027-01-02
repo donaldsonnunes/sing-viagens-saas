@@ -17,6 +17,7 @@ import { getSessionFromRequest } from "@/lib/authSession";
 import { isSameCityAirports } from "@/data/airports";
 import { evaluateFixedAwardOpportunities } from "@/lib/fixedAwardTable";
 import { normalizeSelectedMilesPrograms } from "@/lib/milesProgramsCatalog";
+import { triggerBackgroundBalcaoSyncIfStale } from "@/lib/balcaoMilhasSync";
 
 export async function POST(request: Request) {
   const startMs = Date.now();
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
     }
 
     const pricingConfig = await fetchPricingConfigFromSupabase();
+    triggerBackgroundBalcaoSyncIfStale(pricingConfig);
 
     const searchParams: FlightSearchParams = {
       origin: String(body.origin || "GRU").trim().toUpperCase(),

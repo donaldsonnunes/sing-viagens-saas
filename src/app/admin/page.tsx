@@ -1517,6 +1517,8 @@ export default function AdminPricingPage() {
                     Milheiro{" "}
                     {cia === "AZUL_PELO_MUNDO"
                       ? "Azul Pelo Mundo"
+                      : (cia as string) === "COPA"
+                      ? "Copa ConnectMiles"
                       : cia === "OUTRAS"
                       ? "Outras Cias Intl"
                       : cia}{" "}

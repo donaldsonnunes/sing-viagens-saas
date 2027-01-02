@@ -4496,3 +4496,68 @@ test("Ecossistemas de Milhas (Moeda Avios 1:1, Alianças e Bilaterais LATAM/Smil
   assert.ok(nextPlan.learnedChampionProgramsIncluded?.includes("LATAM"));
   assert.match(nextPlan.programReasons.LATAM || "", /Campeão aprendido/i);
 });
+
+import {
+  applyBalcaoUpdatesToPricingConfig,
+  parseBalcaoCotacaoHtml,
+} from "@/lib/balcaoMilhasSync";
+
+test("Balcão de Milhas Auto-Sync: extrai payload RSC + cards SSR, aplica buffer +R$ 0,50, Avios 1:1 e Copa ConnectMiles", () => {
+  const sampleHtml = `
+    <main>
+      <p>Último dia com negociações: 02/01/2027.</p>
+      <a href="/cotacao/latam-pass"><h2>Milheiro <!-- -->LATAM Pass</h2><p>R$&nbsp;25,00</p><p>▲ 1,5%</p></a>
+      <a href="/cotacao/smiles"><h2>Milheiro Smiles</h2><p>R$ 16,25</p><p>▼ 2,4%</p></a>
+      <script>self.__next_f.push([1,"24:[\\"$\\",\\"$L2a\\",null,{\\"opcoes\\":[{\\"slug\\":\\"latam-pass\\",\\"nome\\":\\"LATAM Pass\\",\\"preco\\":25},{\\"slug\\":\\"smiles\\",\\"nome\\":\\"Smiles\\",\\"preco\\":16.25},{\\"slug\\":\\"azul\\",\\"nome\\":\\"Azul\\",\\"preco\\":15.5},{\\"slug\\":\\"tap-miles-and-go\\",\\"nome\\":\\"TAP Miles\\\\u0026Go\\",\\"preco\\":50.14},{\\"slug\\":\\"iberia-avios\\",\\"nome\\":\\"Iberia Plus (Avios)\\",\\"preco\\":57.2},{\\"slug\\":\\"aadvantage\\",\\"nome\\":\\"AAdvantage\\",\\"preco\\":90},{\\"slug\\":\\"qatar\\",\\"nome\\":\\"Qatar Privilege Club\\",\\"preco\\":62.4},{\\"slug\\":\\"copa-connectmiles\\",\\"nome\\":\\"Copa ConnectMiles\\",\\"preco\\":60.32},{\\"slug\\":\\"flying-blue\\",\\"nome\\":\\"Flying Blue\\",\\"preco\\":80.64}]}]"])</script>
+    </main>
+  `;
+
+  const parsed = parseBalcaoCotacaoHtml(sampleHtml, {
+    safetyBufferBrl: 0.5,
+    syncAzulPeloMundo: true,
+    syncCopa: true,
+  });
+
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.referenceDate, "02/01/2027");
+  assert.equal(parsed.rawQuotes.length, 9);
+
+  const { updatedConfig, changedCount } = applyBalcaoUpdatesToPricingConfig(
+    DEFAULT_DB.pricingConfig,
+    parsed,
+    "2027-01-02T16:00:00.000Z"
+  );
+
+  assert.ok(changedCount >= 7);
+  assert.equal(updatedConfig.mileCostPerThousand.LATAM, 25.5);
+  assert.equal(updatedConfig.mileCostPerThousand.GOL, 16.75);
+  assert.equal(updatedConfig.mileCostPerThousand.AZUL, 16.0);
+  assert.equal(updatedConfig.mileCostPerThousand.AZUL_PELO_MUNDO, 16.0);
+  assert.equal(updatedConfig.mileCostPerThousand.TAP, 50.64);
+  // Avios 1:1 usa menor custo entre Iberia (57.20) e Qatar (62.40) + 0.50 = 57.70
+  assert.equal(updatedConfig.mileCostPerThousand.IBERIA, 57.7);
+  assert.equal(updatedConfig.mileCostPerThousand.AMERICAN, 90.5);
+  assert.equal(updatedConfig.mileCostPerThousand.AIRFRANCE, 81.14);
+  assert.equal(updatedConfig.mileCostPerThousand.COPA, 60.82);
+
+  // Copa ConnectMiles passa a usar o milheiro real sincronizado em vez do fallback R$ 80,00
+  assert.equal(
+    resolveMileCostPerThousandForProgram("COPA", updatedConfig),
+    60.82
+  );
+
+  // Fallback puro via HTML SSR (sem script RSC) + bloqueio de valor fora da faixa segura
+  const pureHtmlFallback = `
+    <p>Último dia com negociações: 03/01/2027.</p>
+    <a href="/cotacao/smiles"><h2>Milheiro Smiles</h2><p>R$ 17,10</p><p>estável</p></a>
+    <a href="/cotacao/latam-pass"><h2>Milheiro LATAM Pass</h2><p>R$ 999,00</p></a>
+  `;
+  const fallbackParsed = parseBalcaoCotacaoHtml(pureHtmlFallback, {
+    safetyBufferBrl: 0.5,
+  });
+  assert.equal(fallbackParsed.ok, true);
+  assert.equal(fallbackParsed.matchedUpdates.length, 1);
+  assert.equal(fallbackParsed.matchedUpdates[0].targetKey, "GOL");
+  assert.equal(fallbackParsed.matchedUpdates[0].finalRateBrl, 17.6);
+  assert.equal(fallbackParsed.warnings.length, 1);
+});

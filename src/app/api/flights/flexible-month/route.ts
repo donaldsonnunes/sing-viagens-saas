@@ -7,6 +7,7 @@ import {
 import { isSameCityAirports } from "@/data/airports";
 import { executeFlexibleMonthQuoteSearch } from "@/lib/flexibleMonthSearch";
 import { normalizeSelectedMilesPrograms } from "@/lib/milesProgramsCatalog";
+import { triggerBackgroundBalcaoSyncIfStale } from "@/lib/balcaoMilhasSync";
 
 export async function POST(request: Request) {
   try {
@@ -79,6 +80,7 @@ export async function POST(request: Request) {
         "ASSISTED_QUOTE";
 
     const pricingConfig = await fetchPricingConfigFromSupabase();
+    triggerBackgroundBalcaoSyncIfStale(pricingConfig);
 
     const result = await executeFlexibleMonthQuoteSearch({
       origin,

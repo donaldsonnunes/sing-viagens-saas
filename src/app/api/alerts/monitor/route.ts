@@ -11,6 +11,7 @@ import {
   sendMetaWhatsAppTemplate,
 } from "@/lib/whatsappCloudApi";
 import { requireAdmin } from "@/lib/authSession";
+import { syncMileRatesFromBalcao } from "@/lib/balcaoMilhasSync";
 
 function supabaseHeaders(extra?: Record<string, string>): Record<string, string> {
   return buildSupabaseServerHeaders(extra);
@@ -259,10 +260,24 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const runParam = url.searchParams.get("run");
     if (runParam === "hybrid_sweep" || runParam === "cache_sweep") {
+      const balcaoSync = await syncMileRatesFromBalcao({
+        apply: true,
+        triggerSource: "CRON_MORNING_SWEEP",
+      }).catch(() => null);
       const result = await runAlertSweep(
         runParam === "hybrid_sweep" ? "HYBRID_SWEEP" : "CACHE_SWEEP"
       );
-      return NextResponse.json(result);
+      return NextResponse.json({
+        ...result,
+        balcaoMilesSync: balcaoSync
+          ? {
+              ok: balcaoSync.ok,
+              changedCount: balcaoSync.changedCount,
+              referenceDate: balcaoSync.referenceDate,
+              syncedAt: balcaoSync.syncedAt,
+            }
+          : null,
+      });
     }
 
     const todayIso = new Date().toISOString().slice(0, 10);

@@ -439,6 +439,10 @@ export function resolveMileCostPerThousandForProgram(
   if (p.includes("airfrance") || p.includes("air france") || p.includes("klm") || p.includes("flying")) {
     return pick("AIRFRANCE");
   }
+  if (p.includes("copa") || p.includes("connectmiles")) {
+    const copaRate = Number(table?.COPA);
+    return Number.isFinite(copaRate) && copaRate > 0 ? copaRate : fallbackOther;
+  }
 
   return fallbackOther;
 }

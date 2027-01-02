@@ -25,10 +25,12 @@ export interface PricingRuleConfig {
   /**
    * Valor de compra do milheiro (1.000 milhas) em R$ para cada companhia aérea.
    * `AZUL_PELO_MUNDO` define o milheiro separado para voos internacionais Azul Interline.
+   * `COPA` define o milheiro opcional do Copa ConnectMiles quando sincronizado.
    * `OUTRAS` define a média padrão (R$ 80,00) para cias internacionais sem tabela própria.
    */
   mileCostPerThousand: Record<AirlineKey, number> & {
     AZUL_PELO_MUNDO?: number;
+    COPA?: number;
     OUTRAS?: number;
   };
   fallbackMarkupPercent: number;
@@ -734,6 +736,7 @@ export async function fetchDatabaseFromSupabase(): Promise<DatabaseSchema> {
 }
 
 export async function savePricingToSupabase(config: PricingRuleConfig): Promise<void> {
+  _pricingCache = { value: config, expiresAt: Date.now() + 30_000 };
   try {
     await fetch(`${SUPABASE_URL}/rest/v1/pricing_rules?id=eq.default`, {
       method: "PATCH",

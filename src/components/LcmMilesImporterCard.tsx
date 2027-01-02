@@ -6,6 +6,7 @@ import {
   Bot,
   Check,
   ClipboardCopy,
+  ExternalLink,
   RefreshCw,
   Send,
   Sparkles,
@@ -35,6 +36,21 @@ export function LcmMilesImporterCard({
     allowedUsersConfigured: boolean;
     webhookUrl: string;
   } | null>(null);
+  const [balcaoLoading, setBalcaoLoading] = useState(false);
+  const [syncAzulPeloMundo, setSyncAzulPeloMundo] = useState(true);
+  const [balcaoResult, setBalcaoResult] = useState<any>(null);
+  const [balcaoStatus, setBalcaoStatus] = useState<{
+    autoSyncEnabled: boolean;
+    lastSync: {
+      syncedAt: string;
+      triggerSource: string;
+      referenceDate: string | null;
+      changedCount: number;
+      safetyBufferBrl: number;
+    } | null;
+  } | null>(null);
+  const [balcaoMsg, setBalcaoMsg] = useState("");
+  const [balcaoErr, setBalcaoErr] = useState("");
 
   useEffect(() => {
     fetch("/api/admin/miles-import", { cache: "no-store" })
@@ -46,7 +62,68 @@ export function LcmMilesImporterCard({
         }
       })
       .catch(() => {});
+
+    fetch("/api/admin/balcao-sync", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.ok) {
+          setBalcaoStatus({
+            autoSyncEnabled: Boolean(data.autoSyncEnabled),
+            lastSync: data.lastSync || null,
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const handleBalcaoSync = async (action: "PREVIEW" | "SYNC_NOW") => {
+    setBalcaoErr("");
+    setBalcaoMsg("");
+    setBalcaoLoading(true);
+    try {
+      const res = await fetch("/api/admin/balcao-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          safetyBufferBrl: Number(safetyBuffer.replace(",", ".")) || 0,
+          syncAzulPeloMundo,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setBalcaoErr(
+          data?.error || "Não foi possível consultar o Balcão de Milhas."
+        );
+        return;
+      }
+      setBalcaoResult(data);
+      if (action === "SYNC_NOW") {
+        if (data.pricingConfig) {
+          onPricingApplied(data.pricingConfig);
+        }
+        setBalcaoStatus((prev) => ({
+          autoSyncEnabled: prev?.autoSyncEnabled ?? true,
+          lastSync: {
+            syncedAt: data.syncedAt,
+            triggerSource: "ADMIN_MANUAL_SYNC",
+            referenceDate: data.referenceDate,
+            changedCount: data.changedCount,
+            safetyBufferBrl: data.safetyBufferBrl,
+          },
+        }));
+        setBalcaoMsg(
+          `Milheiros sincronizados (${data.changedCount} alterado(s)${
+            data.referenceDate ? ` • Ref. ${data.referenceDate}` : ""
+          }).`
+        );
+      }
+    } catch {
+      setBalcaoErr("Erro de rede ao consultar o Balcão de Milhas.");
+    } finally {
+      setBalcaoLoading(false);
+    }
+  };
 
   const handleAction = async (action: "PREVIEW" | "APPLY") => {
     setErrorMsg("");
@@ -121,6 +198,163 @@ export function LcmMilesImporterCard({
 
   return (
     <div className="rounded-2xl bg-white border border-sky-200 p-6 sm:p-7 shadow-sm space-y-5">
+      {/* Bloco Principal: Sincronização Recorrente Automática — Balcão de Milhas */}
+      <div className="rounded-xl bg-[#FAF8F5] border border-emerald-200/90 p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 font-mono text-[11px] font-bold">
+              <span className="w-2 h-2 rounded-full bg-emerald-600" />
+              {balcaoStatus?.autoSyncEnabled === false
+                ? "Recorrência Pausada"
+                : "Recorrência Ativa (6h + Crons)"}
+            </span>
+            <h3 className="font-display text-sm sm:text-base font-extrabold text-[#172C3B]">
+              Sincronização Automática — Balcão de Milhas
+            </h3>
+            <a
+              href="https://app.balcaodemilhas.com.br/cotacao"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700 hover:underline"
+            >
+              <span>Fonte oficial</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+
+          {balcaoStatus?.lastSync && (
+            <span className="text-[11px] font-mono text-zinc-600">
+              Última sync:{" "}
+              <strong>
+                {new Date(balcaoStatus.lastSync.syncedAt).toLocaleString("pt-BR", {
+                  day: "2-digit",
+                  month: "2-digit",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </strong>
+              {balcaoStatus.lastSync.referenceDate
+                ? ` • Ref. ${balcaoStatus.lastSync.referenceDate}`
+                : ""}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="flex items-center gap-1.5">
+              <span className="text-zinc-600 font-semibold">Acréscimo (+R$):</span>
+              <CurrencyBrlInput
+                value={safetyBuffer}
+                onChangeValue={(raw) => setSafetyBuffer(raw)}
+                className="w-20 rounded-lg bg-white border border-zinc-300 px-2 py-1 font-mono text-xs font-bold text-[#172C3B]"
+              />
+            </div>
+
+            <label className="inline-flex items-center gap-1.5 text-zinc-700 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={syncAzulPeloMundo}
+                onChange={(e) => setSyncAzulPeloMundo(e.target.checked)}
+              />
+              <span>Azul Pelo Mundo = Azul</span>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={balcaoLoading}
+              onClick={() => handleBalcaoSync("PREVIEW")}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-zinc-300 text-[#172C3B] hover:bg-zinc-50 text-xs font-extrabold transition disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#BD9472]" />
+              <span>{balcaoLoading ? "Consultando..." : "Consultar Hoje"}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={balcaoLoading}
+              onClick={() => handleBalcaoSync("SYNC_NOW")}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold transition shadow-sm disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${balcaoLoading ? "animate-spin" : ""}`}
+              />
+              <span>Sincronizar Agora</span>
+            </button>
+          </div>
+        </div>
+
+        {balcaoErr && (
+          <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+            {balcaoErr}
+          </div>
+        )}
+        {balcaoMsg && (
+          <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+            {balcaoMsg}
+          </div>
+        )}
+
+        {balcaoResult &&
+          Array.isArray(balcaoResult.diffs) &&
+          balcaoResult.diffs.length > 0 && (
+            <div className="rounded-xl bg-white border border-zinc-200 overflow-hidden">
+              <div className="bg-zinc-50 px-3.5 py-2 text-[11px] font-bold text-[#172C3B] border-b border-zinc-200 flex items-center justify-between">
+                <span>
+                  Cotação Balcão de Milhas
+                  {balcaoResult.referenceDate
+                    ? ` • ${balcaoResult.referenceDate}`
+                    : ""}
+                </span>
+                <span className="font-mono text-emerald-800">
+                  +R$ {Number(balcaoResult.safetyBufferBrl ?? 0.5).toFixed(2)}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-zinc-50/60 text-[10px] font-mono uppercase text-zinc-500">
+                    <tr>
+                      <th className="px-3 py-2">Programa</th>
+                      <th className="px-3 py-2">Atual</th>
+                      <th className="px-3 py-2">Balcão</th>
+                      <th className="px-3 py-2">Novo</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100 font-mono">
+                    {balcaoResult.diffs.map((d: any) => (
+                      <tr key={d.targetKey}>
+                        <td className="px-3 py-2 font-sans font-bold text-[#172C3B]">
+                          {d.sourceLabel}
+                          {d.variation30d ? (
+                            <span className="ml-1.5 text-[10px] font-normal text-zinc-400">
+                              ({d.variation30d})
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-2 text-zinc-500">
+                          {fmt(d.previousRateBrl)}
+                        </td>
+                        <td className="px-3 py-2 text-zinc-700">
+                          {fmt(d.rawBalcaoBrl)}
+                        </td>
+                        <td
+                          className={`px-3 py-2 font-black ${
+                            d.changed ? "text-emerald-700" : "text-zinc-600"
+                          }`}
+                        >
+                          {fmt(d.newRateBrl)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
         <div className="flex items-center gap-2.5">
           <div className="w-10 h-10 rounded-xl bg-[#229ED9]/15 text-[#229ED9] flex items-center justify-center shrink-0">
@@ -128,11 +362,8 @@ export function LcmMilesImporterCard({
           </div>
           <div>
             <h3 className="font-display text-base sm:text-lg font-extrabold text-[#172C3B]">
-              Importador de Milheiro (LCM ALERTAS / Bot Telegram • +R$ 0,50)
+              Importação Manual / Bot Telegram (Opcional)
             </h3>
-            <p className="text-xs text-zinc-500">
-              Cole o boletim diário &ldquo;Balcão de Milhas, últimas 24 horas&rdquo; ou encaminhe para o seu Bot no Telegram para atualizar Latam, Smiles (GOL), Azul, TAP e Ibéria com <strong>+R$ 0,50</strong> de segurança.
-            </p>
           </div>
         </div>
         <span className="px-3 py-1 rounded-full bg-sky-50 border border-sky-200 font-mono text-[11px] font-bold text-sky-900">

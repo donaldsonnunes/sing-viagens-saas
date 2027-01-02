@@ -117,7 +117,13 @@ function normalizeProgramKeyForRate(
   if (lower.includes("tap")) {
     return { programToken: "TAP", displayLabel: "TAP Miles&Go" };
   }
-  if (lower.includes("iberia") || lower.includes("british") || lower.includes("avios")) {
+  if (
+    lower.includes("iberia") ||
+    lower.includes("british") ||
+    lower.includes("qatar") ||
+    lower.includes("finnair") ||
+    lower.includes("avios")
+  ) {
     return { programToken: "IBERIA", displayLabel: "Iberia / Avios" };
   }
   if (lower.includes("aadvantage") || lower.includes("american")) {
@@ -130,6 +136,9 @@ function normalizeProgramKeyForRate(
     lower.includes("flying")
   ) {
     return { programToken: "AIRFRANCE", displayLabel: "Flying Blue (AF/KLM)" };
+  }
+  if (lower.includes("copa") || lower.includes("connectmiles")) {
+    return { programToken: "COPA", displayLabel: "Copa ConnectMiles" };
   }
   return {
     programToken: clean || "OUTRAS",

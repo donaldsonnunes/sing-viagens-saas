@@ -15,6 +15,7 @@ import {
   sendPostSaleCheckinReminderWhatsApp,
   sendPostSalePostTripNpsWhatsApp,
 } from "@/lib/postSaleWhatsApp";
+import { syncMileRatesFromBalcao } from "@/lib/balcaoMilhasSync";
 
 /**
  * GET /api/cron/post-sale
@@ -45,6 +46,11 @@ export async function GET(request: Request) {
   }
 
   try {
+    const balcaoSync = await syncMileRatesFromBalcao({
+      apply: true,
+      triggerSource: "CRON_POST_SALE",
+    }).catch(() => null);
+
     const db = await fetchDatabaseFromSupabase();
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
@@ -163,6 +169,14 @@ export async function GET(request: Request) {
         eligible: npsEligible.length,
         sent: npsSent,
       },
+      balcaoMilesSync: balcaoSync
+        ? {
+            ok: balcaoSync.ok,
+            changedCount: balcaoSync.changedCount,
+            referenceDate: balcaoSync.referenceDate,
+            syncedAt: balcaoSync.syncedAt,
+          }
+        : null,
     });
   } catch (err) {
     console.error("[Cron Post-Sale] Erro:", err);
