@@ -13,8 +13,13 @@ import { AirportCombobox } from "@/components/AirportCombobox";
 import { QuickSearchPriceAlertBanner } from "@/components/QuickSearchPriceAlertBanner";
 import { SingFlightLoadingModal } from "@/components/SingFlightLoadingModal";
 import { ClientHotelSelectorSection } from "@/components/ClientHotelSelectorSection";
+import {
+  AttendantMonthlyCalendar,
+  type RealCalendarDayPrice,
+} from "@/components/AttendantMonthlyCalendar";
 import { fetchVisitorGeoSuggestion, trackSingEvent } from "@/lib/clientTracking";
-import { FlightOfferResult } from "@/lib/flightEngine";
+import { type FlightFareOption, type FlightOfferResult } from "@/lib/flightEngine";
+import type { RankedFlexibleDatePair } from "@/lib/flexibleMonthSearch";
 import type { AssistedQuoteHotelInclusion } from "@/lib/assistedQuotes";
 import {
   Plane,
@@ -77,8 +82,29 @@ export function FlightSearchExperience({
   const [originIata, setOriginIata] = useState(initialOrigin);
   const [destinationIata, setDestinationIata] = useState(initialDestination);
 
+  const [dateMode, setDateMode] = useState<"EXACT" | "FLEXIBLE_MONTH">("EXACT");
   const [departureDate, setDepartureDate] = useState(initialDepartureDate);
   const [returnDate, setReturnDate] = useState(initialReturnDate);
+  const [flexOutboundMonth, setFlexOutboundMonth] = useState(() => {
+    if (initialDepartureDate && initialDepartureDate.length >= 7) {
+      return initialDepartureDate.slice(0, 7);
+    }
+    const d = new Date();
+    d.setMonth(d.getMonth() + 1);
+    return d.toISOString().slice(0, 7);
+  });
+  const [flexReturnMonth, setFlexReturnMonth] = useState(() => {
+    if (initialReturnDate && initialReturnDate.length >= 7) {
+      return initialReturnDate.slice(0, 7);
+    }
+    const d = new Date();
+    d.setMonth(d.getMonth() + 1);
+    return d.toISOString().slice(0, 7);
+  });
+  const [flexStayDays, setFlexStayDays] = useState<number>(7);
+  const [flexibleRankedPairs, setFlexibleRankedPairs] = useState<
+    RankedFlexibleDatePair[]
+  >([]);
 
   const [adults, setAdults] = useState(Math.max(1, initialAdults));
   const [childrenAges, setChildrenAges] = useState<number[]>(initialChildrenAges);
@@ -124,6 +150,10 @@ export function FlightSearchExperience({
   const [priceHistory, setPriceHistory] = useState<any>(null);
   const [gatewaySummary, setGatewaySummary] = useState<any>(null);
   const [monthlyCalendarSummary, setMonthlyCalendarSummary] = useState<any>(null);
+  const [monthlyCalendarDays, setMonthlyCalendarDays] = useState<any[]>([]);
+  const [liveObservedPrices, setLiveObservedPrices] = useState<
+    Record<string, RealCalendarDayPrice>
+  >({});
   const [routeIntelligence, setRouteIntelligence] = useState<any>(null);
   const [preSearchCalendar, setPreSearchCalendar] = useState<any[]>([]);
   const [useLiveApi, setUseLiveApi] = useState(true);
@@ -214,9 +244,12 @@ export function FlightSearchExperience({
     saveHistory = true,
     overrideDepartureDate?: string,
     overrideStrategy?: "SMART_ECONOMY" | "CASH_FIRST" | "ALL_ELIGIBLE",
-    overrideProviderMode?: "HYBRID" | "APIVIAGENS" | "ECONOMILHA"
+    overrideProviderMode?: "HYBRID" | "APIVIAGENS" | "ECONOMILHA",
+    overrideReturnDate?: string
   ) => {
     const targetDepDate = overrideDepartureDate || departureDate;
+    const targetRetDate =
+      overrideReturnDate !== undefined ? overrideReturnDate : returnDate;
     if (!originIata || !destinationIata || !targetDepDate) {
       setSearchError("Selecione a origem, o destino e a data de ida para pesquisar.");
       return;
@@ -227,7 +260,7 @@ export function FlightSearchExperience({
       );
       return;
     }
-    if (tripType === "ROUND_TRIP" && !returnDate) {
+    if (tripType === "ROUND_TRIP" && !targetRetDate) {
       setSearchError("Informe a data de volta para voos de Ida e Volta.");
       return;
     }
@@ -239,7 +272,7 @@ export function FlightSearchExperience({
       origin: originIata,
       destination: destinationIata,
       departureDate: targetDepDate,
-      returnDate: tripType === "ROUND_TRIP" ? returnDate : "",
+      returnDate: tripType === "ROUND_TRIP" ? targetRetDate : "",
       tripType,
       cabinClass,
       passengersCount: adults + childrenAges.length,
@@ -283,8 +316,8 @@ export function FlightSearchExperience({
         body: JSON.stringify({
           origin: originIata,
           destination: destinationIata,
-          departureDate: overrideDepartureDate || departureDate,
-          returnDate: tripType === "ROUND_TRIP" ? returnDate : undefined,
+          departureDate: targetDepDate,
+          returnDate: tripType === "ROUND_TRIP" ? targetRetDate : undefined,
           tripType,
           adults,
           childrenAges,
@@ -323,6 +356,8 @@ export function FlightSearchExperience({
         if (data.gatewaySummary) setGatewaySummary(data.gatewaySummary);
         if (data.monthlyCalendarSummary)
           setMonthlyCalendarSummary(data.monthlyCalendarSummary);
+        if (Array.isArray(data.monthlyCalendarDays))
+          setMonthlyCalendarDays(data.monthlyCalendarDays);
         if (data.routeIntelligence !== undefined)
           setRouteIntelligence(data.routeIntelligence);
         if (Array.isArray(data.preSearchCalendar))
@@ -357,6 +392,9 @@ export function FlightSearchExperience({
         } else if (ev.type === "CALENDAR") {
           if (Array.isArray(ev.preSearchCalendar)) {
             setPreSearchCalendar(ev.preSearchCalendar);
+          }
+          if (Array.isArray(ev.monthlyCalendarDays)) {
+            setMonthlyCalendarDays(ev.monthlyCalendarDays);
           }
           if (ev.monthlyCalendarSummary) {
             setMonthlyCalendarSummary(ev.monthlyCalendarSummary);
@@ -716,6 +754,23 @@ export function FlightSearchExperience({
       hotelPriceBrl: hotelSaleBrl,
       offer: {
         ...selectedOutboundOffer,
+        baggageIncluded:
+          isSplitPerLeg &&
+          selectedReturnOffer &&
+          (selectedOutboundOffer.baggagePolicy?.checkedBagsIncluded ?? 0) !==
+            (selectedReturnOffer.baggagePolicy?.checkedBagsIncluded ?? 0)
+            ? `Ida: ${
+                (selectedOutboundOffer.baggagePolicy?.checkedBagsIncluded ??
+                  0) >= 1
+                  ? `${selectedOutboundOffer.baggagePolicy?.checkedBagsIncluded}x mala despachada (23kg) + mão 10kg`
+                  : "mão 10kg (sem despachada)"
+              } • Volta: ${
+                (selectedReturnOffer.baggagePolicy?.checkedBagsIncluded ?? 0) >=
+                1
+                  ? `${selectedReturnOffer.baggagePolicy?.checkedBagsIncluded}x mala despachada (23kg) + mão 10kg`
+                  : "mão 10kg (sem despachada)"
+              }`
+            : selectedOutboundOffer.baggageIncluded,
         returnFlightNumber:
           selectedReturnOffer?.flightNumber ||
           selectedReturnOffer?.returnFlightNumber ||
@@ -927,6 +982,187 @@ export function FlightSearchExperience({
     router.push("/checkout");
   };
 
+  const executeFlexibleMonthSearch = async () => {
+    if (!originIata || !destinationIata || !flexOutboundMonth) {
+      setSearchError("Selecione origem, destino e mês de ida para pesquisar.");
+      return;
+    }
+    if (isSameCityAirports(originIata, destinationIata)) {
+      setSearchError(
+        "A cidade de destino não pode ser a mesma cidade de origem, mesmo em aeroportos diferentes."
+      );
+      return;
+    }
+    setSearchError("");
+    setAuthRequiredPrompt(false);
+
+    trackSingEvent("FLIGHT_SEARCH", {
+      origin: originIata,
+      destination: destinationIata,
+      departureDate: `${flexOutboundMonth}-01`,
+      returnDate:
+        tripType === "ROUND_TRIP"
+          ? `${flexReturnMonth || flexOutboundMonth}-08`
+          : "",
+      tripType,
+      cabinClass,
+      passengersCount: adults + childrenAges.length,
+    });
+
+    if (useLiveApi && !isLoggedIn) {
+      setAuthRequiredPrompt(true);
+      return;
+    }
+
+    setLoading(true);
+    setProgressiveStatus("");
+    setSelectedOutboundOffer(null);
+    setSelectedReturnOffer(null);
+    setSelectedAirlineFilter("ALL");
+    setShowOffersWhileClosedMobile(false);
+    setExtraCheckedBags(0);
+    setSpecialBags(0);
+
+    try {
+      const res = await fetch("/api/flights/flexible-month", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origin: originIata,
+          destination: destinationIata,
+          outboundMonth: flexOutboundMonth,
+          returnMonth:
+            tripType === "ROUND_TRIP"
+              ? flexReturnMonth || flexOutboundMonth
+              : undefined,
+          tripType,
+          stayDays: Math.max(1, Math.min(180, Number(flexStayDays) || 7)),
+          flexToleranceDays: 1,
+          adults,
+          childrenAges,
+          cabinClass,
+          allowLiveCreditSpend: useLiveApi,
+          searchContext: "PUBLIC_CUSTOMER",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && data?.requiresAuth) {
+        setIsLoggedIn(false);
+        setIsAdmin(false);
+        setAuthRequiredPrompt(true);
+        return;
+      }
+      if (!res.ok || data?.error) {
+        setSearchError(
+          data?.error || "Não foi possível avaliar o mês selecionado."
+        );
+        return;
+      }
+
+      const ranked: RankedFlexibleDatePair[] = Array.isArray(data.rankedPairs)
+        ? data.rankedPairs
+        : [];
+      setFlexibleRankedPairs(ranked);
+
+      const bestPair: RankedFlexibleDatePair | undefined = data.bestPair;
+      const winDep = bestPair?.outboundDate || `${flexOutboundMonth}-10`;
+      const winRet =
+        tripType === "ROUND_TRIP" ? bestPair?.returnDate || returnDate : "";
+      setDepartureDate(winDep);
+      if (tripType === "ROUND_TRIP" && winRet) {
+        setReturnDate(winRet);
+      }
+
+      const outs: FlightOfferResult[] = Array.isArray(data.offers)
+        ? data.offers
+        : [];
+      const rets: FlightOfferResult[] = Array.isArray(data.returnOffers)
+        ? data.returnOffers
+        : [];
+      setOffers(outs);
+      setReturnOffers(rets);
+      if (data.priceHistory) setPriceHistory(data.priceHistory);
+      if (data.gatewaySummary) setGatewaySummary(data.gatewaySummary);
+
+      const nextObserved: Record<string, RealCalendarDayPrice> = {};
+      for (const pair of ranked) {
+        if (!pair.outboundDate || pair.cashReferencePriceBrl <= 0) continue;
+        const perLegEst =
+          tripType === "ROUND_TRIP"
+            ? Math.round(pair.cashReferencePriceBrl / 2)
+            : Math.round(pair.cashReferencePriceBrl);
+        const prev = nextObserved[pair.outboundDate];
+        if (!prev || perLegEst < prev.priceBrl) {
+          nextObserved[pair.outboundDate] = {
+            date: pair.outboundDate,
+            priceBrl: perLegEst,
+            miles: 0,
+            providerLabel: "Tarifa Mês",
+            source: "GOOGLE_CALENDAR",
+          };
+        }
+      }
+      if (outs.length > 0 && winDep) {
+        const minLive = Math.min(
+          ...outs.map((o) => o.pricingBreakdown.singFinalSalePriceTotal)
+        );
+        if (minLive > 0) {
+          nextObserved[winDep] = {
+            date: winDep,
+            priceBrl: Math.round(minLive),
+            miles: 0,
+            providerLabel: "Tarifa Sing",
+            source: "LIVE",
+          };
+        }
+      }
+      setLiveObservedPrices(nextObserved);
+
+      if (searchScope === "FLIGHT_AND_HOTEL" && isLoggedIn) {
+        setHotelAutoSearchTrigger((n) => n + 1);
+      }
+    } catch {
+      setSearchError("Erro de rede ao consultar o mês mais barato.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSelectMonthlyCalendarDate = (newDepIso: string) => {
+    if (!newDepIso) return;
+    let nextRetIso = returnDate;
+    if (tripType === "ROUND_TRIP") {
+      if (departureDate && returnDate) {
+        const oldDepMs = new Date(`${departureDate}T12:00:00Z`).getTime();
+        const oldRetMs = new Date(`${returnDate}T12:00:00Z`).getTime();
+        const newDepMs = new Date(`${newDepIso}T12:00:00Z`).getTime();
+        if (
+          !Number.isNaN(oldDepMs) &&
+          !Number.isNaN(oldRetMs) &&
+          !Number.isNaN(newDepMs)
+        ) {
+          const stay = Math.max(1, Math.round((oldRetMs - oldDepMs) / 86400000));
+          nextRetIso = new Date(newDepMs + stay * 86400000)
+            .toISOString()
+            .slice(0, 10);
+          setReturnDate(nextRetIso);
+        }
+      } else {
+        const newDepMs = new Date(`${newDepIso}T12:00:00Z`).getTime();
+        if (!Number.isNaN(newDepMs)) {
+          nextRetIso = new Date(
+            newDepMs + Math.max(1, flexStayDays) * 86400000
+          )
+            .toISOString()
+            .slice(0, 10);
+          setReturnDate(nextRetIso);
+        }
+      }
+    }
+    setDepartureDate(newDepIso);
+    void executeFlightSearch(true, newDepIso, undefined, undefined, nextRetIso);
+  };
+
   const handlePrimarySearchClick = () => {
     if (searchScope === "HOTEL_ONLY") {
       if (!destinationIata || !departureDate) {
@@ -951,6 +1187,12 @@ export function FlightSearchExperience({
       return;
     }
 
+    if (dateMode === "FLEXIBLE_MONTH") {
+      void executeFlexibleMonthSearch();
+      return;
+    }
+
+    setFlexibleRankedPairs([]);
     executeFlightSearch(true);
     if (
       searchScope === "FLIGHT_AND_HOTEL" &&
@@ -971,6 +1213,237 @@ export function FlightSearchExperience({
     if (minorsCount === 0) return adultLabel;
     const minorLabel = `${minorsCount} ${minorsCount === 1 ? "Criança" : "Crianças"}`;
     return `${adultLabel}, ${minorLabel}`;
+  };
+
+  const publicMonthlyPricesMap = useMemo(() => {
+    const map: Record<string, RealCalendarDayPrice> = { ...liveObservedPrices };
+    const paidSeats = Math.max(
+      1,
+      adults + childrenAges.filter((a) => a >= 2).length
+    );
+
+    for (const d of monthlyCalendarDays) {
+      const iso = String(d?.date || "").slice(0, 10);
+      const val = Number(d?.estimatedLowestSingBRL || 0);
+      if (!iso || val <= 0 || map[iso]?.source === "LIVE") continue;
+      map[iso] = {
+        date: iso,
+        priceBrl: Math.round(val * paidSeats),
+        miles: 0,
+        providerLabel: "",
+        source: "HISTORY_DB",
+      };
+    }
+
+    for (const d of preSearchCalendar) {
+      const iso = String(d?.date || "").slice(0, 10);
+      const val = Number(d?.estimatedLowestSingBRL || 0);
+      if (!iso || val <= 0 || map[iso]?.source === "LIVE") continue;
+      map[iso] = {
+        date: iso,
+        priceBrl: Math.round(val * paidSeats),
+        miles: 0,
+        providerLabel: "",
+        source: "HISTORY_DB",
+      };
+    }
+
+    if (offers.length > 0 && departureDate) {
+      const minLive = Math.min(
+        ...offers
+          .map((o) => Number(o.pricingBreakdown?.singFinalSalePriceTotal || 0))
+          .filter((n) => n > 0)
+      );
+      if (Number.isFinite(minLive) && minLive > 0) {
+        map[departureDate] = {
+          date: departureDate,
+          priceBrl: Math.round(minLive),
+          miles: 0,
+          providerLabel: "",
+          source: "LIVE",
+        };
+      }
+    }
+
+    return map;
+  }, [
+    liveObservedPrices,
+    monthlyCalendarDays,
+    preSearchCalendar,
+    offers,
+    departureDate,
+    adults,
+    childrenAges,
+  ]);
+
+  type CustomerFareTier = {
+    id: string;
+    label: string;
+    checkedBagsIncluded: number;
+    baggageLabel: string;
+    singFinalSalePriceTotal: number;
+    singPricePerPersonAvg: number;
+    totalMilesRequired: number;
+    milesMonetaryCost: number;
+    boardingTaxesTotal: number;
+    totalMilesCostWithTaxes: number;
+    airlineDirectCashPriceTotal: number;
+  };
+
+  const getCustomerFareTiers = (
+    offer: FlightOfferResult,
+    paidPaxCount: number
+  ): CustomerFareTier[] => {
+    if (Array.isArray(offer.fareOptions) && offer.fareOptions.length > 1) {
+      const byBenefit = new Map<string, FlightFareOption>();
+      for (const opt of offer.fareOptions) {
+        const key = `${opt.checkedBagsIncluded}|${Boolean(
+          opt.isRefundableOrFlex
+        )}`;
+        const prev = byBenefit.get(key);
+        if (
+          !prev ||
+          opt.singFinalSalePriceTotal < prev.singFinalSalePriceTotal
+        ) {
+          byBenefit.set(key, opt);
+        }
+      }
+      const list = Array.from(byBenefit.values()).sort(
+        (a, b) => a.singFinalSalePriceTotal - b.singFinalSalePriceTotal
+      );
+      if (list.length > 1) {
+        return list.map((opt) => ({
+          id: opt.id,
+          label:
+            opt.checkedBagsIncluded >= 1
+              ? opt.isRefundableOrFlex
+                ? `${opt.checkedBagsIncluded}x Mala 23kg + Flex`
+                : `Com ${opt.checkedBagsIncluded} mala 23kg`
+              : "Sem despachada",
+          checkedBagsIncluded: opt.checkedBagsIncluded,
+          baggageLabel: opt.baggageLabel,
+          singFinalSalePriceTotal: opt.singFinalSalePriceTotal,
+          singPricePerPersonAvg:
+            opt.singPricePerPersonAvg ||
+            Math.round(opt.singFinalSalePriceTotal / Math.max(1, paidPaxCount)),
+          totalMilesRequired: opt.totalMilesRequired,
+          milesMonetaryCost: opt.milesMonetaryCost,
+          boardingTaxesTotal: opt.boardingTaxesTotal,
+          totalMilesCostWithTaxes: opt.totalMilesCostWithTaxes,
+          airlineDirectCashPriceTotal: opt.airlineDirectCashPriceTotal,
+        }));
+      }
+    }
+
+    if (
+      offer.checkedBagOption &&
+      (offer.baggagePolicy?.checkedBagsIncluded ?? 0) === 0
+    ) {
+      const cb = offer.checkedBagOption;
+      return [
+        {
+          id: "BASE_NO_BAG",
+          label: "Sem despachada",
+          checkedBagsIncluded: 0,
+          baggageLabel: offer.baggageIncluded,
+          singFinalSalePriceTotal:
+            offer.pricingBreakdown.singFinalSalePriceTotal,
+          singPricePerPersonAvg:
+            offer.pricingBreakdown.singPricePerPersonAvg ||
+            Math.round(
+              offer.pricingBreakdown.singFinalSalePriceTotal /
+                Math.max(1, paidPaxCount)
+            ),
+          totalMilesRequired: offer.pricingBreakdown.totalMilesRequired,
+          milesMonetaryCost: offer.pricingBreakdown.milesMonetaryCost,
+          boardingTaxesTotal: offer.pricingBreakdown.boardingTaxesTotal,
+          totalMilesCostWithTaxes:
+            offer.pricingBreakdown.totalMilesCostWithTaxes,
+          airlineDirectCashPriceTotal:
+            offer.pricingBreakdown.airlineDirectCashPriceTotal,
+        },
+        {
+          id: `CB_${cb.fareType}`,
+          label: `Com ${cb.checkedBagsIncluded} mala 23kg`,
+          checkedBagsIncluded: cb.checkedBagsIncluded,
+          baggageLabel: cb.baggageLabel,
+          singFinalSalePriceTotal: cb.singFinalSalePriceTotal,
+          singPricePerPersonAvg:
+            cb.singPricePerPersonAvg ||
+            Math.round(cb.singFinalSalePriceTotal / Math.max(1, paidPaxCount)),
+          totalMilesRequired: cb.totalMilesRequired,
+          milesMonetaryCost: cb.milesMonetaryCost,
+          boardingTaxesTotal: cb.boardingTaxesTotal,
+          totalMilesCostWithTaxes: cb.totalMilesCostWithTaxes,
+          airlineDirectCashPriceTotal: cb.airlineDirectCashPriceTotal,
+        },
+      ];
+    }
+
+    return [];
+  };
+
+  const handleSelectCustomerFareTier = (
+    offer: FlightOfferResult,
+    tier: CustomerFareTier
+  ) => {
+    const baseDirect = Math.max(
+      tier.airlineDirectCashPriceTotal,
+      offer.pricingBreakdown.airlineDirectCashPriceTotal
+    );
+    const updated: FlightOfferResult = {
+      ...offer,
+      activeFareOptionId: tier.id,
+      baggageIncluded: tier.baggageLabel,
+      baggagePolicy: offer.baggagePolicy
+        ? {
+            ...offer.baggagePolicy,
+            checkedBagsIncluded: tier.checkedBagsIncluded,
+          }
+        : {
+            personalItemIncluded: true,
+            carryOnIncluded: true,
+            checkedBagsIncluded: tier.checkedBagsIncluded,
+            allowsExtraCheckedBaggage: true,
+            extraCheckedBagPricePerWay: 145,
+            allowsSpecialBaggage: true,
+            specialBaggagePricePerWay: 250,
+          },
+      pricingBreakdown: {
+        ...offer.pricingBreakdown,
+        totalMilesRequired: tier.totalMilesRequired,
+        milesMonetaryCost: tier.milesMonetaryCost,
+        boardingTaxesTotal: tier.boardingTaxesTotal,
+        totalMilesCostWithTaxes: tier.totalMilesCostWithTaxes,
+        airlineDirectCashPriceTotal: baseDirect,
+        singProfitAmount: Math.max(
+          0,
+          tier.singFinalSalePriceTotal - tier.totalMilesCostWithTaxes
+        ),
+        singFinalSalePriceTotal: tier.singFinalSalePriceTotal,
+        singPricePerPersonAvg: tier.singPricePerPersonAvg,
+      },
+      bestSavingsVsOperatingAirline: Math.max(
+        0,
+        baseDirect - tier.singFinalSalePriceTotal
+      ),
+    };
+
+    if (isSelectingReturnStep && returnOffers.length > 0) {
+      setReturnOffers((prev) =>
+        prev.map((item) => (item.id === offer.id ? updated : item))
+      );
+      if (selectedReturnOffer?.id === offer.id) {
+        setSelectedReturnOffer(updated);
+      }
+    } else {
+      setOffers((prev) =>
+        prev.map((item) => (item.id === offer.id ? updated : item))
+      );
+      if (selectedOutboundOffer?.id === offer.id) {
+        setSelectedOutboundOffer(updated);
+      }
+    }
   };
 
   const isSelectingReturnStep =
@@ -1128,6 +1601,31 @@ export function FlightSearchExperience({
                 </button>
               </div>
 
+              <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/70">
+                <button
+                  type="button"
+                  onClick={() => setDateMode("EXACT")}
+                  className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                    dateMode === "EXACT"
+                      ? "bg-white text-[#0F172A] shadow-xs"
+                      : "text-slate-500 hover:text-[#0F172A]"
+                  }`}
+                >
+                  Datas Exatas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDateMode("FLEXIBLE_MONTH")}
+                  className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                    dateMode === "FLEXIBLE_MONTH"
+                      ? "bg-[#172C3B] text-[#BD9472] shadow-xs"
+                      : "text-slate-500 hover:text-[#0F172A]"
+                  }`}
+                >
+                  Mês Flexível
+                </button>
+              </div>
+
               <select
                 value={cabinClass}
                 onChange={(e) =>
@@ -1221,7 +1719,69 @@ export function FlightSearchExperience({
               sameCityBlockHint="A cidade digitada é a mesma da origem selecionada (mesmo em outro aeroporto). Escolha um destino em outra cidade."
             />
 
-            {/* Datas */}
+            {/* Datas (Datas Exatas OU Mês Flexível) */}
+            {dateMode === "FLEXIBLE_MONTH" && searchScope !== "HOTEL_ONLY" ? (
+              <div
+                className={`grid grid-cols-1 ${
+                  tripType === "ROUND_TRIP"
+                    ? "sm:grid-cols-[1fr_1fr_76px]"
+                    : "sm:grid-cols-1"
+                } gap-2 min-w-0`}
+              >
+                <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 focus-within:bg-white focus-within:border-[#2563EB] px-3 py-2.5 min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                    <Calendar className="w-3.5 h-3.5 text-[#2563EB]" />
+                    <span>Mês de Ida</span>
+                  </div>
+                  <input
+                    type="month"
+                    value={flexOutboundMonth}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFlexOutboundMonth(val);
+                      if (val && flexReturnMonth < val) {
+                        setFlexReturnMonth(val);
+                      }
+                    }}
+                    className="w-full min-w-0 bg-transparent font-mono text-[11px] sm:text-xs font-bold text-[#0F172A] mt-1 focus:outline-none"
+                  />
+                </div>
+                {tripType === "ROUND_TRIP" && (
+                  <>
+                    <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 focus-within:bg-white focus-within:border-[#2563EB] px-3 py-2.5 min-w-0">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                        <Calendar className="w-3.5 h-3.5 text-[#2563EB]" />
+                        <span>Mês de Volta</span>
+                      </div>
+                      <input
+                        type="month"
+                        min={flexOutboundMonth || undefined}
+                        value={flexReturnMonth}
+                        onChange={(e) => setFlexReturnMonth(e.target.value)}
+                        className="w-full min-w-0 bg-transparent font-mono text-[11px] sm:text-xs font-bold text-[#0F172A] mt-1 focus:outline-none"
+                      />
+                    </div>
+                    <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 focus-within:bg-white focus-within:border-[#2563EB] px-2.5 py-2.5 min-w-0">
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        Dias
+                      </div>
+                      <input
+                        type="number"
+                        min={1}
+                        max={180}
+                        value={flexStayDays}
+                        onChange={(e) =>
+                          setFlexStayDays(
+                            Math.max(1, Math.min(180, Number(e.target.value) || 1))
+                          )
+                        }
+                        className="w-full bg-transparent font-mono text-xs font-extrabold text-[#0F172A] mt-1 focus:outline-none"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
               <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 hover:border-[#2563EB]/60 focus-within:bg-white focus-within:border-[#2563EB] focus-within:ring-4 focus-within:ring-[#2563EB]/15 px-3 py-2.5 transition-all min-w-0">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
@@ -1289,6 +1849,7 @@ export function FlightSearchExperience({
                 />
               </div>
             </div>
+            )}
 
             {/* Passageiros / Hóspedes */}
             <div className="relative min-w-0">
@@ -1645,7 +2206,11 @@ export function FlightSearchExperience({
 
       {/* PAINEL DE OTIMIZAÇÃO (ADMIN) & FAIXA DE 7 DIAS (3 ANTES • SUA DATA • 3 DEPOIS) */}
       {searchScope !== "HOTEL_ONLY" &&
-        ((isAdmin && telemetry) || priceHistory || preSearchCalendar.length > 0) && (
+        ((isAdmin && telemetry) ||
+          priceHistory ||
+          preSearchCalendar.length > 0 ||
+          flexibleRankedPairs.length > 0 ||
+          Object.keys(publicMonthlyPricesMap).length > 0) && (
         <div className="rounded-2xl bg-white border border-zinc-200/90 shadow-sm p-4 sm:p-5 space-y-4">
           {isAdmin && telemetry && (
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-zinc-100 pb-3">
@@ -1889,11 +2454,11 @@ export function FlightSearchExperience({
                           <span className="text-[10px] font-bold text-emerald-700 truncate">
                             ★ Mais barata
                           </span>
-                        ) : (
+                        ) : isAdmin ? (
                           <span className="text-[10px] font-medium text-zinc-500 truncate">
                             ~{(day.estimatedLowestMiles / 1000).toFixed(1)}k mi
                           </span>
-                        )}
+                        ) : null}
                       </div>
                     </button>
                   );
@@ -1913,8 +2478,7 @@ export function FlightSearchExperience({
                         key={mDay.date}
                         type="button"
                         onClick={() => {
-                          setDepartureDate(mDay.date);
-                          executeFlightSearch(true, mDay.date);
+                          handleSelectMonthlyCalendarDate(mDay.date);
                         }}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-mono font-bold transition"
                       >
@@ -1930,6 +2494,82 @@ export function FlightSearchExperience({
                 </div>
               )}
             </div>
+          )}
+
+          {/* Melhores Combinações do Mês Flexível */}
+          {flexibleRankedPairs.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
+              <span className="text-[11px] font-bold text-[#172C3B] mr-1">
+                Melhores datas do mês:
+              </span>
+              {flexibleRankedPairs.slice(0, 6).map((pair, idx) => {
+                const isSelectedPair =
+                  pair.outboundDate === departureDate &&
+                  (tripType === "ONE_WAY" ||
+                    !pair.returnDate ||
+                    pair.returnDate === returnDate);
+                const depBr = `${pair.outboundDate.slice(8, 10)}/${pair.outboundDate.slice(5, 7)}`;
+                const retBr = pair.returnDate
+                  ? `${pair.returnDate.slice(8, 10)}/${pair.returnDate.slice(5, 7)}`
+                  : "";
+                return (
+                  <button
+                    key={`${pair.outboundDate}-${pair.returnDate || "OW"}`}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      setDepartureDate(pair.outboundDate);
+                      if (pair.returnDate) setReturnDate(pair.returnDate);
+                      void executeFlightSearch(
+                        true,
+                        pair.outboundDate,
+                        undefined,
+                        undefined,
+                        pair.returnDate
+                      );
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-mono text-[11px] font-bold transition ${
+                      isSelectedPair
+                        ? "bg-[#172C3B] border-[#172C3B] text-white shadow-xs"
+                        : idx === 0
+                        ? "bg-emerald-50 hover:bg-emerald-100 border-emerald-400 text-emerald-950"
+                        : "bg-zinc-50 hover:bg-zinc-100 border-zinc-200 text-zinc-800"
+                    }`}
+                  >
+                    <span>
+                      {idx === 0 ? "★ " : ""}
+                      {depBr}
+                      {retBr ? ` → ${retBr}` : ""}
+                    </span>
+                    <span
+                      className={
+                        isSelectedPair ? "text-emerald-300" : "text-emerald-700"
+                      }
+                    >
+                      {formatBRL(pair.cashReferencePriceBrl)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Grade Completa do Calendário do Mês */}
+          {departureDate && Object.keys(publicMonthlyPricesMap).length > 0 && (
+            <AttendantMonthlyCalendar
+              variant={isAdmin ? "ADMIN" : "PUBLIC"}
+              defaultExpanded={dateMode === "FLEXIBLE_MONTH"}
+              selectedDate={departureDate}
+              origin={originIata}
+              destination={destinationIata}
+              paidSeatsCount={Math.max(
+                1,
+                adults + childrenAges.filter((a) => a >= 2).length
+              )}
+              realPricesByDate={publicMonthlyPricesMap}
+              loading={loading}
+              onSelectDate={handleSelectMonthlyCalendarDate}
+            />
           )}
         </div>
       )}
@@ -2564,6 +3204,64 @@ export function FlightSearchExperience({
                               </div>
                             )}
                           </div>
+
+                          {/* Seletor de Tarifa com/sem Mala Despachada (em R$) */}
+                          {(() => {
+                            const customerTiers = getCustomerFareTiers(
+                              offer,
+                              paidPaxCount
+                            );
+                            if (customerTiers.length <= 1) return null;
+                            return (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                {customerTiers.map((tier) => {
+                                  const isTierActive =
+                                    offer.activeFareOptionId === tier.id ||
+                                    (!offer.activeFareOptionId &&
+                                      tier.singFinalSalePriceTotal ===
+                                        offer.pricingBreakdown
+                                          .singFinalSalePriceTotal &&
+                                      tier.checkedBagsIncluded ===
+                                        bagPolicy.checkedBagsIncluded);
+                                  const displayBrl =
+                                    totalPaxCount > 1
+                                      ? tier.singPricePerPersonAvg
+                                      : tier.singFinalSalePriceTotal;
+                                  return (
+                                    <button
+                                      key={tier.id}
+                                      type="button"
+                                      onClick={() =>
+                                        handleSelectCustomerFareTier(
+                                          offer,
+                                          tier
+                                        )
+                                      }
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold transition ${
+                                        isTierActive
+                                          ? "bg-[#172C3B] border-[#172C3B] text-white shadow-2xs"
+                                          : tier.checkedBagsIncluded >= 1
+                                          ? "bg-teal-50/80 hover:bg-teal-100 border-teal-300 text-teal-950"
+                                          : "bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700"
+                                      }`}
+                                    >
+                                      <span>
+                                        {isTierActive ? "✓ " : ""}
+                                        {tier.checkedBagsIncluded >= 1
+                                          ? "🧳 "
+                                          : ""}
+                                        {tier.label}
+                                      </span>
+                                      <span className="font-mono font-extrabold">
+                                        {formatBRL(displayBrl)}
+                                        {totalPaxCount > 1 ? "/pax" : ""}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         {/* Rodapé da Coluna Sing */}

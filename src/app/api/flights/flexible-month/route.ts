@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAnyAdminModule } from "@/lib/authSession";
+import { getSessionFromRequest } from "@/lib/authSession";
 import {
   fetchPricingConfigFromSupabase,
   insertSearchHistoryToSupabase,
@@ -9,15 +9,24 @@ import { executeFlexibleMonthQuoteSearch } from "@/lib/flexibleMonthSearch";
 import { normalizeSelectedMilesPrograms } from "@/lib/milesProgramsCatalog";
 
 export async function POST(request: Request) {
-  const { session, errorResponse } = requireAnyAdminModule(request, [
-    "crm",
-    "gerenciamento",
-    "operacao",
-  ]);
-  if (errorResponse || !session) return errorResponse!;
-
   try {
     const body = await request.json();
+    const session = getSessionFromRequest(request);
+    const wantsPaidLiveSearch = body.allowLiveCreditSpend !== false;
+
+    if (wantsPaidLiveSearch && !session) {
+      return NextResponse.json(
+        {
+          requiresAuth: true,
+          loginUrl: "/conta?redirect=/pesquisa",
+          error:
+            "Faça login ou crie sua conta gratuita para pesquisar o mês mais barato em tempo real.",
+        },
+        { status: 401 }
+      );
+    }
+
+    const isAdmin = session?.role === "ADMIN";
     const origin = String(body.origin || "").trim().toUpperCase();
     const destination = String(body.destination || "").trim().toUpperCase();
 
@@ -60,10 +69,14 @@ export async function POST(request: Request) {
         ? body.cabinClass
         : "ECONOMY";
 
-    const milesOnlyMode = Boolean(body.milesOnlyMode);
-    const selectedMilesPrograms = normalizeSelectedMilesPrograms(
-      body.selectedMilesPrograms
-    );
+    const milesOnlyMode = isAdmin ? Boolean(body.milesOnlyMode) : false;
+    const selectedMilesPrograms = isAdmin
+      ? normalizeSelectedMilesPrograms(body.selectedMilesPrograms)
+      : [];
+    const isAssistedQuoteContext =
+      isAdmin &&
+      String(body.searchContext || "ASSISTED_QUOTE").toUpperCase() ===
+        "ASSISTED_QUOTE";
 
     const pricingConfig = await fetchPricingConfigFromSupabase();
 
@@ -79,7 +92,7 @@ export async function POST(request: Request) {
       childrenAges,
       cabinClass,
       pricingConfig,
-      allowLiveCreditSpend: body.allowLiveCreditSpend !== false,
+      allowLiveCreditSpend: Boolean(wantsPaidLiveSearch && session),
       milesOnlyMode,
       selectedMilesPrograms,
     });
@@ -91,7 +104,13 @@ export async function POST(request: Request) {
       );
     }
 
-    if (result.bestPair && Array.isArray(result.offers) && result.offers.length > 0) {
+    if (
+      session &&
+      (!isAdmin || isAssistedQuoteContext) &&
+      result.bestPair &&
+      Array.isArray(result.offers) &&
+      result.offers.length > 0
+    ) {
       const lowestSingPrice = Math.min(
         ...result.offers.map(
           (o) =>
@@ -117,7 +136,7 @@ export async function POST(request: Request) {
         cabinClass,
         lowestSingPrice,
         lowestAirlineDirectPrice,
-        externalSource: "ASSISTED_QUOTE",
+        externalSource: isAssistedQuoteContext ? "ASSISTED_QUOTE" : "",
         createdAt: new Date().toISOString(),
       }).catch(() => {});
     }
@@ -131,9 +150,11 @@ export async function POST(request: Request) {
       evaluatedDaysCount: result.evaluatedDaysCount || 0,
       offers: result.offers || [],
       returnOffers: result.returnOffers || [],
-      gatewaySummary: result.gatewaySummary,
+      gatewaySummary: isAdmin ? result.gatewaySummary : undefined,
       priceHistory: result.priceHistory,
-      fixedAwardOpportunities: result.fixedAwardOpportunities || [],
+      ...(isAdmin
+        ? { fixedAwardOpportunities: result.fixedAwardOpportunities || [] }
+        : {}),
     });
   } catch (err) {
     console.error("Error in /api/flights/flexible-month:", err);

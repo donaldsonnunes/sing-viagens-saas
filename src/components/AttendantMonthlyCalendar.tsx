@@ -30,6 +30,8 @@ interface AttendantMonthlyCalendarProps {
   loading?: boolean;
   scanningRange?: boolean;
   scanProgressText?: string;
+  variant?: "ADMIN" | "PUBLIC";
+  defaultExpanded?: boolean;
   onSelectDate: (isoDate: string) => void;
   onScanNearbyDays?: () => void;
 }
@@ -83,10 +85,13 @@ export function AttendantMonthlyCalendar({
   loading = false,
   scanningRange = false,
   scanProgressText = "",
+  variant = "ADMIN",
+  defaultExpanded = true,
   onSelectDate,
   onScanNearbyDays,
 }: AttendantMonthlyCalendarProps) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const isPublic = variant === "PUBLIC";
 
   const todayIso = useMemo(() => {
     const now = new Date();
@@ -172,24 +177,17 @@ export function AttendantMonthlyCalendar({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-xs sm:text-sm font-extrabold tracking-tight text-white">
-                Calendário Real ({calendarMeta.monthDates.length} dias) —{" "}
-                {calendarMeta.monthLabel}
+                Calendário do Mês — {calendarMeta.monthLabel}
               </h3>
               <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-mono font-bold text-[#E8E2D9]">
                 {origin.toUpperCase()} → {destination.toUpperCase()}
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-200">
-                {paidSeatsCount > 1
-                  ? `Total p/ ${paidSeatsCount} pax`
-                  : "1 passageiro"}
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300">
-                100% Preços Reais (Sem Estimativa)
-              </span>
+              {paidSeatsCount > 1 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-200">
+                  Total p/ {paidSeatsCount} pax
+                </span>
+              )}
             </div>
-            <p className="text-[11px] text-[#E8E2D9]/80">
-              Apenas datas realmente cotadas exibem preço. Clique em qualquer dia para cotar ao vivo ou varra ±3 dias.
-            </p>
           </div>
         </div>
 
@@ -351,13 +349,13 @@ export function AttendantMonthlyCalendar({
                   title={
                     hasRealPrice
                       ? `${formatBrShortDate(isoDate)} • ${formatBRLCompact(entry.priceBrl)}${
-                          entry.miles > 0
+                          !isPublic && entry.miles > 0
                             ? ` • ${entry.miles.toLocaleString("pt-BR")} milhas`
                             : ""
-                        } • ${entry.providerLabel} (Preço Real)`
+                        }`
                       : isPast
                       ? "Data anterior a hoje"
-                      : `Clique para cotar ${formatBrShortDate(isoDate)} ao vivo`
+                      : `Pesquisar ${formatBrShortDate(isoDate)}`
                   }
                   className={`relative rounded-xl border p-1.5 sm:p-2 text-left transition flex flex-col justify-between min-h-[68px] sm:min-h-[76px] disabled:opacity-60 ${cardClasses}`}
                 >
@@ -425,33 +423,36 @@ export function AttendantMonthlyCalendar({
                           {formatBRLCompact(entry.priceBrl / paidSeatsCount)}/pax
                         </div>
                       )}
-                      <div
-                        className={`text-[9px] font-semibold truncate mt-0.5 ${
-                          isSelected ? "text-[#E8E2D9]/80" : "text-gray-500"
-                        }`}
-                      >
-                        {entry.miles > 0
-                          ? formatMilesK(entry.miles)
-                          : entry.providerLabel}
-                      </div>
+                      {!isPublic ? (
+                        <div
+                          className={`text-[9px] font-semibold truncate mt-0.5 ${
+                            isSelected ? "text-[#E8E2D9]/80" : "text-gray-500"
+                          }`}
+                        >
+                          {entry.miles > 0
+                            ? formatMilesK(entry.miles)
+                            : entry.providerLabel}
+                        </div>
+                      ) : isCheapestReal ? (
+                        <div
+                          className={`text-[9px] font-extrabold truncate mt-0.5 ${
+                            isSelected ? "text-emerald-300" : "text-emerald-700"
+                          }`}
+                        >
+                          ★ Menor
+                        </div>
+                      ) : null}
                     </div>
                   ) : (
                     <div className="mt-1">
                       <span className="text-[10px] font-semibold text-gray-400">
-                        {isPast ? "—" : "Cotar"}
+                        {isPast ? "—" : "Ver"}
                       </span>
                     </div>
                   )}
                 </button>
               );
             })}
-          </div>
-
-          <div className="flex items-start gap-1.5 text-[10px] text-gray-500 pt-1">
-            <Info className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-0.5" />
-            <span>
-              <strong>Zero estimativa fictícia:</strong> todos os valores exibidos acima vêm exclusivamente de buscas reais feitas ao vivo ou histórico real salvo da rota. O botão <strong>Cotar ±3 dias ao vivo</strong> consulta os 3 dias antes e 3 dias depois na EconoMilha e preenche o calendário com tarifas 100% reais.
-            </span>
           </div>
         </div>
       )}

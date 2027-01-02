@@ -3959,21 +3959,16 @@ export default function AdminAssistedQuotesPage() {
                           />
                         </div>
                       </div>
-                      <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
-                        <span>
-                          <strong>Como funciona:</strong> varre os valores de todos os dias válidos do mês em dinheiro para descobrir o{" "}
-                          <strong>melhor par de ida e volta</strong> e, em seguida, cota automaticamente as{" "}
-                          <strong>milhas, cias parceiras e tabelas fixas</strong> nessa melhor data!
-                        </span>
-                        {departureDate && (
+                      {departureDate && (
+                        <div className="text-right">
                           <span className="font-mono text-[11px] font-bold text-[#172C3B]">
-                            Data ativa na proposta: {departureDate}
+                            Data ativa: {departureDate}
                             {tripType === "ROUND_TRIP" && returnDate
                               ? ` → ${returnDate}`
                               : ""}
                           </span>
-                        )}
-                      </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -3986,7 +3981,7 @@ export default function AdminAssistedQuotesPage() {
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="inline-flex items-start sm:items-center gap-2.5 cursor-pointer select-none">
+                      <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
                         <input
                           type="checkbox"
                           checked={milesOnlyMode}
@@ -3994,17 +3989,11 @@ export default function AdminAssistedQuotesPage() {
                             const checked = e.target.checked;
                             setMilesOnlyMode(checked);
                           }}
-                          className="mt-0.5 sm:mt-0 w-4 h-4 rounded accent-indigo-700 cursor-pointer"
+                          className="w-4 h-4 rounded accent-indigo-700 cursor-pointer"
                         />
-                        <div>
-                          <span className="font-extrabold text-[#172C3B] text-xs">
-                            Cotar somente em milhas (consumo de milhas próprias do cliente)
-                          </span>
-                          <p className="text-[11px] text-gray-600 mt-0.5">
-                            Pula consultas em dinheiro, ignora filtro de teto comercial vs. cia e ordena pelo{" "}
-                            <strong>menor consumo de milhas + taxas de embarque</strong> nas cias escolhidas.
-                          </p>
-                        </div>
+                        <span className="font-extrabold text-[#172C3B] text-xs">
+                          Cotar somente em milhas (milhas próprias do cliente)
+                        </span>
                       </label>
 
                       {milesOnlyMode && (
@@ -4253,21 +4242,15 @@ export default function AdminAssistedQuotesPage() {
                     !searchingFlights &&
                     (outboundOffers.length > 0 ||
                       Object.keys(realCalendarPrices).length > 0) && (
-                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2">
-                        <div className="space-y-0.5">
-                          <div className="font-extrabold flex items-center gap-1.5">
-                            <RefreshCw className="w-3.5 h-3.5 text-amber-700" />
-                            <span>
-                              Última pesquisa restaurada para consulta
-                              {lastSearchSavedAt
-                                ? ` (${formatSavedAtLabel(lastSearchSavedAt)})`
-                                : ""}{" "}
-                              — 0 créditos de API consumidos
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-amber-800">
-                            Você pode consultar todos os voos e dias cotados livremente. Quando for fechar/emitir a compra, clique em <strong>Revalidar Valores Ao Vivo</strong> para confirmar disponibilidade atualizada.
-                          </div>
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-extrabold flex items-center gap-1.5">
+                          <RefreshCw className="w-3.5 h-3.5 text-amber-700" />
+                          <span>
+                            Última pesquisa restaurada
+                            {lastSearchSavedAt
+                              ? ` (${formatSavedAtLabel(lastSearchSavedAt)})`
+                              : ""}
+                          </span>
                         </div>
                         <button
                           type="button"
@@ -4276,7 +4259,7 @@ export default function AdminAssistedQuotesPage() {
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#172C3B] hover:bg-[#0E1B24] text-white text-[11px] font-extrabold transition shrink-0"
                         >
                           <RefreshCw className="w-3 h-3 text-[#BD9472]" />
-                          <span>Revalidar Valores Ao Vivo</span>
+                          <span>Revalidar Ao Vivo</span>
                         </button>
                       </div>
                     )}
@@ -4317,9 +4300,6 @@ export default function AdminAssistedQuotesPage() {
                           )}
                         </div>
                       </div>
-                      <p className="text-[11px] text-emerald-900">
-                        A <strong>1ª opção mais barata</strong> já foi cotada em milhas abaixo. Clique em qualquer outra combinação do ranking se o cliente preferir viajar em outro dia da semana:
-                      </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                         {flexibleRankedPairs.slice(0, 8).map((pair, idx) => {
                           const isCurrentActive =
@@ -4441,22 +4421,15 @@ export default function AdminAssistedQuotesPage() {
                           <div className="text-xs font-extrabold text-amber-950 flex flex-wrap items-center gap-1.5">
                             <Plane className="w-4 h-4 text-amber-700" />
                             <span>
-                              Conexões Inteligentes por Conta (Margem Segura ≥{" "}
+                              Conexões por Conta (≥{" "}
                               {Math.round(selfTransferResult.minLayoverMinutes / 60)}h)
                             </span>
                             <span className="px-2 py-0.5 rounded-md bg-white border border-amber-300 font-mono text-[11px] text-amber-900">
-                              Hubs avaliados:{" "}
+                              Hubs:{" "}
                               {selfTransferResult.hubsEvaluated
-                                .map((h) => `${h.iata} (${h.city})`)
+                                .map((h) => h.iata)
                                 .join(" • ") || "—"}
                             </span>
-                          </div>
-                          <div className="text-[11px] text-amber-900">
-                            Combina 2 bilhetes independentes no mesmo aeroporto de conexão respeitando janela mínima de{" "}
-                            <strong>
-                              {Math.round(selfTransferResult.minLayoverMinutes / 60)}h00
-                            </strong>{" "}
-                            para desembarque, retirada e eventual redespacho de bagagem.
                           </div>
                         </div>
 
@@ -4853,15 +4826,6 @@ export default function AdminAssistedQuotesPage() {
                               </span>
                             </button>
                           )}
-                        </div>
-                      )}
-
-                      {tripType === "ROUND_TRIP" && returnOffers.length > 0 && (
-                        <div className="rounded-xl bg-sky-50/75 border border-sky-200 px-3 py-2 text-[11px] font-semibold text-sky-950 flex flex-wrap items-center gap-1.5">
-                          <span>✈️</span>
-                          <span>
-                            <strong>Combinação Livre de Cias:</strong> Ida e Volta são 100% independentes — você pode selecionar uma cia/programa na Ida e outra diferente na Volta.
-                          </span>
                         </div>
                       )}
 
